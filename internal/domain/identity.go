@@ -27,4 +27,3 @@ func NewSSHIdentity(fingerprint string, userID UserID) SSHIdentity {
 		UserID:      userID,
 	}
 }
-

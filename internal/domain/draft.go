@@ -18,4 +18,3 @@ func NewDraft(userID UserID, letter Letter) Draft {
 		Letter: letter,
 	}
 }
-

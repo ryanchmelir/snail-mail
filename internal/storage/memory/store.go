@@ -1,0 +1,315 @@
+package memory
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ryanchmelir/snail-mail/internal/domain"
+	"github.com/ryanchmelir/snail-mail/internal/storage"
+)
+
+type Store struct {
+	mu  sync.RWMutex
+	now func() time.Time
+
+	nextUserID   int
+	nextDraftID  int
+	nextLetterID int
+	nextEventID  int
+
+	users      map[domain.UserID]domain.User
+	identities map[string]domain.SSHIdentity
+	drafts     map[domain.DraftID]domain.Draft
+	letters    map[domain.LetterID]domain.Letter
+	events     map[domain.LetterID][]domain.MailEvent
+}
+
+var _ storage.Store = (*Store)(nil)
+
+func NewStore() *Store {
+	return NewStoreWithClock(func() time.Time {
+		return time.Now().UTC()
+	})
+}
+
+func NewStoreWithClock(now func() time.Time) *Store {
+	if now == nil {
+		now = func() time.Time { return time.Now().UTC() }
+	}
+
+	return &Store{
+		now:        now,
+		users:      make(map[domain.UserID]domain.User),
+		identities: make(map[string]domain.SSHIdentity),
+		drafts:     make(map[domain.DraftID]domain.Draft),
+		letters:    make(map[domain.LetterID]domain.Letter),
+		events:     make(map[domain.LetterID][]domain.MailEvent),
+	}
+}
+
+func (s *Store) CreateUser(ctx context.Context) (domain.User, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.User{}, err
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	now := s.now()
+	s.nextUserID++
+	user := domain.User{
+		ID:        domain.UserID(formatID("user", s.nextUserID)),
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	s.users[user.ID] = user
+	return user, nil
+}
+
+func (s *Store) GetUser(ctx context.Context, id domain.UserID) (domain.User, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.User{}, err
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	user, ok := s.users[id]
+	if !ok {
+		return domain.User{}, storage.ErrNotFound
+	}
+	return user, nil
+}
+
+func (s *Store) LinkSSHIdentity(ctx context.Context, identity domain.SSHIdentity) (domain.SSHIdentity, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.SSHIdentity{}, err
+	}
+
+	fingerprint := normalizeFingerprint(identity.Fingerprint)
+	if fingerprint == "" || identity.UserID == "" {
+		return domain.SSHIdentity{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.users[identity.UserID]; !ok {
+		return domain.SSHIdentity{}, storage.ErrNotFound
+	}
+	if _, ok := s.identities[fingerprint]; ok {
+		return domain.SSHIdentity{}, storage.ErrConflict
+	}
+
+	now := s.now()
+	identity.Fingerprint = fingerprint
+	identity.CreatedAt = now
+	identity.LastSeenAt = now
+	s.identities[fingerprint] = identity
+	return identity, nil
+}
+
+func (s *Store) RevokeSSHIdentity(ctx context.Context, fingerprint string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	fingerprint = normalizeFingerprint(fingerprint)
+	if fingerprint == "" {
+		return storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	identity, ok := s.identities[fingerprint]
+	if !ok {
+		return storage.ErrNotFound
+	}
+	identity.Revoked = true
+	s.identities[fingerprint] = identity
+	return nil
+}
+
+func (s *Store) GetUserBySSHFingerprint(ctx context.Context, fingerprint string) (domain.User, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.User{}, err
+	}
+
+	fingerprint = normalizeFingerprint(fingerprint)
+	if fingerprint == "" {
+		return domain.User{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	identity, ok := s.identities[fingerprint]
+	if !ok || identity.Revoked {
+		return domain.User{}, storage.ErrNotFound
+	}
+
+	user, ok := s.users[identity.UserID]
+	if !ok {
+		return domain.User{}, storage.ErrNotFound
+	}
+	return user, nil
+}
+
+func (s *Store) SaveDraft(ctx context.Context, draft domain.Draft) (domain.Draft, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.Draft{}, err
+	}
+	if draft.UserID == "" {
+		return domain.Draft{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.users[draft.UserID]; !ok {
+		return domain.Draft{}, storage.ErrNotFound
+	}
+
+	now := s.now()
+	if draft.ID == "" {
+		s.nextDraftID++
+		draft.ID = domain.DraftID(formatID("draft", s.nextDraftID))
+		draft.CreatedAt = now
+	} else if existing, ok := s.drafts[draft.ID]; ok {
+		if existing.UserID != draft.UserID {
+			return domain.Draft{}, storage.ErrConflict
+		}
+		draft.CreatedAt = existing.CreatedAt
+	} else {
+		draft.CreatedAt = now
+	}
+	draft.UpdatedAt = now
+	draft.Letter.UserID = draft.UserID
+
+	s.drafts[draft.ID] = draft
+	return draft, nil
+}
+
+func (s *Store) GetDraft(ctx context.Context, id domain.DraftID) (domain.Draft, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.Draft{}, err
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	draft, ok := s.drafts[id]
+	if !ok {
+		return domain.Draft{}, storage.ErrNotFound
+	}
+	return draft, nil
+}
+
+func (s *Store) SaveLetter(ctx context.Context, letter domain.Letter) (domain.Letter, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.Letter{}, err
+	}
+	if letter.UserID == "" || !letter.State.Valid() {
+		return domain.Letter{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.users[letter.UserID]; !ok {
+		return domain.Letter{}, storage.ErrNotFound
+	}
+
+	now := s.now()
+	if letter.ID == "" {
+		s.nextLetterID++
+		letter.ID = domain.LetterID(formatID("letter", s.nextLetterID))
+		letter.CreatedAt = now
+	} else if existing, ok := s.letters[letter.ID]; ok {
+		if existing.UserID != letter.UserID {
+			return domain.Letter{}, storage.ErrConflict
+		}
+		letter.CreatedAt = existing.CreatedAt
+	} else {
+		letter.CreatedAt = now
+	}
+	letter.UpdatedAt = now
+
+	s.letters[letter.ID] = letter
+	return letter, nil
+}
+
+func (s *Store) GetLetter(ctx context.Context, id domain.LetterID) (domain.Letter, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.Letter{}, err
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	letter, ok := s.letters[id]
+	if !ok {
+		return domain.Letter{}, storage.ErrNotFound
+	}
+	return letter, nil
+}
+
+func (s *Store) AppendMailEvent(ctx context.Context, event domain.MailEvent) (domain.MailEvent, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.MailEvent{}, err
+	}
+	if event.LetterID == "" || event.Type == "" {
+		return domain.MailEvent{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	letter, ok := s.letters[event.LetterID]
+	if !ok {
+		return domain.MailEvent{}, storage.ErrNotFound
+	}
+	if event.UserID == "" {
+		event.UserID = letter.UserID
+	}
+	if event.UserID != letter.UserID {
+		return domain.MailEvent{}, storage.ErrInvalidArgument
+	}
+
+	s.nextEventID++
+	event.ID = domain.MailEventID(formatID("event", s.nextEventID))
+	event.CreatedAt = s.now()
+
+	s.events[event.LetterID] = append(s.events[event.LetterID], event)
+	return event, nil
+}
+
+func (s *Store) ListMailEvents(ctx context.Context, letterID domain.LetterID) ([]domain.MailEvent, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if _, ok := s.letters[letterID]; !ok {
+		return nil, storage.ErrNotFound
+	}
+
+	events := s.events[letterID]
+	out := make([]domain.MailEvent, len(events))
+	copy(out, events)
+	return out, nil
+}
+
+func formatID(prefix string, n int) string {
+	return fmt.Sprintf("%s_%06d", prefix, n)
+}
+
+func normalizeFingerprint(fingerprint string) string {
+	return strings.TrimSpace(fingerprint)
+}

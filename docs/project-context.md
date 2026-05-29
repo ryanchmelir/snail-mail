@@ -87,13 +87,21 @@ Slice 1: small domain core.
 - Wired the TUI preview to application data instead of local string trimming.
 - Added a required-fields gate before the stub send action.
 
+Slice 2: persistence and identity foundation.
+
+- Added user and SSH identity domain primitives.
+- Added draft, letter, and mail event domain primitives.
+- Added a `storage.Store` boundary for users, SSH identities, drafts, letters,
+  and events.
+- Added an in-memory storage implementation with tests for identity lookup,
+  revocation, draft updates, event listing, and cross-user overwrite protection.
+
 ## Next Slice
 
-Slice 2 is persistence and identity foundation:
+Continue Slice 2 with durable persistence and live identity hookup:
 
-- Add a storage boundary for users, SSH identities, drafts, letters, and events.
-- Start with interfaces and a local implementation that keeps tests fast.
-- Choose the first durable database path for production; current default is
-  Postgres on Fly.io.
-- Use SSH key fingerprints as the primary terminal-native identity primitive,
-  with account linking to follow.
+- Add a Postgres implementation of `storage.Store`.
+- Add migrations for users, SSH identities, drafts, letters, and mail events.
+- Wire the SSH session fingerprint into an application identity lookup path.
+- Add draft autosave through the storage boundary.
+- Keep the TUI calling app services; do not let it talk directly to storage.

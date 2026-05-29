@@ -32,4 +32,3 @@ func NewLetterStateEvent(letter Letter, from, to LetterState, message string) Ma
 		Message:   message,
 	}
 }
-

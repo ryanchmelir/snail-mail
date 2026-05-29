@@ -30,4 +30,3 @@ type Store interface {
 	AppendMailEvent(ctx context.Context, event domain.MailEvent) (domain.MailEvent, error)
 	ListMailEvents(ctx context.Context, letterID domain.LetterID) ([]domain.MailEvent, error)
 }
-

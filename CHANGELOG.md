@@ -11,9 +11,16 @@
   principal defaults, deployment recommendation, data posture, and next slice.
 - Added `internal/domain` with postal address normalization, letter drafts, and
   validated lifecycle state transitions.
+- Added user, SSH identity, draft, and mail event domain primitives.
 - Added `internal/app` with a compose preview use case for turning raw TUI input
   into domain-backed preview data.
+- Added `internal/storage` with a persistence boundary for users, SSH
+  identities, drafts, letters, and mail events.
+- Added `internal/storage/memory` as a local/test implementation of the storage
+  boundary.
 - Added domain and app unit tests.
+- Added storage tests for identity lookup, identity revocation, draft updates,
+  letter events, and cross-user overwrite protection.
 - Added focused TUI interaction tests for key handling, status rendering, send
   transition behavior, and render purity.
 

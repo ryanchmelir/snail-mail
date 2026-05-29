@@ -151,10 +151,13 @@ The prototype is intentionally small:
 - `internal/domain` defines the first letter, address, and lifecycle state
   primitives.
 - `internal/app` owns the first compose preview use case consumed by the TUI.
+- `internal/storage` defines the persistence boundary, with an in-memory
+  implementation for tests and local composition.
 - The TUI is an in-memory paged wizard: welcome, from, to, address, body,
   preview, sent.
-- There is no database, auth, payment, rendering pipeline, address validation,
-  background worker, fulfillment provider, or broad test suite.
+- There is no durable database, auth flow, payment, rendering pipeline, address
+  validation provider, background worker, fulfillment provider, or broad test
+  suite.
 
 This is a useful proof of concept. It is not yet an application architecture.
 Right now the TUI is the product, the domain layer, and the workflow engine all
@@ -204,9 +207,10 @@ Still open:
 
 ### Production Gaps
 
-- No authenticated user model.
-- No SSH key enrollment or account linking.
-- No persistence for drafts, rendered artifacts, payments, or sent letters.
+- User and SSH identity domain/storage primitives exist, but there is no
+  authenticated SSH enrollment or account linking flow yet.
+- Storage interfaces and an in-memory implementation exist, but there is no
+  durable database for drafts, rendered artifacts, payments, or sent letters.
 - Lifecycle state transitions exist in the domain package, but are not yet
   persisted or enforced across workers/jobs.
 - No job queue for fulfillment.
@@ -480,10 +484,15 @@ Production readiness checks:
 
 ### Slice 2: Persistence And Identity
 
-- Add Postgres.
-- Add users, SSH identities, drafts, contacts, letters, and events.
-- Add draft autosave.
-- Add account bootstrap and SSH key linking.
+- Completed: add user and SSH identity domain primitives.
+- Completed: add draft, letter, and mail event storage interfaces.
+- Completed: add in-memory storage for users, SSH identities, drafts, letters,
+  and events.
+- Completed: add storage tests covering identity lookup/revocation, draft
+  updates, letter events, and cross-user overwrite protection.
+- Remaining: add durable Postgres implementation.
+- Remaining: add draft autosave.
+- Remaining: add account bootstrap and SSH key linking in the live SSH flow.
 
 ### Slice 3: Rendering
 
