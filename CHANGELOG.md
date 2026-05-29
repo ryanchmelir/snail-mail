@@ -21,6 +21,9 @@
 - Added `docs/integration-review-2026-05-29.md` to capture the combined
   checkout-bridge/fulfillment review, follow-up critiques, and future
   workstream branch policy.
+- Added `docs/worktree-operating-model.md` to define separate branch/worktree
+  operating rules and immediate assignments for Web Checkout, Fulfillment, and
+  TUI/UX workstreams.
 - Added `internal/domain` with postal address normalization, letter drafts, and
   validated lifecycle state transitions.
 - Added user, SSH identity, draft, and mail event domain primitives.
@@ -119,6 +122,12 @@
   event handling, and `POST /webhooks/lob` in `snailmail-api`.
 - Added `cmd/snailmail-worker` to submit pending fulfillment submissions when
   `SNAILMAIL_FULFILLMENT_ENABLED=true`.
+- Added nonterminal `submission_unknown` fulfillment status for ambiguous
+  provider submission outcomes, leaving the letter queued instead of marking it
+  terminally failed.
+- Added `migrations/0011_fulfillment_unknown_active_index.sql` so databases
+  that already applied `0009_fulfillment.sql` keep `submission_unknown`
+  submissions inside the active per-letter uniqueness rule.
 - Added first-party checkout-link and fulfillment variables to `.env.example`
   so local setup matches the new runtime surfaces.
 - Added TUI payment status refresh/polling after checkout creation, including
@@ -182,6 +191,15 @@
 - Changed the checkout screen from "send is stubbed" copy to payment-state copy
   that tells the truth about waiting, paid, failed, canceled, and fulfillment
   not being wired yet.
+- Changed Lob fulfillment submission to validate API key, live-send guard, and
+  configured return name/address before worker submission can mutate paid
+  letters.
+- Changed checkout-link runtime config so non-local public base URLs and
+  production-like environments must set a non-development
+  `SNAILMAIL_CHECKOUT_LINK_SECRET`.
+- Changed fulfillment submission error handling so ambiguous provider/network
+  errors become nonterminal `submission_unknown` outcomes and keep letters
+  queued for recovery instead of marking them terminally failed.
 
 ### Fixed
 

@@ -228,6 +228,10 @@ Slice 5: payment completion and UI truth.
   combined developer delivery. The review accepts the work as a development
   milestone, records P1/P2 hardening items, and requires separate workstream
   branches going forward.
+- Added `docs/worktree-operating-model.md` after the first parallel-agent
+  collision. Future Web Checkout, Fulfillment, and TUI/UX work should happen
+  in separate physical Git worktrees, with this repository path kept as the
+  principal/integration worktree.
 - Kept retry and fulfillment copy honest: failed/canceled retry is not wired,
   and paid letters are ready for the mailing queue, but Lob fulfillment remains
   the next backend slice.
@@ -253,6 +257,15 @@ Slice 6: fulfillment foundation.
   event ignores.
 - Added `cmd/snailmail-worker` to submit pending fulfillment submissions when
   `SNAILMAIL_FULFILLMENT_ENABLED=true`.
+- Added nonterminal `submission_unknown` for ambiguous provider submission
+  errors so paid letters stay queued instead of being marked terminally failed.
+- Added Lob submit-config validation for API key, live-send guard, return name,
+  and return address before worker submission mutates paid letters.
+- Added a checkout-link secret guard so production-like environments cannot use
+  the local development fallback secret.
+- Added `migrations/0011_fulfillment_unknown_active_index.sql` to preserve the
+  active-submission uniqueness rule for dev databases that already applied the
+  original fulfillment migration before `submission_unknown` existed.
 
 ## UI/Backend Gaps
 
@@ -277,18 +290,23 @@ false promises:
   supports one active letter/payment intent, not a multi-item cart.
 - Payment retry: failed/canceled payments are displayed honestly, but creating
   a fresh retry payment for the same letter is not wired yet.
-- Checkout URL UX: the TUI still displays raw Stripe Checkout URLs. The target
-  architecture is a first-party short URL through `snailmail-api`; see
-  `docs/web-checkout-bridge-architecture.md`.
+- Checkout URL UX: the TUI now prefers first-party short URLs, but needs polish
+  for copy, hyperlink, raw-link fallback, and narrow terminal behavior.
 - Final send UX: fulfillment can now be queued/submitted through app services,
   the fake provider, Lob adapter, worker, and webhooks, but the TUI final-send
   and detailed status surfaces are not wired to those services yet.
+- Worker operations: `cmd/snailmail-worker` is currently a one-shot
+  pending-submission runner. Multiple workers or always-on deployment still
+  need leases/locking, retry scheduling, and backoff policy.
+- Address parsing: Lob address splitting is intentionally temporary and should
+  be replaced by a dedicated address validation/correction slice.
 
 ## Next Slice
 
-Continue with checkout bridge polish, TUI fulfillment wiring, and address
-validation. The short checkout URL is now the cleanest bridge between TUI
-polish, the future website, and Stripe reliability.
+Continue with the worktree operating model: one physical worktree per
+workstream, this repository path as the principal/integration worktree, and
+explicit handoffs before merging. The short checkout URL is now the cleanest
+bridge between TUI polish, the future website, and Stripe reliability.
 
 New downstream role split:
 
@@ -297,20 +315,22 @@ New downstream role split:
 - Fulfillment Platform Engineer: next owns TUI/service integration, address
   validation sequencing, retry/recovery semantics, and controlled Lob
   test-mode smoke testing.
-- Future work should use separate branches: `codex/web-checkout-bridge-*`,
-  `codex/fulfillment-platform-*`, `codex/tui-ux-*`, and
-  `codex/integration-*` for deliberate integration/review work.
+- Future work must use separate branches and worktrees: see
+  `docs/worktree-operating-model.md`.
 
-- Harden checkout-link production config: require an explicit
-  `SNAILMAIL_CHECKOUT_LINK_SECRET` outside local development and decide when
-  token-specific Stripe return URLs move into checkout orchestration.
-- Harden fulfillment submission semantics: separate deterministic provider
-  rejections from transient/unknown provider submission errors before live Lob
-  mail can be enabled.
-- Validate Lob return-name/address config before worker submission can mark a
-  paid letter failed due to local configuration.
+- Checkout-link production config now rejects the development fallback secret
+  outside local development. Token-specific Stripe return URLs should move into
+  checkout orchestration when the local token can be created before the provider
+  Checkout Session.
+- Decide whether token-specific Stripe success/cancel URLs require a new
+  `CheckoutCoordinator`, then implement or document that boundary before
+  exposing branded checkout return pages as the default path.
+- Decide the operational recovery policy for `submission_unknown`: automatic
+  retry, manual review, or provider reconciliation before retry.
 - Wire the TUI final-send/status surfaces to `FulfillmentService` without
   provider logic in the TUI.
+- Define fulfillment worker leases, retry schedule, and backoff before
+  deploying multiple or always-on workers.
 - Add address validation/correction before payment or fulfillment.
 - Wire saved-contact selection into compose.
 - Add retry semantics for failed/canceled payments.

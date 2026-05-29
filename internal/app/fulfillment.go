@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"net"
 	"strings"
 
 	"github.com/ryanchmelir/snail-mail/internal/domain"
@@ -10,6 +11,8 @@ import (
 )
 
 const FulfillmentProviderFake = "fake"
+
+var ErrFulfillmentConfigurationInvalid = errors.New("fulfillment configuration invalid")
 
 type FulfillmentRequest struct {
 	IdempotencyKey string
@@ -40,6 +43,10 @@ type FulfillmentProvider interface {
 	ProviderName() string
 	SubmitLetter(ctx context.Context, request FulfillmentRequest) (FulfillmentProviderSubmission, error)
 	ParseWebhook(ctx context.Context, payload []byte, headers Header) (FulfillmentProviderEvent, error)
+}
+
+type FulfillmentSubmitConfigValidator interface {
+	ValidateSubmitConfig() error
 }
 
 type Header interface {
@@ -158,6 +165,11 @@ func (s *FulfillmentService) SubmitQueuedLetter(ctx context.Context, submissionI
 	if submission.Provider != s.provider.ProviderName() {
 		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
 	}
+	if validator, ok := s.provider.(FulfillmentSubmitConfigValidator); ok {
+		if err := validator.ValidateSubmitConfig(); err != nil {
+			return submission, err
+		}
+	}
 
 	letter, err := s.store.GetLetter(ctx, submission.LetterID)
 	if err != nil {
@@ -198,12 +210,18 @@ func (s *FulfillmentService) SubmitQueuedLetter(ctx context.Context, submissionI
 		Artifact:       artifact,
 	})
 	if err != nil {
-		failed, updateErr := s.store.UpdateFulfillmentSubmissionStatus(ctx, submission.ID, domain.FulfillmentStatusFailed, "", "provider_error", err.Error())
+		if fulfillmentPreflightError(err) {
+			return submission, err
+		}
+		status, code := fulfillmentErrorStatus(err)
+		updated, updateErr := s.store.UpdateFulfillmentSubmissionStatus(ctx, submission.ID, status, "", code, err.Error())
 		if updateErr != nil {
 			return domain.FulfillmentSubmission{}, updateErr
 		}
-		_, _ = s.advanceLetter(ctx, letter, domain.StateFailed, "fulfillment submission failed")
-		return failed, err
+		if status == domain.FulfillmentStatusFailed {
+			_, _ = s.advanceLetter(ctx, letter, domain.StateFailed, "fulfillment submission failed")
+		}
+		return updated, err
 	}
 	if providerSubmission.ProviderSubmissionID == "" {
 		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
@@ -385,6 +403,8 @@ func fulfillmentMessage(status domain.FulfillmentSubmissionStatus) string {
 	switch status {
 	case domain.FulfillmentStatusPending:
 		return "fulfillment queued"
+	case domain.FulfillmentStatusSubmissionUnknown:
+		return "fulfillment submission outcome unknown"
 	case domain.FulfillmentStatusSubmitted:
 		return "submitted to fulfillment provider"
 	case domain.FulfillmentStatusAccepted:
@@ -399,6 +419,42 @@ func fulfillmentMessage(status domain.FulfillmentSubmissionStatus) string {
 		return "fulfillment updated"
 	}
 }
+
+func fulfillmentPreflightError(err error) bool {
+	return errors.Is(err, storage.ErrInvalidArgument) ||
+		errors.Is(err, ErrLiveFulfillmentDisabled) ||
+		errors.Is(err, ErrFulfillmentConfigurationInvalid)
+}
+
+func fulfillmentErrorStatus(err error) (domain.FulfillmentSubmissionStatus, string) {
+	if fulfillmentAmbiguousError(err) {
+		return domain.FulfillmentStatusSubmissionUnknown, "submission_unknown"
+	}
+	return domain.FulfillmentStatusFailed, "provider_error"
+}
+
+func fulfillmentAmbiguousError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return true
+	}
+	var lobErr LobAPIError
+	if errors.As(err, &lobErr) {
+		return lobErr.StatusCode == httpStatusTooManyRequests || lobErr.StatusCode >= httpStatusInternalServerError
+	}
+	return true
+}
+
+const (
+	httpStatusTooManyRequests     = 429
+	httpStatusInternalServerError = 500
+)
 
 func fulfillmentLetterRank(state domain.LetterState) (int, bool) {
 	switch state {

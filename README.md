@@ -91,7 +91,10 @@ SNAILMAIL_FULFILLMENT_ENABLED=true go run ./cmd/snailmail-worker
 Fulfillment defaults to the fake provider. Lob test-mode submission requires
 `SNAILMAIL_FULFILLMENT_PROVIDER=lob`, `LOB_API_KEY`, `SNAILMAIL_RETURN_NAME`,
 and `SNAILMAIL_RETURN_ADDRESS`. Live Lob keys are blocked unless
-`SNAILMAIL_FULFILLMENT_LIVE_SENDS=true` is also set.
+`SNAILMAIL_FULFILLMENT_LIVE_SENDS=true` is also set. The current worker is a
+one-shot pending-submission runner; ambiguous submit errors are recorded as
+`submission_unknown` and worker leases/backoff are still required before
+multiple workers or always-on deployment.
 
 To verify Stripe credentials against the real test-mode API without charging a
 card, run the opt-in Checkout smoke test:
@@ -121,7 +124,7 @@ Optional environment variables:
 - `SNAILMAIL_API_HOST` (default `127.0.0.1`)
 - `SNAILMAIL_API_PORT` (default `23235`)
 - `SNAILMAIL_PUBLIC_BASE_URL` (default `http://127.0.0.1:23235`; used for
-  Stripe Checkout return URLs)
+  Stripe Checkout return URLs and first-party checkout links)
 - `SNAILMAIL_STORAGE` (`memory` or `postgres`; defaults to `postgres` when a
   database URL is present, otherwise `memory`)
 - `SNAILMAIL_DATABASE_URL` or `DATABASE_URL` for Postgres
@@ -134,9 +137,13 @@ Optional environment variables:
 - `STRIPE_SECRET_KEY` (required when `SNAILMAIL_PAYMENT_PROVIDER=stripe`)
 - `STRIPE_WEBHOOK_SECRET` (required for Stripe webhook verification)
 - `STRIPE_CHECKOUT_SUCCESS_URL` and `STRIPE_CHECKOUT_CANCEL_URL` (optional
-  overrides for hosted Checkout return pages)
+  overrides for hosted Checkout return pages; defaults are still
+  session-level until checkout creation can create token-specific Stripe
+  return URLs before the provider Session)
 - `SNAILMAIL_CHECKOUT_LINK_SECRET` (used to derive first-party checkout-link
-  tokens; set a unique value outside local dev)
+  tokens; local development has a fallback, but non-local
+  `SNAILMAIL_PUBLIC_BASE_URL` values and production-like envs require a unique
+  non-development value)
 - `SNAILMAIL_FULFILLMENT_PROVIDER` (`fake` or `lob`; default `fake`)
 - `SNAILMAIL_FULFILLMENT_ENABLED` (default `false`; required before the worker
   submits pending fulfillment records)
@@ -152,8 +159,9 @@ The server stores an SSH host key at `.ssh/snailmail_ed25519` (created by Wish o
 
 ## Next slices (suggested)
 
-- Hosted browser payment completion flow from the TUI
-- First-party short checkout URLs through `snailmail-api`
+- Checkout coordinator design for token-specific Stripe return URLs
+- Fulfillment worker leases, retry scheduling, and backoff
+- TUI checkout polish around short links, copy, and terminal hyperlinks
 - Wire the TUI final-send/status path to fulfillment services
 - Address validation and correction before fulfillment
 - Invite creation and mailed invite fulfillment
@@ -175,6 +183,9 @@ for the two-agent role split and onboarding assignments.
 
 See [`docs/integration-review-2026-05-29.md`](docs/integration-review-2026-05-29.md)
 for the combined checkout-bridge/fulfillment review and future branch policy.
+
+See [`docs/worktree-operating-model.md`](docs/worktree-operating-model.md) for
+the branch/worktree rules and immediate assignments for parallel agents.
 
 See [`docs/project-context.md`](docs/project-context.md) for current product
 decisions, principal defaults, deployment direction, and next-slice context.

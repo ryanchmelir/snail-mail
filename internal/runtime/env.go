@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -25,10 +26,59 @@ type StoreHandle struct {
 	Close func() error
 }
 
-func CheckoutLinkConfigFromEnv() app.CheckoutLinkConfig {
+const devCheckoutLinkSecret = "snail-mail-dev-checkout-link-secret"
+
+func CheckoutLinkConfigFromEnv() (app.CheckoutLinkConfig, error) {
+	publicBaseURL := strings.TrimRight(String("SNAILMAIL_PUBLIC_BASE_URL", "http://127.0.0.1:23235"), "/")
+	secret, explicitSecret := os.LookupEnv("SNAILMAIL_CHECKOUT_LINK_SECRET")
+	secret = strings.TrimSpace(secret)
+	if secret == "" {
+		secret = devCheckoutLinkSecret
+		explicitSecret = false
+	}
+	if checkoutLinkSecretGuardRequired(publicBaseURL) && (!explicitSecret || secret == devCheckoutLinkSecret) {
+		return app.CheckoutLinkConfig{}, errors.New("SNAILMAIL_CHECKOUT_LINK_SECRET must be set to a non-development value outside local development")
+	}
 	return app.CheckoutLinkConfig{
-		Secret:        String("SNAILMAIL_CHECKOUT_LINK_SECRET", "snail-mail-dev-checkout-link-secret"),
-		PublicBaseURL: strings.TrimRight(String("SNAILMAIL_PUBLIC_BASE_URL", "http://127.0.0.1:23235"), "/"),
+		Secret:        secret,
+		PublicBaseURL: publicBaseURL,
+	}, nil
+}
+
+func checkoutLinkSecretGuardRequired(publicBaseURL string) bool {
+	if productionLikeEnvironment() {
+		return true
+	}
+	return !localPublicBaseURL(publicBaseURL)
+}
+
+func productionLikeEnvironment() bool {
+	for _, key := range []string{"SNAILMAIL_ENV", "APP_ENV", "GO_ENV", "ENV"} {
+		switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+		case "prod", "production":
+			return true
+		}
+	}
+	return false
+}
+
+func localPublicBaseURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return false
+	}
+	switch host {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	default:
+		return strings.HasSuffix(host, ".localhost")
 	}
 }
 

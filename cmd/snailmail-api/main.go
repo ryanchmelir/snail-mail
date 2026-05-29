@@ -32,7 +32,11 @@ func main() {
 	defer store.Close()
 	log.Printf("snail-mail api storage: %s", store.Name)
 
-	checkoutLinkService := app.NewCheckoutLinkService(store.Store, runtimecfg.CheckoutLinkConfigFromEnv())
+	checkoutLinkConfig, err := runtimecfg.CheckoutLinkConfigFromEnv()
+	if err != nil {
+		log.Fatal(err)
+	}
+	checkoutLinkService := app.NewCheckoutLinkService(store.Store, checkoutLinkConfig)
 	srv := &http.Server{
 		Addr: addr,
 		Handler: api.NewHandler(store.Store, api.Options{

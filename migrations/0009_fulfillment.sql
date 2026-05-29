@@ -25,7 +25,7 @@ WHERE provider_submission_id <> '';
 
 CREATE UNIQUE INDEX fulfillment_submissions_active_letter_idx
 ON fulfillment_submissions(letter_id)
-WHERE status IN ('pending', 'submitted', 'accepted');
+WHERE status IN ('pending', 'submission_unknown', 'submitted', 'accepted');
 
 CREATE INDEX fulfillment_submissions_letter_id_updated_at_idx ON fulfillment_submissions(letter_id, updated_at DESC);
 CREATE INDEX fulfillment_submissions_status_created_at_idx ON fulfillment_submissions(status, created_at ASC);

@@ -81,6 +81,17 @@ func TestLobFulfillmentProviderBlocksLiveSendsWithoutGuard(t *testing.T) {
 	}
 }
 
+func TestLobFulfillmentProviderValidatesReturnConfig(t *testing.T) {
+	provider := NewLobFulfillmentProvider(LobConfig{
+		APIKey:        "test_lob_key",
+		ReturnAddress: domain.NewAddress("1 Return Way\nNew York, NY 10001"),
+	})
+
+	if err := provider.ValidateSubmitConfig(); !errors.Is(err, ErrFulfillmentConfigurationInvalid) {
+		t.Fatalf("error = %v, want ErrFulfillmentConfigurationInvalid", err)
+	}
+}
+
 func TestLobFulfillmentProviderParsesSignedWebhook(t *testing.T) {
 	secret := "lob_whsec"
 	now := time.Unix(1_700_000_000, 0)

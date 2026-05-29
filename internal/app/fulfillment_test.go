@@ -135,7 +135,7 @@ func TestFulfillmentServiceIngestsProviderEventsIdempotently(t *testing.T) {
 	}
 }
 
-func TestFulfillmentServiceProviderFailureDoesNotLookMailed(t *testing.T) {
+func TestFulfillmentServiceAmbiguousProviderFailureDoesNotTerminallyFailLetter(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
 	fixture := createPaidFulfillmentFixture(t, store)
@@ -149,8 +149,8 @@ func TestFulfillmentServiceProviderFailureDoesNotLookMailed(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected provider error")
 	}
-	if failed.Status != domain.FulfillmentStatusFailed {
-		t.Fatalf("failed status = %s, want failed", failed.Status)
+	if failed.Status != domain.FulfillmentStatusSubmissionUnknown {
+		t.Fatalf("failed status = %s, want submission_unknown", failed.Status)
 	}
 	letter, getErr := store.GetLetter(ctx, fixture.letter.ID)
 	if getErr != nil {
@@ -159,8 +159,34 @@ func TestFulfillmentServiceProviderFailureDoesNotLookMailed(t *testing.T) {
 	if letter.State == domain.StateMailed {
 		t.Fatal("failed provider call must not leave letter mailed")
 	}
-	if letter.State != domain.StateFailed {
-		t.Fatalf("letter state = %s, want failed", letter.State)
+	if letter.State != domain.StateQueued {
+		t.Fatalf("letter state = %s, want queued", letter.State)
+	}
+}
+
+func TestFulfillmentServiceConfigFailureDoesNotMutateSubmission(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createPaidFulfillmentFixture(t, store)
+	service := NewFulfillmentService(store, invalidConfigFulfillmentProvider{})
+	queued, err := service.QueuePaidLetter(ctx, fixture.letter.ID)
+	if err != nil {
+		t.Fatalf("queue: %v", err)
+	}
+
+	got, err := service.SubmitQueuedLetter(ctx, queued.ID)
+	if !errors.Is(err, ErrFulfillmentConfigurationInvalid) {
+		t.Fatalf("error = %v, want ErrFulfillmentConfigurationInvalid", err)
+	}
+	if got.Status != domain.FulfillmentStatusPending {
+		t.Fatalf("submission status = %s, want pending", got.Status)
+	}
+	letter, getErr := store.GetLetter(ctx, fixture.letter.ID)
+	if getErr != nil {
+		t.Fatalf("get letter: %v", getErr)
+	}
+	if letter.State != domain.StateQueued {
+		t.Fatalf("letter state = %s, want queued", letter.State)
 	}
 }
 
@@ -229,5 +255,23 @@ func (failingFulfillmentProvider) SubmitLetter(context.Context, FulfillmentReque
 }
 
 func (failingFulfillmentProvider) ParseWebhook(context.Context, []byte, Header) (FulfillmentProviderEvent, error) {
+	return FulfillmentProviderEvent{}, ErrWebhookEventUnsupported
+}
+
+type invalidConfigFulfillmentProvider struct{}
+
+func (invalidConfigFulfillmentProvider) ProviderName() string {
+	return FulfillmentProviderFake
+}
+
+func (invalidConfigFulfillmentProvider) ValidateSubmitConfig() error {
+	return ErrFulfillmentConfigurationInvalid
+}
+
+func (invalidConfigFulfillmentProvider) SubmitLetter(context.Context, FulfillmentRequest) (FulfillmentProviderSubmission, error) {
+	panic("SubmitLetter should not be called when config validation fails")
+}
+
+func (invalidConfigFulfillmentProvider) ParseWebhook(context.Context, []byte, Header) (FulfillmentProviderEvent, error) {
 	return FulfillmentProviderEvent{}, ErrWebhookEventUnsupported
 }

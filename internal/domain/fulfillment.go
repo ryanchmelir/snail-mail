@@ -7,12 +7,13 @@ type FulfillmentEventID string
 type FulfillmentSubmissionStatus string
 
 const (
-	FulfillmentStatusPending   FulfillmentSubmissionStatus = "pending"
-	FulfillmentStatusSubmitted FulfillmentSubmissionStatus = "submitted"
-	FulfillmentStatusAccepted  FulfillmentSubmissionStatus = "accepted"
-	FulfillmentStatusMailed    FulfillmentSubmissionStatus = "mailed"
-	FulfillmentStatusFailed    FulfillmentSubmissionStatus = "failed"
-	FulfillmentStatusCancelled FulfillmentSubmissionStatus = "cancelled"
+	FulfillmentStatusPending           FulfillmentSubmissionStatus = "pending"
+	FulfillmentStatusSubmissionUnknown FulfillmentSubmissionStatus = "submission_unknown"
+	FulfillmentStatusSubmitted         FulfillmentSubmissionStatus = "submitted"
+	FulfillmentStatusAccepted          FulfillmentSubmissionStatus = "accepted"
+	FulfillmentStatusMailed            FulfillmentSubmissionStatus = "mailed"
+	FulfillmentStatusFailed            FulfillmentSubmissionStatus = "failed"
+	FulfillmentStatusCancelled         FulfillmentSubmissionStatus = "cancelled"
 )
 
 type FulfillmentSubmission struct {
@@ -72,7 +73,7 @@ func (s FulfillmentSubmissionStatus) Terminal() bool {
 
 func (s FulfillmentSubmissionStatus) LetterState() (LetterState, bool) {
 	switch s {
-	case FulfillmentStatusPending:
+	case FulfillmentStatusPending, FulfillmentStatusSubmissionUnknown:
 		return StateQueued, true
 	case FulfillmentStatusSubmitted:
 		return StateSubmittedToProvider, true
@@ -90,12 +91,13 @@ func (s FulfillmentSubmissionStatus) LetterState() (LetterState, bool) {
 }
 
 var allFulfillmentSubmissionStatuses = map[FulfillmentSubmissionStatus]struct{}{
-	FulfillmentStatusPending:   {},
-	FulfillmentStatusSubmitted: {},
-	FulfillmentStatusAccepted:  {},
-	FulfillmentStatusMailed:    {},
-	FulfillmentStatusFailed:    {},
-	FulfillmentStatusCancelled: {},
+	FulfillmentStatusPending:           {},
+	FulfillmentStatusSubmissionUnknown: {},
+	FulfillmentStatusSubmitted:         {},
+	FulfillmentStatusAccepted:          {},
+	FulfillmentStatusMailed:            {},
+	FulfillmentStatusFailed:            {},
+	FulfillmentStatusCancelled:         {},
 }
 
 type FulfillmentEvent struct {

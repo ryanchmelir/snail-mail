@@ -36,6 +36,11 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Printf("snail-mail fulfillment provider: %s", name)
+	if validator, ok := provider.(app.FulfillmentSubmitConfigValidator); ok {
+		if err := validator.ValidateSubmitConfig(); err != nil {
+			log.Fatalf("fulfillment provider config invalid: %v", err)
+		}
+	}
 
 	limit := runtimecfg.Int("SNAILMAIL_FULFILLMENT_WORKER_LIMIT", 25)
 	submissions, err := store.Store.ListFulfillmentSubmissionsByStatus(ctx, []domain.FulfillmentSubmissionStatus{domain.FulfillmentStatusPending}, limit)

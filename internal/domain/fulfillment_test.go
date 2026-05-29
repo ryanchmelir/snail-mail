@@ -8,6 +8,7 @@ func TestFulfillmentSubmissionStatusValidityAndMapping(t *testing.T) {
 		state  LetterState
 	}{
 		{FulfillmentStatusPending, StateQueued},
+		{FulfillmentStatusSubmissionUnknown, StateQueued},
 		{FulfillmentStatusSubmitted, StateSubmittedToProvider},
 		{FulfillmentStatusAccepted, StateAcceptedByProvider},
 		{FulfillmentStatusMailed, StateMailed},

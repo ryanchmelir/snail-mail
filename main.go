@@ -52,7 +52,11 @@ func main() {
 	identityService := app.NewIdentityService(store.Store)
 	draftService := app.NewDraftService(store.Store)
 	contactService := app.NewContactService(store.Store)
-	checkoutLinkService := app.NewCheckoutLinkService(store.Store, runtimecfg.CheckoutLinkConfigFromEnv())
+	checkoutLinkConfig, err := runtimecfg.CheckoutLinkConfigFromEnv()
+	if err != nil {
+		log.Fatal(err)
+	}
+	checkoutLinkService := app.NewCheckoutLinkService(store.Store, checkoutLinkConfig)
 	paymentStatusService := app.NewPaymentStatusServiceWithCheckoutLinks(store.Store, checkoutLinkService)
 	checkoutService := app.NewPersistentCheckoutService(store.Store, app.DefaultPricingPolicy(), payments).
 		WithCheckoutLinkService(checkoutLinkService)

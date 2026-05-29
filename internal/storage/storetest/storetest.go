@@ -642,6 +642,24 @@ func Run(t *testing.T, factory Factory) {
 			t.Fatalf("provider lookup id = %s, want %s", got.ID, submission.ID)
 		}
 
+		unknown, err := store.UpdateFulfillmentSubmissionStatus(ctx, submission.ID, domain.FulfillmentStatusSubmissionUnknown, "ltr_fake_contract", "submission_unknown", "provider outcome unknown")
+		if err != nil {
+			t.Fatalf("mark fulfillment unknown: %v", err)
+		}
+		if unknown.Status != domain.FulfillmentStatusSubmissionUnknown {
+			t.Fatalf("unknown status = %s, want %s", unknown.Status, domain.FulfillmentStatusSubmissionUnknown)
+		}
+		duplicateUnknown := domain.NewFulfillmentSubmission(user.ID, letter.ID, artifact.ID, intent.ID, "fulfill-unknown-retry")
+		duplicateUnknown.Provider = "fake"
+		_, err = store.CreateFulfillmentSubmission(ctx, duplicateUnknown)
+		if !errors.Is(err, storage.ErrConflict) {
+			t.Fatalf("duplicate unknown submission error = %v, want ErrConflict", err)
+		}
+		updated, err = store.UpdateFulfillmentSubmissionStatus(ctx, submission.ID, domain.FulfillmentStatusSubmitted, "ltr_fake_contract", "", "")
+		if err != nil {
+			t.Fatalf("restore fulfillment submitted: %v", err)
+		}
+
 		event := domain.NewFulfillmentEvent(updated, "evt_fulfill_contract", "letter.created", domain.FulfillmentStatusSubmitted)
 		event.Message = "letter created"
 		createdEvent, err := store.CreateFulfillmentEvent(ctx, event)

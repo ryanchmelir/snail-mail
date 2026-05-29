@@ -23,7 +23,13 @@ Both workstreams followed the intended architecture:
 - TUI changes consume read models rather than provider internals.
 
 The combined work is not production-complete. It is ready to become the next
-baseline after the follow-up fixes below are assigned.
+baseline after the follow-up fixes below are folded in and tracked.
+
+Follow-up update: the first Web Checkout and Fulfillment review fixes have now
+been folded into this integration baseline. Web Checkout added the production
+secret guard; Fulfillment added `submission_unknown`, ambiguous-error handling,
+Lob submit-config validation, and the forward migration that keeps unknown
+submissions active for uniqueness.
 
 ## Verification Performed
 
@@ -68,9 +74,6 @@ What went well:
 
 Critiques and follow-ups:
 
-- `SNAILMAIL_CHECKOUT_LINK_SECRET` currently has a known development fallback.
-  That is acceptable locally, but deployed environments should fail fast unless
-  a unique secret is configured.
 - Stripe Checkout Session creation still uses generic
   `/payments/stripe/success` and `/payments/stripe/cancel` return URLs. The
   token-specific return pages exist, but they cannot be used until checkout
@@ -84,7 +87,6 @@ Critiques and follow-ups:
 
 Recommended next assignment:
 
-- Add a production config guard for `SNAILMAIL_CHECKOUT_LINK_SECRET`.
 - Decide whether token-specific success/cancel URLs move into the next checkout
   coordinator slice or remain a later refinement.
 
@@ -117,25 +119,19 @@ What went well:
 
 Critiques and follow-ups:
 
-- Any provider submission error currently marks the submission and letter as
-  failed. This is too strong for ambiguous failures such as network timeouts
-  after Lob may have accepted the request. Split deterministic provider
-  rejection from transient/unknown submission errors before live mail.
-- Runtime Lob config should fail fast when `SNAILMAIL_RETURN_NAME` or
-  `SNAILMAIL_RETURN_ADDRESS` is missing. Today the worker can reach submission
-  and then fail due to config, which can mark a paid letter failed.
 - The worker is a one-pass poller. That is acceptable for this slice, but the
   next operational slice should define retry/backoff, leases/locking, and
   concurrency semantics before multiple workers run.
+- `submission_unknown` now prevents unsafe terminal failure on ambiguous submit
+  outcomes, but its operational recovery policy is still open: automatic retry,
+  manual review, or provider reconciliation before retry.
 - Address parsing is intentionally narrow. This should be replaced by explicit
   address validation/correction before production fulfillment.
 
 Recommended next assignment:
 
-- Add a nonterminal `retryable` or `submission_unknown` path, or otherwise keep
-  transient provider failures queued/pending for safe retry.
-- Add runtime validation for Lob return name/address.
 - Add worker retry/lease semantics before any always-on worker deployment.
+- Decide and document the recovery policy for `submission_unknown`.
 
 ## Workstream Separation Policy
 
@@ -180,16 +176,15 @@ Branch rules:
 Recommended order from this baseline:
 
 1. Principal/integrator accepts this combined baseline.
-2. Web Checkout Bridge Engineer opens a follow-up branch for checkout-link
-   production config guard and token return-page orchestration decisions.
-3. Fulfillment Platform Engineer opens a follow-up branch for transient
-   provider error semantics and Lob config validation.
-4. TUI/UX Engineer opens a follow-up branch to polish short-link display,
+2. Web Checkout Bridge Engineer opens a follow-up worktree/branch for token
+   return-page orchestration decisions.
+3. Fulfillment Platform Engineer opens a follow-up worktree/branch for worker
+   operations and `submission_unknown` recovery policy.
+4. TUI/UX Engineer opens a follow-up worktree/branch to polish short-link display,
    optional copy/hyperlink behavior, and fulfillment status surfaces.
 
 ## Baseline Status
 
-This work should be treated as an integrated development baseline once the team
-is comfortable with the P1 follow-ups being tracked. It should not be split
-retroactively into two branches; the better path is to land it together and
-separate the next workstreams cleanly.
+This work should be treated as an integrated development baseline. It should
+not be split retroactively into two branches; the better path is to land it
+together and separate the next workstreams cleanly in Git worktrees.

@@ -1038,7 +1038,7 @@ func (s *Store) GetFulfillmentSubmissionByLetter(ctx context.Context, letterID d
 		FROM fulfillment_submissions
 		WHERE letter_id = $1
 		ORDER BY
-			CASE WHEN status IN ('pending', 'submitted', 'accepted') THEN 0 ELSE 1 END,
+			CASE WHEN status IN ('pending', 'submission_unknown', 'submitted', 'accepted') THEN 0 ELSE 1 END,
 			updated_at DESC,
 			id DESC
 		LIMIT 1

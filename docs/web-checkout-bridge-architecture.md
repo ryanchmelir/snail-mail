@@ -106,6 +106,12 @@ return URLs from a hosted browser outside the local machine, use a tunnel or
 deployed preview URL and update `SNAILMAIL_PUBLIC_BASE_URL` before creating the
 Checkout Session.
 
+`SNAILMAIL_CHECKOUT_LINK_SECRET` is required outside local development. The
+runtime has a known development fallback only when the public base URL is local
+and the environment is not production-like. Any deployed preview, staging, or
+production environment should set a unique secret before creating checkout
+links.
+
 ## Core Domain Addition
 
 Add a `CheckoutLink` domain concept. It is a first-party access token for an
@@ -130,8 +136,17 @@ visit_count
 ```
 
 Do not store the plaintext token. Generate the token once, return it to the TUI,
-and store only a keyed hash such as HMAC-SHA256 with a server-side secret. Logs
-should never contain the full token.
+and store only a keyed hash such as HMAC-SHA256 with a server-side secret. The
+current implementation stores a random nonce, derives the visible token from
+that nonce with the server secret, and stores only the token hash for lookup.
+Logs should never contain the full token.
+
+Secret rotation needs a deliberate migration path. Because stored nonces are
+resolved with the active secret and token hashes are keyed by that same secret,
+rotating `SNAILMAIL_CHECKOUT_LINK_SECRET` invalidates outstanding links unless
+the service supports a key ring. Before rotating in production, either let open
+Checkout Sessions expire or add primary/secondary secret support that can
+resolve old token hashes while minting new links with the primary secret.
 
 Near-term, the link can point at the existing `payment_intents` table. Once
 payment retry is built, introduce a clearer `payment_attempts` model:
@@ -164,6 +179,9 @@ Policy:
 - Missing, expired, completed, and revoked tokens must not reveal whether a
   letter exists.
 - `/pay/{token}` must be rate-limited.
+- The current process-local rate limiter is beta-only. Multi-instance
+  production deployments need shared rate limiting such as Redis, Postgres, or
+  edge/WAF controls keyed by IP and token prefix.
 - The token authorizes redirect only. It must not reveal full names, addresses,
   letter contents, PDFs, or account details.
 
@@ -195,6 +213,13 @@ This page should not treat query parameters as payment truth. It can show a
 "payment received, return to terminal" state if local webhooks already marked
 the payment succeeded, or a "checking payment" state if webhook delivery is
 still in flight.
+
+Near term, Stripe Sessions can continue to use the generic
+`/payments/stripe/success` and `/payments/stripe/cancel` return URLs because
+the current flow creates the provider Session before the checkout token. Move to
+token-specific `/pay/{token}/success` and `/pay/{token}/cancel` URLs when a
+checkout coordinator can create the local payment attempt and token before
+calling Stripe.
 
 ### `GET /pay/{token}/cancel`
 
@@ -374,8 +399,10 @@ Useful metrics:
 - `Cache-Control: no-store` on checkout pages and redirects.
 - No open redirects.
 - Token hashes only.
+- Unique checkout-link secrets outside local development.
 - Redact tokens and provider URLs in logs.
-- Rate-limit token lookup by IP and token prefix.
+- Rate-limit token lookup by IP and token prefix. The in-process limiter is
+  acceptable for beta and local development only.
 - Do not show PII on unauthenticated pay pages.
 - Keep payment card data entirely inside Stripe-hosted Checkout.
 - Treat webhooks as provider input, not user input, but still verify

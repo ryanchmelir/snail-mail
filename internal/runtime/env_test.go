@@ -80,12 +80,64 @@ func TestCheckoutLinkConfigFromEnv(t *testing.T) {
 	t.Setenv("SNAILMAIL_PUBLIC_BASE_URL", "https://stamps.sh/")
 	t.Setenv("SNAILMAIL_CHECKOUT_LINK_SECRET", "secret")
 
-	config := CheckoutLinkConfigFromEnv()
+	config, err := CheckoutLinkConfigFromEnv()
+	if err != nil {
+		t.Fatalf("checkout link config: %v", err)
+	}
 	if config.PublicBaseURL != "https://stamps.sh" {
 		t.Fatalf("public base url = %q", config.PublicBaseURL)
 	}
 	if config.Secret != "secret" {
 		t.Fatalf("secret not passed through")
+	}
+}
+
+func TestCheckoutLinkConfigAllowsDevFallbackOnlyForLocalBaseURL(t *testing.T) {
+	t.Setenv("SNAILMAIL_PUBLIC_BASE_URL", "http://127.0.0.1:23235")
+	t.Setenv("SNAILMAIL_CHECKOUT_LINK_SECRET", "")
+	t.Setenv("SNAILMAIL_ENV", "")
+	t.Setenv("APP_ENV", "")
+	t.Setenv("GO_ENV", "")
+	t.Setenv("ENV", "")
+
+	config, err := CheckoutLinkConfigFromEnv()
+	if err != nil {
+		t.Fatalf("checkout link config: %v", err)
+	}
+	if config.Secret != devCheckoutLinkSecret {
+		t.Fatalf("secret = %q, want dev fallback", config.Secret)
+	}
+}
+
+func TestCheckoutLinkConfigRejectsDevFallbackForNonLocalBaseURL(t *testing.T) {
+	for _, publicBaseURL := range []string{"https://stamps.sh", "stamps.sh"} {
+		t.Run(publicBaseURL, func(t *testing.T) {
+			t.Setenv("SNAILMAIL_PUBLIC_BASE_URL", publicBaseURL)
+			t.Setenv("SNAILMAIL_CHECKOUT_LINK_SECRET", "")
+			t.Setenv("SNAILMAIL_ENV", "")
+			t.Setenv("APP_ENV", "")
+			t.Setenv("GO_ENV", "")
+			t.Setenv("ENV", "")
+
+			_, err := CheckoutLinkConfigFromEnv()
+			if err == nil {
+				t.Fatal("expected error")
+			}
+			if err.Error() != "SNAILMAIL_CHECKOUT_LINK_SECRET must be set to a non-development value outside local development" {
+				t.Fatalf("error = %v", err)
+			}
+		})
+	}
+}
+
+func TestCheckoutLinkConfigRejectsDevFallbackForProductionEnv(t *testing.T) {
+	t.Setenv("SNAILMAIL_PUBLIC_BASE_URL", "http://127.0.0.1:23235")
+	t.Setenv("SNAILMAIL_CHECKOUT_LINK_SECRET", devCheckoutLinkSecret)
+	t.Setenv("SNAILMAIL_ENV", "production")
+
+	_, err := CheckoutLinkConfigFromEnv()
+	if err == nil {
+		t.Fatal("expected error")
 	}
 }
 

@@ -83,24 +83,34 @@ func (p *LobFulfillmentProvider) ProviderName() string {
 	return FulfillmentProviderLob
 }
 
-func (p *LobFulfillmentProvider) SubmitLetter(ctx context.Context, request FulfillmentRequest) (FulfillmentProviderSubmission, error) {
+func (p *LobFulfillmentProvider) ValidateSubmitConfig() error {
 	apiKey := strings.TrimSpace(p.APIKey)
-	if apiKey == "" || request.IdempotencyKey == "" || request.ToName == "" || request.ToAddress.Empty() || !request.Artifact.Valid() {
-		return FulfillmentProviderSubmission{}, storage.ErrInvalidArgument
+	if apiKey == "" {
+		return fmt.Errorf("%w: lob api key is required", ErrFulfillmentConfigurationInvalid)
 	}
 	if IsLobLiveAPIKey(apiKey) && !p.AllowLiveSends {
-		return FulfillmentProviderSubmission{}, ErrLiveFulfillmentDisabled
+		return ErrLiveFulfillmentDisabled
+	}
+	if _, err := parseLobAddress(strings.TrimSpace(p.ReturnName), p.ReturnAddress); err != nil {
+		return fmt.Errorf("%w: lob return name and address are required", ErrFulfillmentConfigurationInvalid)
+	}
+	return nil
+}
+
+func (p *LobFulfillmentProvider) SubmitLetter(ctx context.Context, request FulfillmentRequest) (FulfillmentProviderSubmission, error) {
+	apiKey := strings.TrimSpace(p.APIKey)
+	if request.IdempotencyKey == "" || request.ToName == "" || request.ToAddress.Empty() || !request.Artifact.Valid() {
+		return FulfillmentProviderSubmission{}, storage.ErrInvalidArgument
+	}
+	if err := p.ValidateSubmitConfig(); err != nil {
+		return FulfillmentProviderSubmission{}, err
 	}
 
 	toAddress, err := parseLobAddress(request.ToName, request.ToAddress)
 	if err != nil {
 		return FulfillmentProviderSubmission{}, err
 	}
-	fromName := strings.TrimSpace(p.ReturnName)
-	if fromName == "" {
-		fromName = strings.TrimSpace(request.FromName)
-	}
-	fromAddress, err := parseLobAddress(fromName, p.ReturnAddress)
+	fromAddress, err := parseLobAddress(strings.TrimSpace(p.ReturnName), p.ReturnAddress)
 	if err != nil {
 		return FulfillmentProviderSubmission{}, err
 	}
