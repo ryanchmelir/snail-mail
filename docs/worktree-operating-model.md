@@ -126,6 +126,29 @@ Files intentionally not touched:
 
 Mention any migration, env var, webhook, or provider behavior explicitly.
 
+## Demo Integration Checkpoints
+
+Worktrees are for parallel development, not for keeping finished progress out
+of sight. When Product needs a demo, or when two or more workstreams reach
+stable handoff commits, the principal/integrator should run a demo integration
+checkpoint before assigning more forward work.
+
+Checkpoint flow:
+
+- Confirm each workstream has committed a stable branch point.
+- Merge workstreams into the integration branch one at a time, from lower-level
+  boundaries toward UI consumption.
+- Resolve migration numbering, shared docs, and shared interface conflicts in
+  the integration worktree.
+- Run `git diff --check`, `go test ./...`, `go vet ./...`, and the Postgres
+  storage contract when migrations changed.
+- If green, fast-forward `main` to the integration branch for Product/demo.
+- Treat `main` as the demoable baseline and have new workstream branches start
+  from that point, or from a new integration branch created from it.
+
+Do not start the next development wave until Product/demo has either accepted
+the integrated baseline or explicitly deferred the demo.
+
 ## Immediate Assignments
 
 ### Web Checkout Bridge Engineer
