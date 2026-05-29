@@ -195,6 +195,30 @@ Slice 4: pricing, payment, and review foundation.
   history, saved addresses, and pre-payment validation. These are intentionally
   documented as backend gaps below until the application layer supports them.
 
+Slice 5: payment completion and UI truth.
+
+- Added per-user payment intent listing to `storage.Store`, memory storage,
+  Postgres storage, and storage contract tests.
+- Extended `app.PaymentStatusService` so it can list a user's payment history
+  and find the latest open hosted Checkout for reconnect/resume flows.
+- Wired the live SSH process to pass `ContactService` and
+  `PaymentStatusService` into the TUI.
+- Wired the TUI checkout screen to refresh payment status, poll while a payment
+  is waiting/processing, expose a manual `r` refresh shortcut, and replace
+  "send is stubbed" with payment-state-specific copy.
+- Wired known users opening checkout without a complete active draft to resume
+  the latest open hosted Checkout.
+- Wired the account tab to show basic payment history and saved-address
+  summaries from app services.
+- Hardened Stripe webhook handling after live local checkout testing:
+  unsupported but signed Stripe events such as `customer.created` and
+  `charge.succeeded` now return a 200 ignored response instead of polluting
+  Stripe CLI/dashboard logs. The parser now gates on event type before mapping
+  statuses so charge objects cannot masquerade as PaymentIntent webhooks.
+- Kept retry and fulfillment copy honest: failed/canceled retry is not wired,
+  and paid letters are ready for the mailing queue, but Lob fulfillment remains
+  the next backend slice.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
@@ -206,38 +230,32 @@ false promises:
   or use it yet.
 - Return address: the sender panel says return address is not set. There is no
   return-address domain model, storage, or account setting yet.
-- Account mail history: the account tab shows "no sent mail yet". We have
-  persisted letters and mail events, but no account/order-history app service
-  or TUI wiring.
-- Saved addresses: contacts now exist in domain/app/storage, but the TUI does
-  not list, choose, or save contacts from the compose flow yet.
+- Account mail history: the account tab now lists payment-backed letter history,
+  but there is no detailed order view, provider tracking, receipt view, or
+  resend/retry action yet.
+- Saved addresses: the account tab now summarizes contacts, but the TUI does
+  not choose contacts during compose or save a recipient from the compose flow.
 - Address validation: the recipient panel promises validation before payment,
   but there is no address-validation provider, correction workflow, or
   persisted validation result.
 - Checkout/cart count: the `c checkout [1]` label reads like a cart. Backend
   supports one active letter/payment intent, not a multi-item cart.
-- Payment wait/resume: backend payment webhooks and `PaymentStatusService`
-  exist, but the TUI does not poll, refresh, or resume a hosted Checkout after
-  reconnect yet.
+- Payment retry: failed/canceled payments are displayed honestly, but creating
+  a fresh retry payment for the same letter is not wired yet.
 - Final send: payment authorization can advance a letter to
   `payment_authorized`, but Lob fulfillment and final send submission are still
   stubbed.
 
 ## Next Slice
 
-Continue Slice 4/UX hardening: payment completion UX and durable account
-surfaces.
+Continue with fulfillment readiness and remaining UI truth gaps.
 
-- Improve the TUI payment-completion state after hosted Checkout creation using
-  `app.PaymentStatusService`: clearer copy, a "waiting for payment"
-  refresh/poll loop, and a clean resume path if the SSH session disconnects.
-- Reconcile the new TUI app shell against backend truth: either wire the
-  account, receipt-email, saved-address, validation, and checkout-count
-  affordances or make them visibly unavailable until they are real.
+- Add Lob fulfillment provider boundary, fake provider, provider IDs, and final
+  send submission idempotency.
+- Add a worker or app service that turns `payment_authorized` letters into
+  queued/submitted mail without doing provider work inside the TUI.
 - Wire saved-contact selection into compose.
-- Add order/mail history listing from persisted letters and mail events.
-- Add idempotency keys and provider-state storage for eventual final Lob send
-  submission.
+- Add retry semantics for failed/canceled payments.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment
   boundary.
 - Keep Postgres `BYTEA` artifact storage for local/invite beta; revisit

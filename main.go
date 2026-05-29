@@ -51,6 +51,8 @@ func main() {
 
 	identityService := app.NewIdentityService(store.Store)
 	draftService := app.NewDraftService(store.Store)
+	contactService := app.NewContactService(store.Store)
+	paymentStatusService := app.NewPaymentStatusService(store.Store)
 	checkoutService := app.NewPersistentCheckoutService(store.Store, app.DefaultPricingPolicy(), payments)
 	inviteService := app.NewInviteService(store.Store)
 	if err := inviteService.BootstrapCodes(context.Background(), runtimecfg.CSV("SNAILMAIL_INVITE_CODES")); err != nil {
@@ -69,6 +71,8 @@ func main() {
 				opts := []tui.Option{
 					tui.WithDraftService(draftService),
 					tui.WithCheckoutService(checkoutService),
+					tui.WithContactService(contactService),
+					tui.WithPaymentStatusService(paymentStatusService),
 				}
 				inviteCode := ""
 				if invitePolicy.Required {

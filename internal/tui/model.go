@@ -33,6 +33,12 @@ const (
 )
 
 type launchReadyMsg struct{}
+type paymentStatusTickMsg struct{}
+
+type paymentStatusLoadedMsg struct {
+	view app.PaymentStatusView
+	err  error
+}
 
 type Model struct {
 	r *lipgloss.Renderer
@@ -45,6 +51,7 @@ type Model struct {
 	step           step
 	returnStep     step
 	previewPage    int
+	previewScroll  int
 	senderField    int
 	recipientField int
 
@@ -59,8 +66,14 @@ type Model struct {
 	draftID         domain.DraftID
 	draftService    *app.DraftService
 	checkoutService *app.CheckoutService
+	paymentStatuses *app.PaymentStatusService
+	contactService  *app.ContactService
 	sendReview      app.SendReview
 	checkoutReview  app.CheckoutReview
+	paymentStatus   app.PaymentStatusView
+	accountPayments []app.PaymentStatusView
+	accountContacts []domain.Contact
+	accountStatus   string
 	autosaveStatus  string
 	checkoutStatus  string
 }
@@ -83,6 +96,18 @@ func WithDraftService(service *app.DraftService) Option {
 func WithCheckoutService(service *app.CheckoutService) Option {
 	return func(m *Model) {
 		m.checkoutService = service
+	}
+}
+
+func WithPaymentStatusService(service *app.PaymentStatusService) Option {
+	return func(m *Model) {
+		m.paymentStatuses = service
+	}
+}
+
+func WithContactService(service *app.ContactService) Option {
+	return func(m *Model) {
+		m.contactService = service
 	}
 }
 
@@ -156,9 +181,26 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case launchReadyMsg:
 		m.showSplash = false
 		return m, nil
+	case paymentStatusTickMsg:
+		if m.step == stepSent && m.paymentStatus.Refreshable {
+			return m, m.refreshPaymentStatusCmd()
+		}
+		return m, nil
+	case paymentStatusLoadedMsg:
+		if msg.err != nil {
+			m.checkoutStatus = "payment status unavailable"
+			return m, nil
+		}
+		m.applyPaymentStatus(msg.view)
+		m.refreshAccount()
+		if msg.view.Refreshable {
+			return m, m.paymentStatusTickCmd()
+		}
+		return m, nil
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.resize()
+		m.clampPreviewScroll()
 		return m, nil
 	case tea.KeyMsg:
 		key := msg.String()
@@ -183,18 +225,33 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.openAccount()
 				return m, nil
 			case "c":
-				m.openCheckout()
-				return m, nil
+				return m, m.openCheckout()
 			}
+		}
+
+		if m.step == stepSent && key == "r" {
+			return m, m.refreshPaymentStatusCmd()
 		}
 
 		if m.step == stepPreview {
 			switch key {
-			case "right", "l", "pgdown":
+			case "right", "l":
 				m.movePreviewPage(1)
 				return m, nil
-			case "left", "h", "pgup":
+			case "left", "h":
 				m.movePreviewPage(-1)
+				return m, nil
+			case "down", "j":
+				m.scrollPreview(1)
+				return m, nil
+			case "up", "k":
+				m.scrollPreview(-1)
+				return m, nil
+			case "pgdown":
+				m.scrollPreview(m.previewViewportHeight())
+				return m, nil
+			case "pgup":
+				m.scrollPreview(-m.previewViewportHeight())
 				return m, nil
 			}
 		}
@@ -249,8 +306,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.checkoutReview = review
 				m.checkoutStatus = ""
+				m.applyStoredPayment(review)
 				m.step = stepSent
-				return m, nil
+				return m, tea.Batch(m.refreshPaymentStatusCmd(), m.paymentStatusTickCmd())
 			}
 		}
 	}
@@ -347,12 +405,15 @@ func (m *Model) statusText() string {
 		return prefix + "tab next • ctrl+n next • esc back • ctrl+c quit"
 	case stepPreview:
 		if !m.draftPreview().Complete() {
-			return "left/right page • esc edit • complete missing fields • q quit"
+			return m.previewStatusPrefix() + " • esc edit • complete missing fields • q quit"
 		}
-		return "left/right page • ctrl+s review • esc edit • q quit"
+		return m.previewStatusPrefix() + " • ctrl+s review • esc edit • q quit"
 	case stepReview:
 		return "ctrl+s confirm • esc preview • q quit"
 	case stepSent:
+		if m.paymentStatus.Refreshable {
+			return "r refresh • enter close • q quit"
+		}
 		return "enter close • q quit"
 	case stepAccount:
 		return "esc back • w write • c checkout • q quit"
@@ -416,6 +477,7 @@ func (m *Model) next() {
 	case stepBody:
 		m.step = stepPreview
 		m.previewPage = 0
+		m.previewScroll = 0
 		m.body.Blur()
 	case stepPreview:
 		// require explicit send
@@ -576,8 +638,37 @@ func (m *Model) previewText() string {
 	review := m.buildSendReview()
 	preview := review.Preview
 	artifact := preview.Artifact
-	previewLines := render.PreviewPageLines(artifact, m.previewPage, m.previewLineLimit(preview))
-	summaryLines := []string{
+	summaryLines := m.previewSummaryLines(preview, artifact, review.Quote.Total.Display())
+	summary := lipgloss.JoinVertical(lipgloss.Left, summaryLines...)
+	stacked := m.previewStacked()
+	previewLines := m.previewViewportLines(artifact, renderedLineCount(summaryLines), stacked)
+	previewTitle := "Print preview: " + m.previewPageLabel(artifact)
+	if label := m.previewScrollLabel(artifact, len(previewLines)); label != "" {
+		previewTitle += " • " + label
+	}
+
+	text := lipgloss.JoinHorizontal(
+		lipgloss.Top,
+		m.panel("approval", summary),
+		m.gap(),
+		m.panel(previewTitle, strings.Join(previewLines, "\n")),
+	)
+	if stacked {
+		text = lipgloss.JoinVertical(
+			lipgloss.Left,
+			m.widePanel("approval", summary),
+			"",
+			m.widePanel(previewTitle, strings.Join(previewLines, "\n")),
+		)
+	}
+	if !preview.Complete() && !m.compactPreview() {
+		text += "\n\nMissing: " + preview.MissingSummary()
+	}
+	return text
+}
+
+func (m *Model) previewSummaryLines(preview app.DraftPreview, artifact render.Artifact, price string) []string {
+	lines := []string{
 		m.kv("From", preview.DisplayFromName()),
 		m.kv("To", preview.DisplayToName()),
 		m.kv("Addr", preview.DisplayAddressBlock()),
@@ -588,40 +679,84 @@ func (m *Model) previewText() string {
 		m.kv("Words", fmt.Sprintf("%d", artifact.WordCount)),
 		m.kv("Bytes", fmt.Sprintf("%d", artifact.ByteCount)),
 		m.kv("Hash", shortHash(artifact.ContentHash)),
-		m.kv("Price", review.Quote.Total.Display()),
+		m.kv("Price", price),
 	}
-	if m.compactPreview() {
-		summaryLines = []string{
-			m.kv("To", preview.DisplayToName()),
-			m.kv("Addr", preview.DisplayAddressBlock()),
-			m.kv("Pages", fmt.Sprintf("%d", artifact.PageCount)),
-			m.kv("Price", review.Quote.Total.Display()),
-			m.kv("Hash", shortHash(artifact.ContentHash)),
-		}
-		if !preview.Complete() {
-			summaryLines = append(summaryLines, m.kv("Missing", preview.MissingSummary()))
-		}
+	if !m.compactPreview() {
+		return lines
 	}
-	summary := lipgloss.JoinVertical(lipgloss.Left, summaryLines...)
 
-	text := lipgloss.JoinHorizontal(
-		lipgloss.Top,
-		m.panel("approval", summary),
-		m.gap(),
-		m.panel("Print preview:", strings.Join(previewLines, "\n")),
-	)
-	if m.appWidth() < 100 {
-		text = lipgloss.JoinVertical(
-			lipgloss.Left,
-			m.widePanel("approval", summary),
-			"",
-			m.widePanel("Print preview:", strings.Join(previewLines, "\n")),
-		)
+	lines = []string{
+		m.kv("To", preview.DisplayToName()),
+		m.kv("Addr", preview.DisplayAddressBlock()),
+		m.kv("Pages", fmt.Sprintf("%d", artifact.PageCount)),
+		m.kv("Price", price),
+		m.kv("Hash", shortHash(artifact.ContentHash)),
 	}
-	if !preview.Complete() && !m.compactPreview() {
-		text += "\n\nMissing: " + preview.MissingSummary()
+	if !preview.Complete() {
+		lines = append(lines, m.kv("Missing", preview.MissingSummary()))
 	}
-	return text
+	return lines
+}
+
+func (m *Model) previewStacked() bool {
+	return m.appWidth() < 76
+}
+
+func (m *Model) previewViewportLines(artifact render.Artifact, summaryLineCount int, stacked bool) []string {
+	lines := m.previewFullPageLines(artifact)
+	if len(lines) == 0 {
+		return nil
+	}
+	limit := m.previewViewportHeightFor(summaryLineCount, stacked)
+	maxScroll := max(0, len(lines)-limit)
+	start := clamp(m.previewScroll, 0, maxScroll)
+	end := clamp(start+limit, start, len(lines))
+	return lines[start:end]
+}
+
+func (m *Model) previewFullPageLines(artifact render.Artifact) []string {
+	if len(artifact.Pages) == 0 {
+		return nil
+	}
+	pageIndex := clamp(m.previewPage, 0, len(artifact.Pages)-1)
+	page := artifact.Pages[pageIndex]
+	lines := []string{fmt.Sprintf("--- page %d/%d ---", page.Number, artifact.PageCount)}
+	for _, line := range page.Lines {
+		lines = append(lines, strings.TrimRight(line, " \t"))
+	}
+	return lines
+}
+
+func (m *Model) previewViewportHeightFor(summaryLineCount int, stacked bool) int {
+	if stacked {
+		return clamp(m.contentHeight()-summaryLineCount-3, 1, m.contentHeight())
+	}
+	return clamp(m.contentHeight()-1, 1, m.contentHeight())
+}
+
+func (m *Model) previewViewportHeight() int {
+	review := m.buildSendReview()
+	summaryLines := m.previewSummaryLines(review.Preview, review.Preview.Artifact, review.Quote.Total.Display())
+	return m.previewViewportHeightFor(renderedLineCount(summaryLines), m.previewStacked())
+}
+
+func (m *Model) previewScrollLabel(artifact render.Artifact, visible int) string {
+	lines := m.previewFullPageLines(artifact)
+	if len(lines) == 0 || len(lines) <= visible {
+		return ""
+	}
+	scroll := clamp(m.previewScroll, 0, max(0, len(lines)-visible))
+	start := scroll + 1
+	end := clamp(scroll+visible, start, len(lines))
+	return fmt.Sprintf("lines %d-%d/%d", start, end, len(lines))
+}
+
+func (m *Model) previewPageLabel(artifact render.Artifact) string {
+	if len(artifact.Pages) == 0 {
+		return "page 1/1"
+	}
+	pageIndex := clamp(m.previewPage, 0, len(artifact.Pages)-1)
+	return fmt.Sprintf("page %d/%d", artifact.Pages[pageIndex].Number, artifact.PageCount)
 }
 
 func (m *Model) draftPreview() app.DraftPreview {
@@ -665,29 +800,40 @@ func (m *Model) reviewText() string {
 }
 
 func (m *Model) sentText() string {
-	intent := m.checkoutReview.PaymentIntent
-	if intent.ID == "" {
+	intent := m.currentPaymentIntent()
+	statusView := m.paymentStatus
+	if intent.ID == "" && statusView.PaymentIntent.ID == "" {
 		return "Payment intent unavailable.\n\nSend is still stubbed."
 	}
 	provider := intent.Provider
 	if provider == "" {
 		provider = "unknown"
 	}
+	status := string(intent.Status)
+	if statusView.PaymentIntent.ID != "" {
+		status = string(statusView.PaymentIntent.Status)
+	}
 	lines := []string{
-		fmt.Sprintf("Payment intent ready (%s).", provider),
+		m.paymentHeadline(),
 		"",
 		m.kv("Intent", intent.ID),
 		m.kv("Amount", intent.Amount.Display()),
-		m.kv("Status", string(intent.Status)),
+		m.kv("Provider", provider),
+		m.kv("Status", status),
 		"",
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Send is still stubbed."),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.paymentNextStep()),
 	}
-	if m.checkoutReview.StoredPaymentIntent.ID != "" {
+	if statusView.PaymentIntent.ID != "" {
+		lines = append(lines, "", m.kv("Stored", string(statusView.PaymentIntent.ID)))
+	} else if m.checkoutReview.StoredPaymentIntent.ID != "" {
 		lines = append(lines, "", m.kv("Stored", string(m.checkoutReview.StoredPaymentIntent.ID)))
 	}
 	if intent.CheckoutURL != "" {
 		lines = append(lines, "", "Pay:")
 		lines = append(lines, m.wrapHard(intent.CheckoutURL, m.appWidth()-4)...)
+	}
+	if m.checkoutStatus != "" {
+		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.checkoutStatus))
 	}
 	return m.widePanel("checkout", lipgloss.JoinVertical(
 		lipgloss.Left,
@@ -697,15 +843,125 @@ func (m *Model) sentText() string {
 
 func (m *Model) accountText() string {
 	return m.joinPanels(
-		m.panel("mail history", "no sent mail yet"),
+		m.panel("mail history", m.mailHistoryText()),
 		m.panel("account", lipgloss.JoinVertical(
 			lipgloss.Left,
 			m.kv("identity", m.accountLabel()),
-			m.kv("saved addresses", "none"),
+			m.kv("saved addresses", m.savedAddressSummary()),
 			m.kv("autosave", m.valueOr(m.autosaveStatus, "idle")),
 			m.kv("draft id", m.valueOr(string(m.draftID), "none")),
+			m.valueOr(m.accountStatus, ""),
 		)),
 	)
+}
+
+func (m *Model) currentPaymentIntent() app.PaymentIntent {
+	if m.paymentStatus.PaymentIntent.ID != "" {
+		return app.PaymentIntentFromDomain(m.paymentStatus.PaymentIntent)
+	}
+	return m.checkoutReview.PaymentIntent
+}
+
+func (m *Model) paymentHeadline() string {
+	switch m.paymentStatus.State {
+	case app.PaymentStatusPaid:
+		return "Payment received."
+	case app.PaymentStatusProcessing:
+		return "Payment processing."
+	case app.PaymentStatusFailed:
+		return "Payment failed."
+	case app.PaymentStatusCanceled:
+		return "Payment canceled."
+	default:
+		provider := m.currentPaymentIntent().Provider
+		if provider == "" {
+			provider = "provider"
+		}
+		return fmt.Sprintf("Waiting for payment (%s).", provider)
+	}
+}
+
+func (m *Model) paymentNextStep() string {
+	switch m.paymentStatus.State {
+	case app.PaymentStatusPaid:
+		return "Ready for the mailing queue. Lob fulfillment is the next backend slice."
+	case app.PaymentStatusProcessing:
+		return "We will keep checking until the provider settles this payment."
+	case app.PaymentStatusFailed:
+		return "Retry is not wired yet. Start a fresh draft or wait for retry support."
+	case app.PaymentStatusCanceled:
+		return "Retry is not wired yet. Start a fresh draft or wait for retry support."
+	default:
+		if m.currentPaymentIntent().CheckoutURL != "" {
+			return "Open the Checkout URL, then press r here to refresh."
+		}
+		return "Payment is waiting for provider confirmation."
+	}
+}
+
+func (m *Model) mailHistoryText() string {
+	if m.userID == "" {
+		return "connect with an SSH key to keep account history"
+	}
+	if len(m.accountPayments) == 0 {
+		return "no sent mail yet"
+	}
+
+	lines := make([]string, 0, min(len(m.accountPayments), 4))
+	for i, payment := range m.accountPayments {
+		if i >= 4 {
+			break
+		}
+		lines = append(lines, lipgloss.JoinVertical(
+			lipgloss.Left,
+			m.kv(payment.Letter.ToName, m.paymentStatusLabel(payment)),
+			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.paymentSummary(payment)),
+		))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (m *Model) paymentStatusLabel(payment app.PaymentStatusView) string {
+	switch payment.State {
+	case app.PaymentStatusPaid:
+		return "paid"
+	case app.PaymentStatusProcessing:
+		return "processing"
+	case app.PaymentStatusFailed:
+		return "failed"
+	case app.PaymentStatusCanceled:
+		return "canceled"
+	default:
+		return "waiting"
+	}
+}
+
+func (m *Model) paymentSummary(payment app.PaymentStatusView) string {
+	amount := app.Money{Currency: payment.PaymentIntent.Currency, Cents: payment.PaymentIntent.AmountCents}
+	if amount.Currency == "" {
+		return string(payment.PaymentIntent.ID)
+	}
+	return amount.Display() + " • " + string(payment.PaymentIntent.ID)
+}
+
+func (m *Model) savedAddressSummary() string {
+	if m.userID == "" {
+		return "local only"
+	}
+	if len(m.accountContacts) == 0 {
+		return "none"
+	}
+	names := make([]string, 0, min(len(m.accountContacts), 3))
+	for i, contact := range m.accountContacts {
+		if i >= 3 {
+			break
+		}
+		names = append(names, contact.Name)
+	}
+	if len(m.accountContacts) > len(names) {
+		names = append(names, fmt.Sprintf("+%d", len(m.accountContacts)-len(names)))
+	}
+	return strings.Join(names, ", ")
 }
 
 func (m *Model) navBar() string {
@@ -998,11 +1254,98 @@ func (m *Model) wrapHard(text string, width int) []string {
 	return lines
 }
 
+func (m *Model) applyStoredPayment(review app.CheckoutReview) {
+	if review.StoredPaymentIntent.ID == "" {
+		return
+	}
+	m.applyPaymentStatus(app.BuildPaymentStatusView(review.StoredPaymentIntent, review.Letter))
+}
+
+func (m *Model) applyPaymentStatus(view app.PaymentStatusView) {
+	m.paymentStatus = view
+	m.checkoutReview.StoredPaymentIntent = view.PaymentIntent
+	m.checkoutReview.PaymentIntent = app.PaymentIntentFromDomain(view.PaymentIntent)
+	m.checkoutStatus = ""
+}
+
+func (m *Model) refreshPaymentStatusCmd() tea.Cmd {
+	if m.paymentStatuses == nil {
+		return nil
+	}
+	id := m.currentStoredPaymentID()
+	if id == "" {
+		return nil
+	}
+	return func() tea.Msg {
+		view, err := m.paymentStatuses.GetPayment(context.Background(), id)
+		return paymentStatusLoadedMsg{view: view, err: err}
+	}
+}
+
+func (m *Model) paymentStatusTickCmd() tea.Cmd {
+	if !m.paymentStatus.Refreshable {
+		return nil
+	}
+	return tea.Tick(2*time.Second, func(time.Time) tea.Msg {
+		return paymentStatusTickMsg{}
+	})
+}
+
+func (m *Model) currentStoredPaymentID() domain.PaymentIntentID {
+	if m.paymentStatus.PaymentIntent.ID != "" {
+		return m.paymentStatus.PaymentIntent.ID
+	}
+	return m.checkoutReview.StoredPaymentIntent.ID
+}
+
+func (m *Model) resumeLatestOpenPayment() bool {
+	if m.paymentStatuses == nil || m.userID == "" {
+		return false
+	}
+	view, err := m.paymentStatuses.GetLatestOpenPayment(context.Background(), m.userID)
+	if err != nil {
+		return false
+	}
+	m.applyPaymentStatus(view)
+	m.checkoutStatus = "resumed active checkout"
+	return true
+}
+
+func (m *Model) refreshAccount() {
+	if m.userID == "" {
+		m.accountPayments = nil
+		m.accountContacts = nil
+		m.accountStatus = "local session"
+		return
+	}
+
+	m.accountStatus = ""
+	if m.paymentStatuses != nil {
+		payments, err := m.paymentStatuses.ListPayments(context.Background(), m.userID)
+		if err != nil {
+			m.accountStatus = "history unavailable"
+		} else {
+			m.accountPayments = payments
+		}
+	}
+	if m.contactService != nil {
+		contacts, err := m.contactService.ListContacts(context.Background(), m.userID)
+		if err != nil {
+			if m.accountStatus == "" {
+				m.accountStatus = "addresses unavailable"
+			}
+		} else {
+			m.accountContacts = contacts
+		}
+	}
+}
+
 func (m *Model) openAccount() {
 	if m.step != stepAccount {
 		m.returnStep = m.step
 	}
 	m.blurInputs()
+	m.refreshAccount()
 	m.step = stepAccount
 }
 
@@ -1015,21 +1358,27 @@ func (m *Model) openWrite() {
 	m.focusForStep()
 }
 
-func (m *Model) openCheckout() {
+func (m *Model) openCheckout() tea.Cmd {
 	if isWriteStep(m.step) {
 		m.returnStep = m.step
 	}
 	m.blurInputs()
 	if m.checkoutReview.PaymentIntent.ID != "" {
 		m.step = stepSent
-		return
+		return m.refreshPaymentStatusCmd()
 	}
-	if m.draftPreview().Complete() {
+	if m.hasDraftContent() && m.draftPreview().Complete() {
 		m.sendReview = m.buildSendReview()
 		m.step = stepReview
-		return
+		return nil
+	}
+	if m.resumeLatestOpenPayment() {
+		m.step = stepSent
+		return tea.Batch(m.refreshPaymentStatusCmd(), m.paymentStatusTickCmd())
 	}
 	m.step = stepPreview
+	m.previewScroll = 0
+	return nil
 }
 
 func (m *Model) blurInputs() {
@@ -1078,27 +1427,21 @@ func shortHash(hash string) string {
 	return hash[:19]
 }
 
-func (m *Model) previewLineLimit(preview app.DraftPreview) int {
-	if m.height <= 0 {
-		return 14
-	}
-
-	addressLines := 1
-	if !preview.Letter.ToAddress.Empty() {
-		addressLines = len(preview.Letter.ToAddress.Lines())
-	}
-
-	fixedPreviewLines := 12 + addressLines
-	if !preview.Complete() {
-		fixedPreviewLines += 2
-	}
-	chromeLines := 8
-	available := m.height - fixedPreviewLines - chromeLines
-	return clamp(available, 2, 14)
-}
-
 func (m *Model) compactPreview() bool {
 	return m.height > 0 && m.height < 28
+}
+
+func (m *Model) previewStatusPrefix() string {
+	if m.previewScrollable() {
+		return "left/right page • up/down scroll"
+	}
+	return "left/right page"
+}
+
+func (m *Model) previewScrollable() bool {
+	review := m.buildSendReview()
+	lines := m.previewFullPageLines(review.Preview.Artifact)
+	return len(lines) > m.previewViewportHeight()
 }
 
 func (m *Model) checkoutIdempotencyKey() string {
@@ -1113,9 +1456,26 @@ func (m *Model) movePreviewPage(delta int) {
 	artifact := m.draftPreview().Artifact
 	if len(artifact.Pages) == 0 {
 		m.previewPage = 0
+		m.previewScroll = 0
 		return
 	}
 	m.previewPage = clamp(m.previewPage+delta, 0, len(artifact.Pages)-1)
+	m.previewScroll = 0
+}
+
+func (m *Model) scrollPreview(delta int) {
+	m.previewScroll += delta
+	m.clampPreviewScroll()
+}
+
+func (m *Model) clampPreviewScroll() {
+	if m.step != stepPreview {
+		return
+	}
+	review := m.buildSendReview()
+	lines := m.previewFullPageLines(review.Preview.Artifact)
+	maxScroll := max(0, len(lines)-m.previewViewportHeight())
+	m.previewScroll = clamp(m.previewScroll, 0, maxScroll)
 }
 
 func (m *Model) saveDraft() {
@@ -1184,6 +1544,17 @@ func repeatRunes(s string, counts []int) []string {
 		out = append(out, strings.Repeat(s, count))
 	}
 	return out
+}
+
+func renderedLineCount(lines []string) int {
+	if len(lines) == 0 {
+		return 0
+	}
+	count := 0
+	for _, line := range lines {
+		count += len(strings.Split(line, "\n"))
+	}
+	return count
 }
 
 func (m *Model) back() {

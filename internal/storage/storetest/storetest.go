@@ -386,6 +386,13 @@ func Run(t *testing.T, factory Factory) {
 		if got.ID != intent.ID {
 			t.Fatalf("intent id = %s, want %s", got.ID, intent.ID)
 		}
+		listed, err := store.ListPaymentIntents(ctx, user.ID)
+		if err != nil {
+			t.Fatalf("list payment intents: %v", err)
+		}
+		if len(listed) != 1 || listed[0].ID != intent.ID {
+			t.Fatalf("listed payment intents = %#v, want %s", listed, intent.ID)
+		}
 		got, err = store.GetPaymentIntentByProviderIntent(ctx, "fake", "cs_fake_contract")
 		if err != nil {
 			t.Fatalf("get payment intent by provider intent: %v", err)

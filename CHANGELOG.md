@@ -88,6 +88,17 @@
 - Added a TUI account surface placeholder with mail history, account identity,
   saved-address, autosave, and draft-id panels.
 - Added a TUI receipt-email field and sender/recipient grouped form layout.
+- Added per-user payment-intent listing to the shared storage boundary,
+  including memory/Postgres implementations and reusable storage contract
+  coverage.
+- Added payment-status list and latest-open-checkout read methods so account
+  history and checkout resume can share the same application model.
+- Added TUI payment status refresh/polling after checkout creation, including
+  paid, processing, failed, canceled, and waiting copy.
+- Added TUI resume behavior for the latest open hosted Checkout when a known
+  user opens checkout without an active draft.
+- Added basic account-history and saved-address summaries in the TUI from
+  `PaymentStatusService` and `ContactService`.
 - Added domain and app unit tests.
 - Added storage tests for identity lookup, identity revocation, draft updates,
   rendered artifacts, payment intents, payment events, letter events, and
@@ -138,6 +149,11 @@
   sender, recipient, address, letter, preview, review, and account surfaces.
 - Changed TUI preview, review, and checkout screens to use structured panels
   and compact responsive summaries instead of one large text block.
+- Changed the live SSH server to inject contact and payment-status services
+  into the TUI.
+- Changed the checkout screen from "send is stubbed" copy to payment-state copy
+  that tells the truth about waiting, paid, failed, canceled, and fulfillment
+  not being wired yet.
 
 ### Fixed
 
@@ -150,11 +166,17 @@
   missing.
 - Prevented later Stripe PaymentIntent webhooks from missing the payment intent
   created through hosted Checkout after the Checkout Session has completed.
+- Prevented valid but unsupported Stripe events such as `customer.created` and
+  `charge.succeeded` from producing noisy webhook failures; signed unsupported
+  events are now acknowledged as ignored, while invalid signatures and unknown
+  supported payment references still fail.
 - Prevented top-level TUI tab shortcuts from capturing normal text input while
   a field is focused.
 - Prevented long Stripe Checkout URLs from overflowing the TUI width by wrapping
   them inside the checkout panel.
 - Kept the TUI shell height stable across welcome, account, and preview tabs.
+- Prevented checkout resume from stealing focus when the user already has a
+  complete draft ready for review.
 
 ### Verified
 
@@ -171,3 +193,4 @@
   Docker Postgres.
 - Stripe live test-mode Checkout smoke test using local `.env.local`
   credentials.
+- `go test ./internal/app ./internal/api`

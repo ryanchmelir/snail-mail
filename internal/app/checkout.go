@@ -174,18 +174,8 @@ func DefaultCheckoutIdempotencyKey(userID domain.UserID, artifactHash string) st
 
 func checkoutReviewFromStored(review SendReview, stored domain.PaymentIntent) CheckoutReview {
 	return CheckoutReview{
-		SendReview: review,
-		PaymentIntent: PaymentIntent{
-			ID:                        stored.ProviderIntentID,
-			Provider:                  stored.Provider,
-			ProviderCheckoutSessionID: stored.ProviderCheckoutSessionID,
-			ProviderPaymentIntentID:   stored.ProviderPaymentIntentID,
-			CheckoutURL:               stored.CheckoutURL,
-			Amount:                    Money{Currency: stored.Currency, Cents: stored.AmountCents},
-			Status:                    PaymentIntentStatus(stored.Status),
-			ArtifactHash:              stored.ArtifactHash,
-			PageCount:                 stored.PageCount,
-		},
+		SendReview:          review,
+		PaymentIntent:       PaymentIntentFromDomain(stored),
 		StoredPaymentIntent: stored,
 	}
 }

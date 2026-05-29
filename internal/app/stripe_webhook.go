@@ -108,6 +108,10 @@ func ParseStripePaymentWebhook(payload []byte) (PaymentWebhookEvent, error) {
 		}, nil
 	}
 
+	if !strings.HasPrefix(event.Type, "payment_intent.") {
+		return PaymentWebhookEvent{}, ErrWebhookEventUnsupported
+	}
+
 	status, err := stripePaymentStatus(event.Type, event.Data.Object.Status)
 	if err != nil {
 		return PaymentWebhookEvent{}, err

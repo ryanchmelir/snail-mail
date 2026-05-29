@@ -80,6 +80,14 @@ func (s *server) stripeWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := app.NewPaymentWebhookService(s.store).IngestPayload(r.Context(), body, r.Header.Get("Stripe-Signature"), decoder)
 	if err != nil {
+		if errors.Is(err, app.ErrWebhookEventUnsupported) {
+			writeJSON(w, http.StatusOK, stripeWebhookResponse{
+				Received:     true,
+				Ignored:      true,
+				IgnoreReason: "unsupported_event",
+			})
+			return
+		}
 		writeError(w, webhookStatus(err), err.Error())
 		return
 	}
@@ -100,7 +108,7 @@ func readLimitedBody(w http.ResponseWriter, r *http.Request, maxBytes int64) ([]
 
 func webhookStatus(err error) int {
 	switch {
-	case errors.Is(err, app.ErrWebhookSignatureInvalid), errors.Is(err, storage.ErrInvalidArgument), errors.Is(err, app.ErrWebhookEventUnsupported):
+	case errors.Is(err, app.ErrWebhookSignatureInvalid), errors.Is(err, storage.ErrInvalidArgument):
 		return http.StatusBadRequest
 	case errors.Is(err, storage.ErrNotFound):
 		return http.StatusNotFound
@@ -124,6 +132,8 @@ func writeError(w http.ResponseWriter, status int, message string) {
 type stripeWebhookResponse struct {
 	Received        bool   `json:"received"`
 	Duplicate       bool   `json:"duplicate"`
+	Ignored         bool   `json:"ignored,omitempty"`
+	IgnoreReason    string `json:"ignore_reason,omitempty"`
 	PaymentIntentID string `json:"payment_intent_id"`
 	LetterID        string `json:"letter_id"`
 	Status          string `json:"status"`

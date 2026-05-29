@@ -156,6 +156,37 @@ func TestStripeWebhookMarksDuplicateEvents(t *testing.T) {
 	}
 }
 
+func TestStripeWebhookIgnoresUnsupportedSignedEvents(t *testing.T) {
+	secret := "whsec_test"
+	now := time.Unix(1_700_000_000, 0)
+	handler := NewHandler(memory.NewStore(), Options{
+		StripeWebhookSecret: secret,
+		StripeNow:           func() time.Time { return now },
+	})
+
+	for _, payload := range [][]byte{
+		[]byte(`{"id":"evt_customer_000001","type":"customer.created","data":{"object":{"id":"cus_123"}}}`),
+		[]byte(`{"id":"evt_charge_000001","type":"charge.succeeded","data":{"object":{"id":"ch_123","status":"succeeded","payment_intent":"pi_123"}}}`),
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/webhooks/stripe", strings.NewReader(string(payload)))
+		req.Header.Set("Stripe-Signature", app.NewStripeSignatureHeader(secret, now, payload))
+		rec := httptest.NewRecorder()
+
+		handler.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d, body = %s", rec.Code, http.StatusOK, rec.Body.String())
+		}
+		var response stripeWebhookResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		if !response.Received || !response.Ignored || response.IgnoreReason != "unsupported_event" {
+			t.Fatalf("response = %#v", response)
+		}
+	}
+}
+
 func TestStripeWebhookRejectsInvalidSignature(t *testing.T) {
 	store := memory.NewStore()
 	review := createStripeCheckout(t, store)

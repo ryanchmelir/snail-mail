@@ -118,3 +118,12 @@ func TestParseStripeCheckoutSessionExpired(t *testing.T) {
 		t.Fatalf("status = %q, want %q", event.Status, PaymentIntentCanceled)
 	}
 }
+
+func TestParseStripePaymentWebhookRejectsChargeEvents(t *testing.T) {
+	payload := []byte(`{"id":"evt_1","type":"charge.succeeded","data":{"object":{"id":"ch_1","status":"succeeded","payment_intent":"pi_1"}}}`)
+
+	_, err := ParseStripePaymentWebhook(payload)
+	if !errors.Is(err, ErrWebhookEventUnsupported) {
+		t.Fatalf("error = %v, want ErrWebhookEventUnsupported", err)
+	}
+}

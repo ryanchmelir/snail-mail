@@ -50,6 +50,39 @@ func (s *PaymentStatusService) GetPayment(ctx context.Context, id domain.Payment
 	return BuildPaymentStatusView(intent, letter), nil
 }
 
+func (s *PaymentStatusService) ListPayments(ctx context.Context, userID domain.UserID) ([]PaymentStatusView, error) {
+	if s.store == nil || userID == "" {
+		return nil, storage.ErrInvalidArgument
+	}
+	intents, err := s.store.ListPaymentIntents(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	views := make([]PaymentStatusView, 0, len(intents))
+	for _, intent := range intents {
+		letter, err := s.store.GetLetter(ctx, intent.LetterID)
+		if err != nil {
+			return nil, err
+		}
+		views = append(views, BuildPaymentStatusView(intent, letter))
+	}
+	return views, nil
+}
+
+func (s *PaymentStatusService) GetLatestOpenPayment(ctx context.Context, userID domain.UserID) (PaymentStatusView, error) {
+	views, err := s.ListPayments(ctx, userID)
+	if err != nil {
+		return PaymentStatusView{}, err
+	}
+	for _, view := range views {
+		if view.Refreshable && view.CheckoutURL != "" {
+			return view, nil
+		}
+	}
+	return PaymentStatusView{}, storage.ErrNotFound
+}
+
 func BuildPaymentStatusView(intent domain.PaymentIntent, letter domain.Letter) PaymentStatusView {
 	state := paymentStatusState(intent.Status)
 	return PaymentStatusView{

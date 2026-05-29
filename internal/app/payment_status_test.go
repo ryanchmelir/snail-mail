@@ -84,3 +84,57 @@ func TestPaymentStatusServiceLoadsIntentAndLetter(t *testing.T) {
 		t.Fatalf("state = %q, want %q", view.State, PaymentStatusWaiting)
 	}
 }
+
+func TestPaymentStatusServiceListsPaymentsAndFindsLatestOpenCheckout(t *testing.T) {
+	store := memory.NewStore()
+	checkout := NewPersistentCheckoutService(store, DefaultPricingPolicy(), staticCheckoutSessionProvider{checkoutSessionID: "cs_test_open"})
+	statuses := NewPaymentStatusService(store)
+	ctx := context.Background()
+
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	openReview, err := checkout.CreatePaymentIntentForUser(ctx, user.ID, "checkout-open", DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 Main St",
+		Body:     "Open checkout.",
+	})
+	if err != nil {
+		t.Fatalf("create open checkout: %v", err)
+	}
+
+	checkout = NewPersistentCheckoutService(store, DefaultPricingPolicy(), staticCheckoutSessionProvider{checkoutSessionID: "cs_test_paid"})
+	paidReview, err := checkout.CreatePaymentIntentForUser(ctx, user.ID, "checkout-paid", DraftInput{
+		FromName: "Ada",
+		ToName:   "Katherine",
+		Address:  "456 Main St",
+		Body:     "Paid checkout.",
+	})
+	if err != nil {
+		t.Fatalf("create paid checkout: %v", err)
+	}
+	if _, err := store.UpdatePaymentIntentStatus(ctx, paidReview.StoredPaymentIntent.ID, domain.PaymentIntentSucceeded); err != nil {
+		t.Fatalf("mark paid: %v", err)
+	}
+
+	views, err := statuses.ListPayments(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("list payments: %v", err)
+	}
+	if len(views) != 2 {
+		t.Fatalf("payment count = %d, want 2", len(views))
+	}
+
+	open, err := statuses.GetLatestOpenPayment(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("latest open payment: %v", err)
+	}
+	if open.PaymentIntent.ID != openReview.StoredPaymentIntent.ID {
+		t.Fatalf("open payment id = %s, want %s", open.PaymentIntent.ID, openReview.StoredPaymentIntent.ID)
+	}
+	if open.CheckoutURL == "" {
+		t.Fatal("open payment should include checkout url")
+	}
+}

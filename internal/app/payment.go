@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"sync"
+
+	"github.com/ryanchmelir/snail-mail/internal/domain"
 )
 
 type PaymentIntentStatus string
@@ -41,6 +43,20 @@ type PaymentIntent struct {
 
 type PaymentProvider interface {
 	CreatePaymentIntent(ctx context.Context, request PaymentIntentRequest) (PaymentIntent, error)
+}
+
+func PaymentIntentFromDomain(intent domain.PaymentIntent) PaymentIntent {
+	return PaymentIntent{
+		ID:                        intent.ProviderIntentID,
+		Provider:                  intent.Provider,
+		ProviderCheckoutSessionID: intent.ProviderCheckoutSessionID,
+		ProviderPaymentIntentID:   intent.ProviderPaymentIntentID,
+		CheckoutURL:               intent.CheckoutURL,
+		Amount:                    Money{Currency: intent.Currency, Cents: intent.AmountCents},
+		Status:                    PaymentIntentStatus(intent.Status),
+		ArtifactHash:              intent.ArtifactHash,
+		PageCount:                 intent.PageCount,
+	}
 }
 
 type FakePaymentProvider struct {

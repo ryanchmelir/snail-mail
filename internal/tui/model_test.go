@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/ryanchmelir/snail-mail/internal/app"
+	"github.com/ryanchmelir/snail-mail/internal/domain"
 	"github.com/ryanchmelir/snail-mail/internal/storage/memory"
 )
 
@@ -267,6 +268,45 @@ func TestCheckoutTabOpensReviewForCompleteDraft(t *testing.T) {
 	}
 }
 
+func TestCheckoutTabResumesOpenHostedPayment(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	checkout := app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), tuiCheckoutProvider{id: "cs_test_resume"})
+	created, err := checkout.CreatePaymentIntentForUser(context.Background(), user.ID, "checkout-resume", app.DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace Hopper",
+		Address:  "123 Main St\nArlington, VA 22201",
+		Body:     "Resume this checkout.",
+	})
+	if err != nil {
+		t.Fatalf("create checkout: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithPaymentStatusService(app.NewPaymentStatusService(store)),
+	)
+	m.step = stepWelcome
+
+	cmd := updateForTest(t, m, runeKey('c'))
+	if m.step != stepSent {
+		t.Fatalf("step after checkout shortcut = %v, want %v", m.step, stepSent)
+	}
+	if m.paymentStatus.PaymentIntent.ID != created.StoredPaymentIntent.ID {
+		t.Fatalf("resumed payment = %s, want %s", m.paymentStatus.PaymentIntent.ID, created.StoredPaymentIntent.ID)
+	}
+	if cmd == nil {
+		t.Fatal("resume should request a payment status refresh")
+	}
+	if view := m.View(); !strings.Contains(view, "Waiting for payment") || !strings.Contains(view, "https://checkout.stripe.test/pay/cs_test_resume") {
+		t.Fatalf("resumed checkout view missing payment details: %q", view)
+	}
+}
+
 func TestCtrlSFromReviewCreatesPaymentIntentAndTransitionsToSent(t *testing.T) {
 	m := newTestModel()
 	m.step = stepReview
@@ -283,8 +323,82 @@ func TestCtrlSFromReviewCreatesPaymentIntentAndTransitionsToSent(t *testing.T) {
 	if m.checkoutReview.PaymentIntent.ID == "" {
 		t.Fatal("payment intent should be created")
 	}
-	if view := m.View(); !strings.Contains(view, "Payment intent ready (fake)") {
+	if view := m.View(); !strings.Contains(view, "Waiting for payment (fake).") {
 		t.Fatalf("sent view missing payment intent summary: %q", view)
+	}
+}
+
+func TestPaymentStatusRefreshUpdatesCheckoutPanel(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithCheckoutService(app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), tuiCheckoutProvider{id: "cs_test_refresh"})),
+		WithPaymentStatusService(app.NewPaymentStatusService(store)),
+	)
+	m.step = stepReview
+	fillCompleteDraft(m)
+	m.sendReview = m.buildSendReview()
+
+	updateForTest(t, m, controlKey(tea.KeyCtrlS))
+	if m.checkoutReview.StoredPaymentIntent.ID == "" {
+		t.Fatal("stored payment intent should be populated")
+	}
+	paid, err := store.UpdatePaymentIntentStatus(context.Background(), m.checkoutReview.StoredPaymentIntent.ID, domain.PaymentIntentSucceeded)
+	if err != nil {
+		t.Fatalf("mark payment paid: %v", err)
+	}
+	letter, err := store.GetLetter(context.Background(), paid.LetterID)
+	if err != nil {
+		t.Fatalf("get letter: %v", err)
+	}
+
+	updateForTest(t, m, paymentStatusLoadedMsg{
+		view: app.BuildPaymentStatusView(paid, letter),
+	})
+	if view := m.View(); !strings.Contains(view, "Payment received.") || strings.Contains(view, "Send is still stubbed") {
+		t.Fatalf("paid checkout view did not reflect refreshed status: %q", view)
+	}
+}
+
+func TestAccountTabShowsPaymentHistoryAndSavedAddresses(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	if _, err := app.NewContactService(store).SaveContact(context.Background(), user.ID, "", app.ContactInput{
+		Name:    "Grace Hopper",
+		Address: "123 Main St\nArlington, VA 22201",
+	}); err != nil {
+		t.Fatalf("save contact: %v", err)
+	}
+	checkout := app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), tuiCheckoutProvider{id: "cs_test_history"})
+	if _, err := checkout.CreatePaymentIntentForUser(context.Background(), user.ID, "checkout-history", app.DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace Hopper",
+		Address:  "123 Main St\nArlington, VA 22201",
+		Body:     "History should show this.",
+	}); err != nil {
+		t.Fatalf("create checkout: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithContactService(app.NewContactService(store)),
+		WithPaymentStatusService(app.NewPaymentStatusService(store)),
+	)
+
+	updateForTest(t, m, runeKey('a'))
+	view := m.View()
+	if !strings.Contains(view, "Grace Hopper") || !strings.Contains(view, "saved addresses: Grace Hopper") {
+		t.Fatalf("account view missing history/contact data: %q", view)
 	}
 }
 
@@ -357,6 +471,44 @@ func TestPreviewUsesRenderArtifactMetadata(t *testing.T) {
 	}
 }
 
+func TestPreviewShowsAddressAndBodyInWideTerminal(t *testing.T) {
+	m := newTestModel()
+	m.width = 132
+	m.height = 36
+	m.step = stepPreview
+	fillCompleteDraft(m)
+
+	view := m.View()
+	for _, want := range []string{"Arlington, VA 22201", "Hello from the terminal."} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("wide preview missing %q: %q", want, view)
+		}
+	}
+}
+
+func TestPreviewScrollsWithinSingleRenderedPage(t *testing.T) {
+	m := newTestModel()
+	m.width = 80
+	m.height = 24
+	m.step = stepPreview
+	fillCompleteDraft(m)
+
+	if got := m.draftPreview().Artifact.PageCount; got != 1 {
+		t.Fatalf("test draft page count = %d, want 1", got)
+	}
+	if view := m.View(); strings.Contains(view, "Hello from the terminal.") {
+		t.Fatalf("short terminal preview should start clipped before scroll: %q", view)
+	}
+
+	for range 8 {
+		updateForTest(t, m, controlKey(tea.KeyDown))
+	}
+	view := m.View()
+	if !strings.Contains(view, "Hello from the terminal.") || !strings.Contains(view, "page 1/1") {
+		t.Fatalf("preview scroll did not reveal current page content: %q", view)
+	}
+}
+
 func TestPreviewPageNavigation(t *testing.T) {
 	m := newTestModel()
 	m.step = stepPreview
@@ -378,18 +530,20 @@ func TestPreviewPageNavigation(t *testing.T) {
 	}
 }
 
-func TestPreviewLineLimitRespondsToTerminalHeight(t *testing.T) {
+func TestPreviewViewportHeightRespondsToTerminalSize(t *testing.T) {
 	m := newTestModel()
 	fillCompleteDraft(m)
-	preview := m.draftPreview()
 
-	if got := m.previewLineLimit(preview); got != 14 {
-		t.Fatalf("default preview line limit = %d, want 14", got)
+	m.width = 132
+	m.height = 36
+	if got := m.previewViewportHeight(); got != 18 {
+		t.Fatalf("wide preview viewport height = %d, want 18", got)
 	}
 
-	m.height = 18
-	if got := m.previewLineLimit(preview); got != 2 {
-		t.Fatalf("small terminal preview line limit = %d, want 2", got)
+	m.width = 80
+	m.height = 24
+	if got := m.previewViewportHeight(); got != 2 {
+		t.Fatalf("stacked preview viewport height = %d, want 2", got)
 	}
 }
 
@@ -499,4 +653,21 @@ func firstContentLine(lines []string) int {
 		}
 	}
 	return -1
+}
+
+type tuiCheckoutProvider struct {
+	id string
+}
+
+func (p tuiCheckoutProvider) CreatePaymentIntent(_ context.Context, request app.PaymentIntentRequest) (app.PaymentIntent, error) {
+	return app.PaymentIntent{
+		ID:                        p.id,
+		Provider:                  app.PaymentProviderStripe,
+		ProviderCheckoutSessionID: p.id,
+		CheckoutURL:               "https://checkout.stripe.test/pay/" + p.id,
+		Amount:                    request.Amount,
+		Status:                    app.PaymentIntentRequiresAction,
+		ArtifactHash:              request.ArtifactHash,
+		PageCount:                 request.PageCount,
+	}, nil
 }

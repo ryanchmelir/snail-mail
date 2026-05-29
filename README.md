@@ -25,9 +25,9 @@ An SSH-only terminal UI that turns keystrokes into **real USPS mail**.
 - HTTP API entrypoint with `POST /webhooks/stripe` for Stripe CLI/dashboard
   webhook delivery
 - Backend payment completion is wired through Stripe webhooks; final mail
-  submission is currently **stubbed** and the TUI account/history, receipt
-  email, return address, address validation, and payment-wait/resume surfaces
-  are not fully wired yet.
+  submission is currently **stubbed**. The TUI can refresh/resume hosted
+  Checkout and show basic account history, but receipt email, return address,
+  address validation, payment retry, and fulfillment are not fully wired yet.
 
 ## Run locally
 
@@ -55,7 +55,9 @@ text, and a price quote. Use left/right arrows to move between pages, then
 `ctrl+s` to review and `ctrl+s` again to create a payment intent. When connected
 with an SSH key, the payment intent is persisted with the saved letter and
 rendered artifact. With `SNAILMAIL_PAYMENT_PROVIDER=stripe`, the checkout screen
-includes a hosted Stripe Checkout URL.
+includes a hosted Stripe Checkout URL; press `r` on the checkout screen to
+refresh payment status. If you reconnect and do not have a complete draft in
+progress, `c` resumes the latest open hosted Checkout for your SSH identity.
 
 Local secrets can live in `.env.local`. The runtime loads `.env.local` before
 `.env`, and neither file should be committed.

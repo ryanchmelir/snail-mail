@@ -593,6 +593,36 @@ func (s *Store) GetPaymentIntent(ctx context.Context, id domain.PaymentIntentID)
 	return intent, nil
 }
 
+func (s *Store) ListPaymentIntents(ctx context.Context, userID domain.UserID) ([]domain.PaymentIntent, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if userID == "" {
+		return nil, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if _, ok := s.users[userID]; !ok {
+		return nil, storage.ErrNotFound
+	}
+
+	var intents []domain.PaymentIntent
+	for _, intent := range s.paymentIntents {
+		if intent.UserID == userID {
+			intents = append(intents, intent)
+		}
+	}
+	sort.Slice(intents, func(i, j int) bool {
+		if intents[i].CreatedAt.Equal(intents[j].CreatedAt) {
+			return intents[i].ID > intents[j].ID
+		}
+		return intents[i].CreatedAt.After(intents[j].CreatedAt)
+	})
+	return intents, nil
+}
+
 func (s *Store) GetPaymentIntentByIdempotencyKey(ctx context.Context, userID domain.UserID, idempotencyKey string) (domain.PaymentIntent, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.PaymentIntent{}, err
