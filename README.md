@@ -57,9 +57,11 @@ text, and a price quote. Use left/right arrows to move between pages, then
 `ctrl+s` to review and `ctrl+s` again to create a payment intent. When connected
 with an SSH key, the payment intent is persisted with the saved letter and
 rendered artifact. With `SNAILMAIL_PAYMENT_PROVIDER=stripe`, the checkout screen
-includes a hosted Stripe Checkout URL; press `r` on the checkout screen to
-refresh payment status. If you reconnect and do not have a complete draft in
-progress, `c` resumes the latest open hosted Checkout for your SSH identity.
+shows the first-party short checkout link by default. Press `y` to request an
+OSC 52 clipboard copy, `R` to reveal the raw provider fallback only if needed,
+and `r` to refresh payment/mail status. If you reconnect and do not have a
+complete draft in progress, `c` resumes the latest open hosted Checkout for
+your SSH identity.
 
 Local secrets can live in `.env.local`. The runtime loads `.env.local` before
 `.env`, and neither file should be committed.
@@ -137,9 +139,8 @@ Optional environment variables:
 - `STRIPE_SECRET_KEY` (required when `SNAILMAIL_PAYMENT_PROVIDER=stripe`)
 - `STRIPE_WEBHOOK_SECRET` (required for Stripe webhook verification)
 - `STRIPE_CHECKOUT_SUCCESS_URL` and `STRIPE_CHECKOUT_CANCEL_URL` (optional
-  overrides for hosted Checkout return pages; defaults are still
-  session-level until checkout creation can create token-specific Stripe
-  return URLs before the provider Session)
+  overrides for hosted Checkout return pages; checkout coordinator return-page
+  behavior is owned by the Web Checkout integration path)
 - `SNAILMAIL_CHECKOUT_LINK_SECRET` (used to derive first-party checkout-link
   tokens; local development has a fallback, but non-local
   `SNAILMAIL_PUBLIC_BASE_URL` values and production-like envs require a unique
@@ -159,10 +160,9 @@ The server stores an SSH host key at `.ssh/snailmail_ed25519` (created by Wish o
 
 ## Next slices (suggested)
 
-- Checkout coordinator design for token-specific Stripe return URLs
+- Integrate Web Checkout return-page/coordinator work into the shared baseline
 - Fulfillment worker leases, retry scheduling, and backoff
-- TUI checkout polish around short links, copy, and terminal hyperlinks
-- Wire the TUI final-send/status path to fulfillment services
+- Save recipients from compose into contacts and add full receipt/order views
 - Address validation and correction before fulfillment
 - Invite creation and mailed invite fulfillment
 

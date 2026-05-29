@@ -278,11 +278,12 @@ false promises:
   or use it yet.
 - Return address: the sender panel says return address is not set. There is no
   return-address domain model, storage, or account setting yet.
-- Account mail history: the account tab now lists payment-backed letter history,
-  but there is no detailed order view, provider tracking, receipt view, or
-  resend/retry action yet.
-- Saved addresses: the account tab now summarizes contacts, but the TUI does
-  not choose contacts during compose or save a recipient from the compose flow.
+- Account mail history: the account tab now lists payment-backed letter history
+  and a selected order detail, but there is no full receipt view, provider
+  tracking timeline, or resend/retry action yet.
+- Saved addresses: the account tab summarizes contacts and recipient compose can
+  select a saved contact. Saving a recipient from the compose flow is not wired
+  yet.
 - Address validation: the recipient panel promises validation before payment,
   but there is no address-validation provider, correction workflow, or
   persisted validation result.
@@ -290,11 +291,13 @@ false promises:
   supports one active letter/payment intent, not a multi-item cart.
 - Payment retry: failed/canceled payments are displayed honestly, but creating
   a fresh retry payment for the same letter is not wired yet.
-- Checkout URL UX: the TUI now prefers first-party short URLs, but needs polish
-  for copy, hyperlink, raw-link fallback, and narrow terminal behavior.
-- Final send UX: fulfillment can now be queued/submitted through app services,
-  the fake provider, Lob adapter, worker, and webhooks, but the TUI final-send
-  and detailed status surfaces are not wired to those services yet.
+- Checkout URL UX: the TUI now presents first-party short URLs as the primary
+  checkout surface, uses optional OSC 52 copy and OSC 8 hyperlink enhancements,
+  and keeps raw provider URLs behind an explicit fallback reveal.
+- Final send UX: the checkout screen now reads fulfillment status through the
+  app fulfillment read model and can show queued/submitted/accepted/mailed or
+  failed states. Queueing/submission controls, retry policy, and full receipt
+  views remain future work.
 - Worker operations: `cmd/snailmail-worker` is currently a one-shot
   pending-submission runner. Multiple workers or always-on deployment still
   need leases/locking, retry scheduling, and backoff policy.
@@ -319,16 +322,13 @@ New downstream role split:
   `docs/worktree-operating-model.md`.
 
 - Checkout-link production config now rejects the development fallback secret
-  outside local development. Token-specific Stripe return URLs should move into
-  checkout orchestration when the local token can be created before the provider
-  Checkout Session.
-- Decide whether token-specific Stripe success/cancel URLs require a new
-  `CheckoutCoordinator`, then implement or document that boundary before
-  exposing branded checkout return pages as the default path.
+  outside local development. Token-specific Stripe return-page/coordinator work
+  is owned by the Web Checkout branch and should be reconciled during
+  integration.
 - Decide the operational recovery policy for `submission_unknown`: automatic
   retry, manual review, or provider reconciliation before retry.
-- Wire the TUI final-send/status surfaces to `FulfillmentService` without
-  provider logic in the TUI.
+- Keep extending TUI final-send/status surfaces through app read models only;
+  do not add storage or provider calls to the TUI.
 - Define fulfillment worker leases, retry schedule, and backoff before
   deploying multiple or always-on workers.
 - Add address validation/correction before payment or fulfillment.

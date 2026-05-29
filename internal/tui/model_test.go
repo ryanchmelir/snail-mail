@@ -410,6 +410,89 @@ func TestAccountTabShowsPaymentHistoryAndSavedAddresses(t *testing.T) {
 	}
 }
 
+func TestAccountOrderNavigationShowsSelectedOrderDetail(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	firstCheckout := app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), tuiCheckoutProvider{id: "cs_test_order_1"})
+	if _, err := firstCheckout.CreatePaymentIntentForUser(context.Background(), user.ID, "checkout-order-1", app.DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace Hopper",
+		Address:  "123 Main St\nArlington, VA 22201",
+		Body:     "First order.",
+	}); err != nil {
+		t.Fatalf("create first checkout: %v", err)
+	}
+	secondCheckout := app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), tuiCheckoutProvider{id: "cs_test_order_2"})
+	if _, err := secondCheckout.CreatePaymentIntentForUser(context.Background(), user.ID, "checkout-order-2", app.DraftInput{
+		FromName: "Ada",
+		ToName:   "Katherine Johnson",
+		Address:  "456 Orbit Rd\nHampton, VA 23666",
+		Body:     "Second order.",
+	}); err != nil {
+		t.Fatalf("create second checkout: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithPaymentStatusService(app.NewPaymentStatusService(store)),
+	)
+
+	updateForTest(t, m, runeKey('a'))
+	view := m.View()
+	if !strings.Contains(view, "order detail") || !strings.Contains(view, "To: Katherine Johnson") {
+		t.Fatalf("account detail should start on latest order: %q", view)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if view := m.View(); !strings.Contains(view, "To: Grace Hopper") {
+		t.Fatalf("down should select the next order detail: %q", view)
+	}
+}
+
+func TestRecipientCanSelectSavedAddressDuringCompose(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	if _, err := app.NewContactService(store).SaveContact(context.Background(), user.ID, "", app.ContactInput{
+		Name:    "Grace Hopper",
+		Address: "123 Main St\nArlington, VA 22201",
+	}); err != nil {
+		t.Fatalf("save contact: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithContactService(app.NewContactService(store)),
+	)
+	m.step = stepFrom
+	m.senderField = 1
+	m.next()
+	if m.step != stepTo || len(m.accountContacts) != 1 {
+		t.Fatalf("entering recipient should load contacts, step=%v contacts=%d", m.step, len(m.accountContacts))
+	}
+	if view := m.View(); !strings.Contains(view, "saved addresses") || !strings.Contains(view, "Grace Hopper") {
+		t.Fatalf("recipient view missing saved contacts: %q", view)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyEnter))
+	if got := m.toName.Value(); got != "Grace Hopper" {
+		t.Fatalf("selected contact name = %q, want Grace Hopper", got)
+	}
+	if got := m.address.Value(); !strings.Contains(got, "Arlington, VA 22201") {
+		t.Fatalf("selected contact address = %q", got)
+	}
+	if m.recipientField != 1 {
+		t.Fatalf("recipient field after selecting contact = %d, want address field", m.recipientField)
+	}
+}
+
 func TestCheckoutURLDoesNotOverflowTerminalWidth(t *testing.T) {
 	m := newTestModel()
 	m.width = 80
@@ -423,10 +506,204 @@ func TestCheckoutURLDoesNotOverflowTerminalWidth(t *testing.T) {
 		CheckoutURL: "https://checkout.stripe.com/c/pay/cs_test_this_is_a_very_long_checkout_session_url_that_should_wrap_before_it_breaks_the_terminal_width",
 	}
 
+	view := m.View()
+	if strings.Contains(view, m.checkoutReview.PaymentIntent.CheckoutURL) {
+		t.Fatalf("raw provider URL should be hidden by default: %q", view)
+	}
 	for i, line := range renderedLines(m.View()) {
 		if got := lipgloss.Width(line); got > m.width {
 			t.Fatalf("line %d width = %d, want <= %d: %q", i, got, m.width, line)
 		}
+	}
+}
+
+func TestCheckoutShortLinkNarrowLayoutDoesNotOverflowOrRevealRawURL(t *testing.T) {
+	m := newTestModel()
+	m.width = 54
+	m.height = 24
+	m.step = stepSent
+	rawURL := "https://checkout.stripe.test/pay/cs_test_hidden_provider_url_with_extra_width"
+	shortURL := "https://stamps.sh/pay/abc123"
+	m.paymentStatus = app.PaymentStatusView{
+		State:            app.PaymentStatusWaiting,
+		ShortCheckoutURL: shortURL,
+		RawProviderURL:   rawURL,
+		PaymentIntent: domain.PaymentIntent{
+			ID:          "pay_test_narrow",
+			Provider:    "stripe",
+			CheckoutURL: rawURL,
+			Status:      domain.PaymentIntentRequiresAction,
+			Currency:    "USD",
+			AmountCents: 299,
+		},
+	}
+
+	view := m.View()
+	if !strings.Contains(view, "\x1b]8;;"+shortURL) || !strings.Contains(view, shortURL) {
+		t.Fatalf("narrow checkout view missing OSC 8 short link: %q", view)
+	}
+	if strings.Contains(view, rawURL) {
+		t.Fatalf("narrow checkout view should hide raw provider URL by default: %q", view)
+	}
+	for i, line := range renderedLines(view) {
+		if got := lipgloss.Width(line); got > m.width {
+			t.Fatalf("line %d width = %d, want <= %d: %q", i, got, m.width, line)
+		}
+	}
+}
+
+func TestCheckoutShortLinkCopyAndRawFallback(t *testing.T) {
+	m := newTestModel()
+	m.width = 96
+	m.height = 28
+	m.step = stepSent
+	rawURL := "https://checkout.stripe.test/pay/cs_test_hidden_provider_url"
+	shortURL := "https://stamps.sh/pay/f8M2qK9vR4pZx7Ab"
+	m.paymentStatus = app.PaymentStatusView{
+		State:            app.PaymentStatusWaiting,
+		ShortCheckoutURL: shortURL,
+		RawProviderURL:   rawURL,
+		Refreshable:      true,
+		PaymentIntent: domain.PaymentIntent{
+			ID:          "pay_test_copy",
+			Provider:    "stripe",
+			CheckoutURL: rawURL,
+			Status:      domain.PaymentIntentRequiresAction,
+			Currency:    "USD",
+			AmountCents: 299,
+		},
+	}
+
+	view := m.View()
+	if !strings.Contains(view, shortURL) {
+		t.Fatalf("checkout view missing short link: %q", view)
+	}
+	if strings.Contains(view, rawURL) {
+		t.Fatalf("checkout view should hide raw provider URL by default: %q", view)
+	}
+	if !strings.Contains(view, "y copy") || !strings.Contains(view, "R raw link") {
+		t.Fatalf("checkout footer missing copy/raw actions: %q", view)
+	}
+
+	cmd := updateForTest(t, m, runeKey('y'))
+	if cmd == nil {
+		t.Fatal("copy action should schedule terminal sequence cleanup")
+	}
+	if !strings.Contains(m.checkoutStatus, "copy requested") {
+		t.Fatalf("copy action status = %q", m.checkoutStatus)
+	}
+	if got := m.View(); !strings.HasPrefix(got, "\x1b]52;c;") || !strings.Contains(got, shortURL) {
+		t.Fatalf("copy action should emit OSC 52 and preserve manual fallback link: %q", got)
+	}
+	updateForTest(t, m, clearTerminalSequenceMsg{})
+	if m.terminalWrite != "" {
+		t.Fatal("terminal sequence should clear after cleanup message")
+	}
+
+	updateForTest(t, m, runeKey('R'))
+	if view := m.View(); !strings.Contains(view, rawURL) || !strings.Contains(view, "Raw provider fallback:") {
+		t.Fatalf("raw fallback action should reveal provider URL on demand: %q", view)
+	}
+}
+
+func TestCheckoutRefreshKeyStillWorksWithRawFallbackShortcut(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	checkout := app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), tuiCheckoutProvider{id: "cs_test_refresh_keys"})
+	review, err := checkout.CreatePaymentIntentForUser(context.Background(), user.ID, "checkout-refresh-keys", app.DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace Hopper",
+		Address:  "123 Main St\nArlington, VA 22201",
+		Body:     "Refresh should stay lowercase r.",
+	})
+	if err != nil {
+		t.Fatalf("create checkout: %v", err)
+	}
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithPaymentStatusService(app.NewPaymentStatusService(store)),
+	)
+	m.step = stepSent
+	m.checkoutReview = review
+
+	cmd := updateForTest(t, m, runeKey('r'))
+	if cmd == nil {
+		t.Fatal("lowercase r should refresh payment status")
+	}
+	if m.showRawCheckout {
+		t.Fatal("lowercase r should not toggle raw provider URL")
+	}
+
+	updateForTest(t, m, runeKey('R'))
+	if !m.showRawCheckout {
+		t.Fatal("uppercase R should toggle raw provider URL fallback")
+	}
+}
+
+func TestCheckoutRendersFulfillmentStatusFromReadModel(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	checkout := app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), tuiCheckoutProvider{id: "cs_test_fulfillment_status"})
+	review, err := checkout.CreatePaymentIntentForUser(ctx, user.ID, "checkout-fulfillment-status", app.DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace Hopper",
+		Address:  "123 Main St\nArlington, VA 22201",
+		Body:     "Fulfillment status should render.",
+	})
+	if err != nil {
+		t.Fatalf("create checkout: %v", err)
+	}
+	paid, err := store.UpdatePaymentIntentStatus(ctx, review.StoredPaymentIntent.ID, domain.PaymentIntentSucceeded)
+	if err != nil {
+		t.Fatalf("mark payment paid: %v", err)
+	}
+	letter, err := store.GetLetter(ctx, paid.LetterID)
+	if err != nil {
+		t.Fatalf("get letter: %v", err)
+	}
+	if err := letter.TransitionTo(domain.StatePaymentAuthorized); err != nil {
+		t.Fatalf("advance letter: %v", err)
+	}
+	if _, err := store.SaveLetter(ctx, letter); err != nil {
+		t.Fatalf("save paid letter: %v", err)
+	}
+	fulfillment := app.NewFulfillmentService(store, app.NewFakeFulfillmentProvider())
+	if _, err := fulfillment.QueuePaidLetter(ctx, letter.ID); err != nil {
+		t.Fatalf("queue fulfillment: %v", err)
+	}
+	paymentView, err := app.NewPaymentStatusService(store).GetPayment(ctx, paid.ID)
+	if err != nil {
+		t.Fatalf("get payment status: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithFulfillmentStatusService(fulfillment),
+	)
+	m.step = stepSent
+	cmd := updateForTest(t, m, paymentStatusLoadedMsg{view: paymentView})
+	if cmd == nil {
+		t.Fatal("payment status load should request fulfillment status")
+	}
+	rawMsg := cmd()
+	msg, ok := rawMsg.(fulfillmentStatusLoadedMsg)
+	if !ok {
+		t.Fatalf("fulfillment refresh command returned %T", rawMsg)
+	}
+	updateForTest(t, m, msg)
+
+	view := m.View()
+	if !strings.Contains(view, "Mail:") || !strings.Contains(view, "Status: queued for mailing") {
+		t.Fatalf("checkout view missing fulfillment status: %q", view)
 	}
 }
 

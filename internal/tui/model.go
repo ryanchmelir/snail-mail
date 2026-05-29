@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"strings"
 	"time"
@@ -34,10 +35,20 @@ const (
 
 type launchReadyMsg struct{}
 type paymentStatusTickMsg struct{}
+type clearTerminalSequenceMsg struct{}
 
 type paymentStatusLoadedMsg struct {
 	view app.PaymentStatusView
 	err  error
+}
+
+type fulfillmentStatusLoadedMsg struct {
+	view app.FulfillmentStatusView
+	err  error
+}
+
+type fulfillmentStatusReader interface {
+	GetFulfillmentStatus(context.Context, domain.LetterID) (app.FulfillmentStatusView, error)
 }
 
 type Model struct {
@@ -48,12 +59,14 @@ type Model struct {
 
 	showSplash bool
 
-	step           step
-	returnStep     step
-	previewPage    int
-	previewScroll  int
-	senderField    int
-	recipientField int
+	step            step
+	returnStep      step
+	previewPage     int
+	previewScroll   int
+	senderField     int
+	recipientField  int
+	selectedOrder   int
+	selectedContact int
 
 	fromName     textinput.Model
 	receiptEmail textinput.Model
@@ -67,15 +80,21 @@ type Model struct {
 	draftService    *app.DraftService
 	checkoutService *app.CheckoutService
 	paymentStatuses *app.PaymentStatusService
+	fulfillment     fulfillmentStatusReader
 	contactService  *app.ContactService
 	sendReview      app.SendReview
 	checkoutReview  app.CheckoutReview
 	paymentStatus   app.PaymentStatusView
+	fulfillmentView app.FulfillmentStatusView
 	accountPayments []app.PaymentStatusView
+	accountMail     map[domain.LetterID]app.FulfillmentStatusView
 	accountContacts []domain.Contact
 	accountStatus   string
 	autosaveStatus  string
 	checkoutStatus  string
+	fulfillStatus   string
+	showRawCheckout bool
+	terminalWrite   string
 }
 
 type Option func(*Model)
@@ -102,6 +121,12 @@ func WithCheckoutService(service *app.CheckoutService) Option {
 func WithPaymentStatusService(service *app.PaymentStatusService) Option {
 	return func(m *Model) {
 		m.paymentStatuses = service
+	}
+}
+
+func WithFulfillmentStatusService(service fulfillmentStatusReader) Option {
+	return func(m *Model) {
+		m.fulfillment = service
 	}
 }
 
@@ -181,6 +206,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case launchReadyMsg:
 		m.showSplash = false
 		return m, nil
+	case clearTerminalSequenceMsg:
+		m.terminalWrite = ""
+		return m, nil
 	case paymentStatusTickMsg:
 		if m.step == stepSent && m.paymentStatus.Refreshable {
 			return m, m.refreshPaymentStatusCmd()
@@ -193,9 +221,18 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.applyPaymentStatus(msg.view)
 		m.refreshAccount()
+		cmds := []tea.Cmd{m.refreshFulfillmentStatusCmd()}
 		if msg.view.Refreshable {
-			return m, m.paymentStatusTickCmd()
+			cmds = append(cmds, m.paymentStatusTickCmd())
 		}
+		return m, tea.Batch(cmds...)
+	case fulfillmentStatusLoadedMsg:
+		if msg.err != nil {
+			m.fulfillStatus = "mail status unavailable"
+			return m, nil
+		}
+		m.fulfillmentView = msg.view
+		m.fulfillStatus = ""
 		return m, nil
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -229,8 +266,57 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 
-		if m.step == stepSent && key == "r" {
-			return m, m.refreshPaymentStatusCmd()
+		if m.step == stepTo && m.recipientField == 0 && len(m.accountContacts) > 0 {
+			switch key {
+			case "down":
+				m.moveSavedContact(1)
+				return m, nil
+			case "up":
+				m.moveSavedContact(-1)
+				return m, nil
+			case "enter":
+				if m.emptyRecipientFields() {
+					m.applySelectedContact()
+					return m, nil
+				}
+			}
+		}
+
+		if m.step == stepAccount {
+			switch key {
+			case "down", "j":
+				m.moveAccountOrder(1)
+				return m, nil
+			case "up", "k":
+				m.moveAccountOrder(-1)
+				return m, nil
+			case "enter":
+				if m.openSelectedAccountOrder() {
+					return m, tea.Batch(m.refreshPaymentStatusCmd(), m.refreshFulfillmentStatusCmd(), m.paymentStatusTickCmd())
+				}
+				return m, nil
+			}
+		}
+
+		if m.step == stepSent {
+			switch key {
+			case "r":
+				return m, tea.Batch(m.refreshPaymentStatusCmd(), m.refreshFulfillmentStatusCmd())
+			case "y":
+				return m, m.copyCheckoutLinkCmd()
+			case "R":
+				if m.rawCheckoutURL() == "" {
+					m.checkoutStatus = "no raw provider URL available"
+					return m, nil
+				}
+				m.showRawCheckout = !m.showRawCheckout
+				if m.showRawCheckout {
+					m.checkoutStatus = "raw provider fallback revealed"
+				} else {
+					m.checkoutStatus = ""
+				}
+				return m, nil
+			}
 		}
 
 		if m.step == stepPreview {
@@ -306,6 +392,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.checkoutReview = review
 				m.checkoutStatus = ""
+				m.showRawCheckout = false
 				m.applyStoredPayment(review)
 				m.step = stepSent
 				return m, tea.Batch(m.refreshPaymentStatusCmd(), m.paymentStatusTickCmd())
@@ -339,11 +426,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) View() string {
+	var view string
 	if m.showSplash {
-		return m.centerInTerminal(m.splashView()) + "\n"
+		view = m.centerInTerminal(m.splashView())
+	} else {
+		view = m.centerInTerminal(m.appShell())
 	}
 
-	return m.centerInTerminal(m.appShell()) + "\n"
+	if m.terminalWrite != "" {
+		view = m.terminalWrite + view
+	}
+	return view + "\n"
 }
 
 func (m *Model) appShell() string {
@@ -400,6 +493,9 @@ func (m *Model) statusText() string {
 		if m.recipientField == 1 {
 			return prefix + "tab letter • enter newline • esc back • ctrl+c quit"
 		}
+		if len(m.accountContacts) > 0 {
+			return prefix + "up/down saved • enter next/select • tab address • esc back • ctrl+c quit"
+		}
 		return prefix + "tab address • enter address • esc back • ctrl+c quit"
 	case stepAddress, stepBody:
 		return prefix + "tab next • ctrl+n next • esc back • ctrl+c quit"
@@ -411,11 +507,22 @@ func (m *Model) statusText() string {
 	case stepReview:
 		return "ctrl+s confirm • esc preview • q quit"
 	case stepSent:
-		if m.paymentStatus.Refreshable {
-			return "r refresh • enter close • q quit"
+		parts := make([]string, 0, 5)
+		if m.copyCheckoutURL() != "" {
+			parts = append(parts, "y copy")
 		}
-		return "enter close • q quit"
+		if m.rawCheckoutURL() != "" {
+			parts = append(parts, "R raw link")
+		}
+		if m.currentStoredPaymentID() != "" && (m.paymentStatuses != nil || m.fulfillment != nil) {
+			parts = append(parts, "r refresh")
+		}
+		parts = append(parts, "enter close", "q quit")
+		return strings.Join(parts, " • ")
 	case stepAccount:
+		if len(m.accountPayments) > 0 {
+			return "up/down orders • enter open • esc back • w write • c checkout • q quit"
+		}
 		return "esc back • w write • c checkout • q quit"
 	default:
 		return "ctrl+c quit"
@@ -458,6 +565,7 @@ func (m *Model) next() {
 		m.senderField = 0
 		m.receiptEmail.Blur()
 		m.recipientField = 0
+		m.refreshContacts()
 		m.toName.Focus()
 	case stepTo:
 		if m.recipientField == 0 {
@@ -591,13 +699,44 @@ func (m *Model) recipientView() string {
 		"",
 		m.fieldView("address", m.address.View(), m.recipientField == 1 || m.step == stepAddress),
 	))
-	right := m.panel("mail", lipgloss.JoinVertical(
+	right := m.recipientSidePanel()
+	return m.joinPanels(left, right)
+}
+
+func (m *Model) recipientSidePanel() string {
+	if len(m.accountContacts) > 0 {
+		return m.panel("saved addresses", m.savedContactListText())
+	}
+	return m.panel("mail", lipgloss.JoinVertical(
 		lipgloss.Left,
 		m.kv("country", "US"),
 		m.kv("service", "USPS-compatible"),
 		m.kv("validation", "before payment"),
 	))
-	return m.joinPanels(left, right)
+}
+
+func (m *Model) savedContactListText() string {
+	lines := make([]string, 0, min(len(m.accountContacts), 4)*2)
+	selected := m.selectedContactIndex()
+	for i, contact := range m.accountContacts {
+		if i >= 4 {
+			break
+		}
+		prefix := "  "
+		style := m.r.NewStyle().Foreground(lipgloss.Color("244"))
+		if i == selected {
+			prefix = "› "
+			style = m.r.NewStyle().Bold(true).Foreground(lipgloss.Color("51"))
+		}
+		lines = append(lines, style.Render(prefix+contact.Name))
+		if firstLine := contactAddressFirstLine(contact); firstLine != "" {
+			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("  "+firstLine))
+		}
+	}
+	if len(m.accountContacts) > 4 {
+		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(fmt.Sprintf("  +%d more", len(m.accountContacts)-4)))
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, lines...)
 }
 
 func (m *Model) letterView() string {
@@ -815,22 +954,40 @@ func (m *Model) sentText() string {
 	}
 	lines := []string{
 		m.paymentHeadline(),
+	}
+	storedLine := ""
+	if statusView.PaymentIntent.ID != "" {
+		storedLine = m.kv("Stored", string(statusView.PaymentIntent.ID))
+	} else if m.checkoutReview.StoredPaymentIntent.ID != "" {
+		storedLine = m.kv("Stored", string(m.checkoutReview.StoredPaymentIntent.ID))
+	}
+	if checkoutURL := m.shortCheckoutURL(); checkoutURL != "" {
+		lines = append(lines, "", "Checkout:")
+		lines = append(lines, m.checkoutLinkLine(checkoutURL))
+	} else if m.rawCheckoutURL() != "" {
+		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("First-party checkout link unavailable. Press R for provider fallback."))
+	}
+	if rawURL := m.rawCheckoutURL(); rawURL != "" {
+		if m.showRawCheckout {
+			lines = append(lines, "", "Raw provider fallback:", rawURL)
+		} else if m.shortCheckoutURL() != "" {
+			lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Raw provider URL hidden. Press R only if the short link fails."))
+		}
+	}
+	lines = append(lines,
 		"",
-		m.kv("Intent", intent.ID),
 		m.kv("Amount", intent.Amount.Display()),
 		m.kv("Provider", provider),
 		m.kv("Status", status),
 		"",
 		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.paymentNextStep()),
+	)
+	if mailLines := m.fulfillmentLines(); len(mailLines) > 0 {
+		lines = append(lines, "", "Mail:")
+		lines = append(lines, mailLines...)
 	}
-	if statusView.PaymentIntent.ID != "" {
-		lines = append(lines, "", m.kv("Stored", string(statusView.PaymentIntent.ID)))
-	} else if m.checkoutReview.StoredPaymentIntent.ID != "" {
-		lines = append(lines, "", m.kv("Stored", string(m.checkoutReview.StoredPaymentIntent.ID)))
-	}
-	if checkoutURL := m.displayCheckoutURL(); checkoutURL != "" {
-		lines = append(lines, "", "Pay:")
-		lines = append(lines, m.wrapHard(checkoutURL, m.appWidth()-4)...)
+	if storedLine != "" {
+		lines = append(lines, "", storedLine)
 	}
 	if m.checkoutStatus != "" {
 		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.checkoutStatus))
@@ -844,14 +1001,7 @@ func (m *Model) sentText() string {
 func (m *Model) accountText() string {
 	return m.joinPanels(
 		m.panel("mail history", m.mailHistoryText()),
-		m.panel("account", lipgloss.JoinVertical(
-			lipgloss.Left,
-			m.kv("identity", m.accountLabel()),
-			m.kv("saved addresses", m.savedAddressSummary()),
-			m.kv("autosave", m.valueOr(m.autosaveStatus, "idle")),
-			m.kv("draft id", m.valueOr(string(m.draftID), "none")),
-			m.valueOr(m.accountStatus, ""),
-		)),
+		m.panel("order detail", m.orderDetailText()),
 	)
 }
 
@@ -862,17 +1012,45 @@ func (m *Model) currentPaymentIntent() app.PaymentIntent {
 	return m.checkoutReview.PaymentIntent
 }
 
-func (m *Model) displayCheckoutURL() string {
+func (m *Model) shortCheckoutURL() string {
 	if m.paymentStatus.ShortCheckoutURL != "" {
-		return m.paymentStatus.ShortCheckoutURL
+		return terminalSafeURL(m.paymentStatus.ShortCheckoutURL)
+	}
+	if m.paymentStatus.Presentation.ShortCheckoutURL != "" {
+		return terminalSafeURL(m.paymentStatus.Presentation.ShortCheckoutURL)
 	}
 	if m.checkoutReview.Presentation.ShortCheckoutURL != "" {
-		return m.checkoutReview.Presentation.ShortCheckoutURL
+		return terminalSafeURL(m.checkoutReview.Presentation.ShortCheckoutURL)
 	}
 	if m.checkoutReview.PaymentIntent.ShortCheckoutURL != "" {
-		return m.checkoutReview.PaymentIntent.ShortCheckoutURL
+		return terminalSafeURL(m.checkoutReview.PaymentIntent.ShortCheckoutURL)
 	}
-	return m.currentPaymentIntent().CheckoutURL
+	return ""
+}
+
+func (m *Model) rawCheckoutURL() string {
+	if m.paymentStatus.RawProviderURL != "" {
+		return terminalSafeURL(m.paymentStatus.RawProviderURL)
+	}
+	if m.paymentStatus.Presentation.RawProviderURL != "" {
+		return terminalSafeURL(m.paymentStatus.Presentation.RawProviderURL)
+	}
+	if m.checkoutReview.Presentation.RawProviderURL != "" {
+		return terminalSafeURL(m.checkoutReview.Presentation.RawProviderURL)
+	}
+	return terminalSafeURL(m.currentPaymentIntent().CheckoutURL)
+}
+
+func (m *Model) copyCheckoutURL() string {
+	if shortURL := m.shortCheckoutURL(); shortURL != "" {
+		return shortURL
+	}
+	return m.rawCheckoutURL()
+}
+
+func (m *Model) checkoutLinkLine(url string) string {
+	label := m.r.NewStyle().Bold(true).Foreground(lipgloss.Color("51")).Render(url)
+	return osc8Link(url, label)
 }
 
 func (m *Model) paymentHeadline() string {
@@ -897,7 +1075,7 @@ func (m *Model) paymentHeadline() string {
 func (m *Model) paymentNextStep() string {
 	switch m.paymentStatus.State {
 	case app.PaymentStatusPaid:
-		return "Ready for the mailing queue. Lob fulfillment is the next backend slice."
+		return "Payment received. Mailing status is shown below."
 	case app.PaymentStatusProcessing:
 		return "We will keep checking until the provider settles this payment."
 	case app.PaymentStatusFailed:
@@ -905,10 +1083,84 @@ func (m *Model) paymentNextStep() string {
 	case app.PaymentStatusCanceled:
 		return "Retry is not wired yet. Start a fresh draft or wait for retry support."
 	default:
-		if m.displayCheckoutURL() != "" {
-			return "Open the Checkout URL, then press r here to refresh."
+		if m.shortCheckoutURL() != "" {
+			return "Open the short checkout link, then press r here to refresh."
+		}
+		if m.rawCheckoutURL() != "" {
+			return "First-party link unavailable; press R only if you need the provider fallback."
 		}
 		return "Payment is waiting for provider confirmation."
+	}
+}
+
+func (m *Model) fulfillmentLines() []string {
+	letterID := m.currentLetterID()
+	if letterID == "" || !m.currentPaymentPaid() {
+		return nil
+	}
+	if m.fulfillStatus != "" {
+		return []string{m.kv("Status", m.fulfillStatus)}
+	}
+
+	view := m.fulfillmentView
+	if view.LetterID != letterID {
+		if m.fulfillment == nil {
+			return []string{m.kv("Status", "not queued yet")}
+		}
+		return []string{m.kv("Status", "checking")}
+	}
+
+	lines := []string{m.kv("Status", m.fulfillmentStatusLabel(view))}
+	if view.Provider != "" {
+		lines = append(lines, m.kv("Provider", view.Provider))
+	}
+	if view.ProviderSubmissionID != "" {
+		lines = append(lines, m.kv("Provider ID", view.ProviderSubmissionID))
+	}
+	if view.UpdatedAt != "" {
+		lines = append(lines, m.kv("Updated", view.UpdatedAt))
+	}
+	if view.FailureMessage != "" {
+		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(view.FailureMessage))
+	}
+	return lines
+}
+
+func (m *Model) fulfillmentStatusLabel(view app.FulfillmentStatusView) string {
+	switch view.Status {
+	case domain.FulfillmentStatusPending:
+		return "queued for mailing"
+	case domain.FulfillmentStatusSubmissionUnknown:
+		return "submission unknown; awaiting review"
+	case domain.FulfillmentStatusSubmitted:
+		return "submitted to mail provider"
+	case domain.FulfillmentStatusAccepted:
+		return "accepted by mail provider"
+	case domain.FulfillmentStatusMailed:
+		return "mailed"
+	case domain.FulfillmentStatusFailed:
+		return "failed"
+	case domain.FulfillmentStatusCancelled:
+		return "cancelled"
+	}
+
+	switch view.LetterState {
+	case domain.StatePaymentAuthorized:
+		return "paid; waiting to queue"
+	case domain.StateQueued:
+		return "queued for mailing"
+	case domain.StateSubmittedToProvider:
+		return "submitted to mail provider"
+	case domain.StateAcceptedByProvider:
+		return "accepted by mail provider"
+	case domain.StateMailed:
+		return "mailed"
+	case domain.StateFailed:
+		return "failed"
+	case domain.StateCancelled:
+		return "cancelled"
+	default:
+		return string(view.LetterState)
 	}
 }
 
@@ -920,18 +1172,71 @@ func (m *Model) mailHistoryText() string {
 		return "no sent mail yet"
 	}
 
+	selected := m.selectedOrderIndex()
 	lines := make([]string, 0, min(len(m.accountPayments), 4))
 	for i, payment := range m.accountPayments {
 		if i >= 4 {
 			break
 		}
+		name := m.valueOr(payment.Letter.ToName, "letter")
+		prefix := "  "
+		nameStyle := m.r.NewStyle()
+		if i == selected {
+			prefix = "› "
+			nameStyle = nameStyle.Bold(true).Foreground(lipgloss.Color("51"))
+		}
 		lines = append(lines, lipgloss.JoinVertical(
 			lipgloss.Left,
-			m.kv(payment.Letter.ToName, m.paymentStatusLabel(payment)),
+			nameStyle.Render(prefix+name+"  "+m.paymentStatusLabel(payment)),
 			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.paymentSummary(payment)),
 		))
 	}
+	if len(m.accountPayments) > 4 {
+		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(fmt.Sprintf("+%d more", len(m.accountPayments)-4)))
+	}
 	return strings.Join(lines, "\n")
+}
+
+func (m *Model) orderDetailText() string {
+	payment, ok := m.selectedAccountPayment()
+	if !ok {
+		return lipgloss.JoinVertical(
+			lipgloss.Left,
+			m.kv("identity", m.accountLabel()),
+			m.kv("saved addresses", m.savedAddressSummary()),
+			m.kv("autosave", m.valueOr(m.autosaveStatus, "idle")),
+			m.kv("draft id", m.valueOr(string(m.draftID), "none")),
+			m.valueOr(m.accountStatus, ""),
+		)
+	}
+
+	amount := app.Money{Currency: payment.PaymentIntent.Currency, Cents: payment.PaymentIntent.AmountCents}
+	lines := []string{
+		m.kv("To", m.valueOr(payment.Letter.ToName, "letter")),
+		m.kv("Amount", amount.Display()),
+		m.kv("Payment", m.paymentStatusLabel(payment)),
+	}
+	if view, ok := m.accountMail[payment.Letter.ID]; ok && (view.Status != "" || view.LetterState != "") {
+		lines = append(lines, m.kv("Mail", m.fulfillmentStatusLabel(view)))
+	} else if payment.Paid {
+		lines = append(lines, m.kv("Mail", "not queued yet"))
+	}
+	if addr := payment.Letter.ToAddress.String(); addr != "" {
+		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Address:"), addr)
+	}
+	if payment.ShortCheckoutURL != "" {
+		lines = append(lines, "", "Checkout:", m.checkoutLinkLine(payment.ShortCheckoutURL))
+	}
+	if payment.PaymentIntent.ID != "" {
+		lines = append(lines, "", m.kv("Order", string(payment.PaymentIntent.ID)))
+	}
+	if len(m.accountContacts) > 0 {
+		lines = append(lines, "", m.kv("saved addresses", m.savedAddressSummary()))
+	}
+	if m.accountStatus != "" {
+		lines = append(lines, "", m.accountStatus)
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, lines...)
 }
 
 func (m *Model) paymentStatusLabel(payment app.PaymentStatusView) string {
@@ -954,7 +1259,11 @@ func (m *Model) paymentSummary(payment app.PaymentStatusView) string {
 	if amount.Currency == "" {
 		return string(payment.PaymentIntent.ID)
 	}
-	return amount.Display() + " • " + string(payment.PaymentIntent.ID)
+	parts := []string{amount.Display(), string(payment.PaymentIntent.ID)}
+	if view, ok := m.accountMail[payment.Letter.ID]; ok && (view.Status != "" || view.LetterState != "") {
+		parts = append(parts, m.fulfillmentStatusLabel(view))
+	}
+	return strings.Join(parts, " • ")
 }
 
 func (m *Model) savedAddressSummary() string {
@@ -975,6 +1284,79 @@ func (m *Model) savedAddressSummary() string {
 		names = append(names, fmt.Sprintf("+%d", len(m.accountContacts)-len(names)))
 	}
 	return strings.Join(names, ", ")
+}
+
+func (m *Model) selectedOrderIndex() int {
+	if len(m.accountPayments) == 0 {
+		return 0
+	}
+	return clamp(m.selectedOrder, 0, len(m.accountPayments)-1)
+}
+
+func (m *Model) selectedAccountPayment() (app.PaymentStatusView, bool) {
+	if len(m.accountPayments) == 0 {
+		return app.PaymentStatusView{}, false
+	}
+	return m.accountPayments[m.selectedOrderIndex()], true
+}
+
+func (m *Model) moveAccountOrder(delta int) {
+	if len(m.accountPayments) == 0 {
+		m.selectedOrder = 0
+		return
+	}
+	m.selectedOrder = clamp(m.selectedOrder+delta, 0, len(m.accountPayments)-1)
+}
+
+func (m *Model) openSelectedAccountOrder() bool {
+	payment, ok := m.selectedAccountPayment()
+	if !ok {
+		return false
+	}
+	m.applyPaymentStatus(payment)
+	m.checkoutStatus = "opened selected order"
+	m.showRawCheckout = false
+	m.step = stepSent
+	return true
+}
+
+func (m *Model) selectedContactIndex() int {
+	if len(m.accountContacts) == 0 {
+		return 0
+	}
+	return clamp(m.selectedContact, 0, len(m.accountContacts)-1)
+}
+
+func (m *Model) moveSavedContact(delta int) {
+	if len(m.accountContacts) == 0 {
+		m.selectedContact = 0
+		return
+	}
+	m.selectedContact = clamp(m.selectedContact+delta, 0, len(m.accountContacts)-1)
+}
+
+func (m *Model) emptyRecipientFields() bool {
+	return strings.TrimSpace(m.toName.Value()) == "" && strings.TrimSpace(m.address.Value()) == ""
+}
+
+func (m *Model) applySelectedContact() {
+	if len(m.accountContacts) == 0 {
+		return
+	}
+	contact := m.accountContacts[m.selectedContactIndex()]
+	m.toName.SetValue(contact.Name)
+	m.address.SetValue(contact.Address.String())
+	m.recipientField = 1
+	m.toName.Blur()
+	m.address.Focus()
+}
+
+func contactAddressFirstLine(contact domain.Contact) string {
+	lines := contact.Address.Lines()
+	if len(lines) == 0 {
+		return ""
+	}
+	return lines[0]
 }
 
 func (m *Model) navBar() string {
@@ -1004,7 +1386,7 @@ func (m *Model) navBar() string {
 		if isActive {
 			textStyle = textStyle.Bold(true).Foreground(lipgloss.Color("51"))
 		}
-		cells = append(cells, style.Render(textStyle.Render(item.label)))
+		cells = append(cells, style.Render(textStyle.Render(fitNavLabel(item.label, widths[i]))))
 	}
 
 	border := m.r.NewStyle().Foreground(lipgloss.Color("238"))
@@ -1014,6 +1396,34 @@ func (m *Model) navBar() string {
 		"│"+strings.Join(cells, "│")+"│",
 		border.Render(bottom),
 	)
+}
+
+func fitNavLabel(label string, width int) string {
+	label = strings.TrimSpace(label)
+	if lipgloss.Width(label) <= width {
+		return label
+	}
+	compacts := []string{
+		strings.ReplaceAll(label, "checkout", "pay"),
+		strings.ReplaceAll(label, "account", "acct"),
+		strings.ReplaceAll(label, "stamps.sh", "stamps"),
+	}
+	if fields := strings.Fields(label); len(fields) > 0 {
+		compacts = append(compacts, fields[0])
+	}
+	for _, compact := range compacts {
+		if lipgloss.Width(compact) <= width {
+			return compact
+		}
+	}
+	if width <= 0 {
+		return ""
+	}
+	runes := []rune(label)
+	if len(runes) > width {
+		runes = runes[:width]
+	}
+	return string(runes)
 }
 
 func (m *Model) contextBar() string {
@@ -1254,19 +1664,6 @@ func (m *Model) valueOr(value, fallback string) string {
 	return value
 }
 
-func (m *Model) wrapHard(text string, width int) []string {
-	width = clamp(width, 12, 120)
-	var lines []string
-	for len(text) > width {
-		lines = append(lines, text[:width])
-		text = text[width:]
-	}
-	if text != "" {
-		lines = append(lines, text)
-	}
-	return lines
-}
-
 func (m *Model) applyStoredPayment(review app.CheckoutReview) {
 	if review.StoredPaymentIntent.ID == "" {
 		return
@@ -1275,10 +1672,27 @@ func (m *Model) applyStoredPayment(review app.CheckoutReview) {
 }
 
 func (m *Model) applyPaymentStatus(view app.PaymentStatusView) {
+	previousLetterID := m.currentLetterID()
+	presentation := view.Presentation
+	if presentation.ShortCheckoutURL == "" &&
+		m.checkoutReview.Presentation.ShortCheckoutURL != "" &&
+		(m.checkoutReview.Presentation.PaymentIntentID == "" || m.checkoutReview.Presentation.PaymentIntentID == view.PaymentIntent.ID) {
+		presentation.ShortCheckoutURL = m.checkoutReview.Presentation.ShortCheckoutURL
+		if presentation.RawProviderURL == "" {
+			presentation.RawProviderURL = m.checkoutReview.Presentation.RawProviderURL
+		}
+		if presentation.ExpiresAt.IsZero() {
+			presentation.ExpiresAt = m.checkoutReview.Presentation.ExpiresAt
+		}
+	}
 	m.paymentStatus = view
 	m.checkoutReview.StoredPaymentIntent = view.PaymentIntent
 	m.checkoutReview.PaymentIntent = app.PaymentIntentFromDomain(view.PaymentIntent)
-	m.checkoutReview.Presentation = view.Presentation
+	m.checkoutReview.Presentation = presentation
+	if previousLetterID != "" && previousLetterID != m.currentLetterID() {
+		m.fulfillmentView = app.FulfillmentStatusView{}
+		m.fulfillStatus = ""
+	}
 	m.checkoutStatus = ""
 }
 
@@ -1293,6 +1707,20 @@ func (m *Model) refreshPaymentStatusCmd() tea.Cmd {
 	return func() tea.Msg {
 		view, err := m.paymentStatuses.GetPayment(context.Background(), id)
 		return paymentStatusLoadedMsg{view: view, err: err}
+	}
+}
+
+func (m *Model) refreshFulfillmentStatusCmd() tea.Cmd {
+	if m.fulfillment == nil {
+		return nil
+	}
+	letterID := m.currentLetterID()
+	if letterID == "" || !m.currentPaymentPaid() {
+		return nil
+	}
+	return func() tea.Msg {
+		view, err := m.fulfillment.GetFulfillmentStatus(context.Background(), letterID)
+		return fulfillmentStatusLoadedMsg{view: view, err: err}
 	}
 }
 
@@ -1312,6 +1740,52 @@ func (m *Model) currentStoredPaymentID() domain.PaymentIntentID {
 	return m.checkoutReview.StoredPaymentIntent.ID
 }
 
+func (m *Model) currentLetterID() domain.LetterID {
+	if m.paymentStatus.Letter.ID != "" {
+		return m.paymentStatus.Letter.ID
+	}
+	if m.paymentStatus.PaymentIntent.LetterID != "" {
+		return m.paymentStatus.PaymentIntent.LetterID
+	}
+	if m.checkoutReview.Letter.ID != "" {
+		return m.checkoutReview.Letter.ID
+	}
+	return m.checkoutReview.StoredPaymentIntent.LetterID
+}
+
+func (m *Model) currentPaymentPaid() bool {
+	if m.paymentStatus.Paid {
+		return true
+	}
+	switch m.paymentStatus.PaymentIntent.Status {
+	case domain.PaymentIntentAuthorized, domain.PaymentIntentSucceeded:
+		return true
+	}
+	switch m.currentPaymentIntent().Status {
+	case app.PaymentIntentAuthorized, app.PaymentIntentSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+func (m *Model) copyCheckoutLinkCmd() tea.Cmd {
+	url := m.copyCheckoutURL()
+	if url == "" {
+		m.checkoutStatus = "no checkout link to copy"
+		return nil
+	}
+	m.terminalWrite = osc52Sequence(url)
+	if m.shortCheckoutURL() != "" {
+		m.checkoutStatus = "copy requested; copy the short link manually if clipboard access is blocked"
+	} else {
+		m.checkoutStatus = "copy requested for provider fallback; short link unavailable"
+	}
+	return tea.Tick(250*time.Millisecond, func(time.Time) tea.Msg {
+		return clearTerminalSequenceMsg{}
+	})
+}
+
 func (m *Model) resumeLatestOpenPayment() bool {
 	if m.paymentStatuses == nil || m.userID == "" {
 		return false
@@ -1328,19 +1802,44 @@ func (m *Model) resumeLatestOpenPayment() bool {
 func (m *Model) refreshAccount() {
 	if m.userID == "" {
 		m.accountPayments = nil
+		m.accountMail = nil
 		m.accountContacts = nil
 		m.accountStatus = "local session"
 		return
 	}
 
 	m.accountStatus = ""
+	m.accountMail = nil
 	if m.paymentStatuses != nil {
 		payments, err := m.paymentStatuses.ListPayments(context.Background(), m.userID)
 		if err != nil {
 			m.accountStatus = "history unavailable"
 		} else {
 			m.accountPayments = payments
+			m.selectedOrder = clamp(m.selectedOrder, 0, max(0, len(m.accountPayments)-1))
+			if m.fulfillment != nil {
+				m.accountMail = make(map[domain.LetterID]app.FulfillmentStatusView)
+				for _, payment := range payments {
+					if payment.Letter.ID == "" {
+						continue
+					}
+					view, err := m.fulfillment.GetFulfillmentStatus(context.Background(), payment.Letter.ID)
+					if err == nil {
+						m.accountMail[payment.Letter.ID] = view
+					}
+				}
+			}
 		}
+	}
+	m.refreshContacts()
+}
+
+func (m *Model) refreshContacts() {
+	if m.userID == "" || m.contactService == nil {
+		if m.userID == "" {
+			m.accountContacts = nil
+		}
+		return
 	}
 	if m.contactService != nil {
 		contacts, err := m.contactService.ListContacts(context.Background(), m.userID)
@@ -1350,6 +1849,7 @@ func (m *Model) refreshAccount() {
 			}
 		} else {
 			m.accountContacts = contacts
+			m.selectedContact = clamp(m.selectedContact, 0, max(0, len(m.accountContacts)-1))
 		}
 	}
 }
@@ -1378,6 +1878,7 @@ func (m *Model) openCheckout() tea.Cmd {
 	}
 	m.blurInputs()
 	if m.checkoutReview.PaymentIntent.ID != "" {
+		m.showRawCheckout = false
 		m.step = stepSent
 		return m.refreshPaymentStatusCmd()
 	}
@@ -1387,6 +1888,7 @@ func (m *Model) openCheckout() tea.Cmd {
 		return nil
 	}
 	if m.resumeLatestOpenPayment() {
+		m.showRawCheckout = false
 		m.step = stepSent
 		return tea.Batch(m.refreshPaymentStatusCmd(), m.paymentStatusTickCmd())
 	}
@@ -1439,6 +1941,29 @@ func shortHash(hash string) string {
 		return hash
 	}
 	return hash[:19]
+}
+
+func terminalSafeURL(raw string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, strings.TrimSpace(raw))
+}
+
+func osc52Sequence(text string) string {
+	if text == "" {
+		return ""
+	}
+	return "\x1b]52;c;" + base64.StdEncoding.EncodeToString([]byte(text)) + "\a"
+}
+
+func osc8Link(url, label string) string {
+	if url == "" {
+		return label
+	}
+	return "\x1b]8;;" + terminalSafeURL(url) + "\x1b\\" + label + "\x1b]8;;\x1b\\"
 }
 
 func (m *Model) compactPreview() bool {

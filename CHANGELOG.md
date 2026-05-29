@@ -128,6 +128,18 @@
 - Added `migrations/0011_fulfillment_unknown_active_index.sql` so databases
   that already applied `0009_fulfillment.sql` keep `submission_unknown`
   submissions inside the active per-letter uniqueness rule.
+- Added checkout TUI polish around first-party short checkout links: the raw
+  provider URL is hidden behind an explicit fallback action, `y` requests OSC
+  52 clipboard copy with a visible manual-copy fallback, and displayed checkout
+  links use safe OSC 8 hyperlinks.
+- Added TUI fulfillment status rendering from the app fulfillment read model so
+  paid letters can show queued/submitted/accepted/mailed/failure states without
+  the TUI calling storage or provider adapters.
+- Added a richer TUI account order-detail surface with keyboard selection
+  across payment history and fulfillment read-model status in the selected
+  order detail.
+- Added saved-address selection during recipient compose from the app contact
+  read model.
 - Added first-party checkout-link and fulfillment variables to `.env.example`
   so local setup matches the new runtime surfaces.
 - Added TUI payment status refresh/polling after checkout creation, including
