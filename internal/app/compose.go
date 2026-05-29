@@ -8,24 +8,28 @@ import (
 )
 
 type DraftInput struct {
-	FromName string
-	ToName   string
-	Address  string
-	Body     string
+	FromName   string
+	ToName     string
+	Address    string
+	Body       string
+	BodyFormat render.InputFormat
 }
 
 type DraftPreview struct {
 	Letter        domain.Letter
 	Artifact      render.Artifact
+	BodyFormat    render.InputFormat
+	InputWarnings []string
 	MissingFields []string
 }
 
 func BuildDraftPreview(input DraftInput) DraftPreview {
+	body := render.PrepareBody(input.Body, input.BodyFormat)
 	letter := domain.NewLetterDraft(
 		input.FromName,
 		input.ToName,
 		domain.NewAddress(input.Address),
-		input.Body,
+		body.Body,
 	)
 
 	var missing []string
@@ -45,6 +49,8 @@ func BuildDraftPreview(input DraftInput) DraftPreview {
 	return DraftPreview{
 		Letter:        letter,
 		Artifact:      render.RenderPDFLetter(letter, render.PDFOptions{}),
+		BodyFormat:    body.Format,
+		InputWarnings: body.Warnings,
 		MissingFields: missing,
 	}
 }

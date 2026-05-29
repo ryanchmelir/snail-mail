@@ -191,6 +191,21 @@ func TestPreviewPageNavigation(t *testing.T) {
 	}
 }
 
+func TestPreviewLineLimitRespondsToTerminalHeight(t *testing.T) {
+	m := newTestModel()
+	fillCompleteDraft(m)
+	preview := m.draftPreview()
+
+	if got := m.previewLineLimit(preview); got != 14 {
+		t.Fatalf("default preview line limit = %d, want 14", got)
+	}
+
+	m.height = 18
+	if got := m.previewLineLimit(preview); got != 2 {
+		t.Fatalf("small terminal preview line limit = %d, want 2", got)
+	}
+}
+
 func TestCtrlSFromPreviewRequiresCompleteDraft(t *testing.T) {
 	m := newTestModel()
 	m.step = stepPreview

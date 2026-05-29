@@ -92,13 +92,18 @@ func letterLines(letter domain.Letter, width int) []string {
 		return lines
 	}
 
-	paragraphs := strings.Split(body, "\n")
+	paragraphs := strings.Split(body, "\n\n")
 	for i, paragraph := range paragraphs {
 		paragraph = strings.TrimSpace(paragraph)
-		if paragraph == "" {
-			lines = append(lines, "")
-		} else {
-			lines = append(lines, wrapLine(paragraph, width)...)
+		if paragraph != "" {
+			for _, line := range strings.Split(paragraph, "\n") {
+				line = strings.TrimSpace(line)
+				if line == "" {
+					lines = append(lines, "")
+					continue
+				}
+				lines = append(lines, wrapLine(line, width)...)
+			}
 		}
 		if i < len(paragraphs)-1 {
 			lines = append(lines, "")

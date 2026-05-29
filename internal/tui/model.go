@@ -319,6 +319,7 @@ func (m *Model) next() {
 func (m *Model) previewText() string {
 	preview := m.draftPreview()
 	artifact := preview.Artifact
+	previewLines := render.PreviewPageLines(artifact, m.previewPage, m.previewLineLimit(preview))
 	text := fmt.Sprintf(
 		"From: %s\nTo:   %s\nAddr:\n%s\n\nArtifact:\nFormat: %s\nPages:  %d\nWords:  %d\nBytes:  %d\nHash:   %s\n\nPrint preview:\n%s",
 		preview.DisplayFromName(),
@@ -329,7 +330,7 @@ func (m *Model) previewText() string {
 		artifact.WordCount,
 		artifact.ByteCount,
 		shortHash(artifact.ContentHash),
-		strings.Join(render.PreviewPageLines(artifact, m.previewPage, 14), "\n"),
+		strings.Join(previewLines, "\n"),
 	)
 	if !preview.Complete() {
 		text += "\n\nMissing: " + preview.MissingSummary()
@@ -351,6 +352,25 @@ func shortHash(hash string) string {
 		return hash
 	}
 	return hash[:19]
+}
+
+func (m *Model) previewLineLimit(preview app.DraftPreview) int {
+	if m.height <= 0 {
+		return 14
+	}
+
+	addressLines := 1
+	if !preview.Letter.ToAddress.Empty() {
+		addressLines = len(preview.Letter.ToAddress.Lines())
+	}
+
+	fixedPreviewLines := 12 + addressLines
+	if !preview.Complete() {
+		fixedPreviewLines += 2
+	}
+	chromeLines := 8
+	available := m.height - fixedPreviewLines - chromeLines
+	return clamp(available, 2, 14)
 }
 
 func (m *Model) movePreviewPage(delta int) {

@@ -543,11 +543,12 @@ Production readiness checks:
 - Completed: add immutable rendered artifact storage in memory and Postgres.
 - Completed: add an app render service that persists a rendered PDF artifact.
 - Completed: add TUI page navigation for multi-page rendered previews.
-- Remaining: add Markdown/plain-text input rules.
-- Remaining: add golden tests for stable render outputs.
-- Remaining: add deeper small-terminal overflow behavior.
-- Remaining: decide object storage/encryption boundary for production artifact
-  storage.
+- Completed: add Markdown/plain-text input rules with unsupported-format
+  fallback.
+- Completed: add golden tests for stable render outputs and artifact metadata.
+- Completed: add small-terminal preview line budgeting.
+- Deferred: keep Postgres `BYTEA` artifact storage for local/invite beta;
+  revisit encrypted object storage before public paid scale.
 
 ### Slice 4: Pricing, Payment, And Review
 

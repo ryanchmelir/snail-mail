@@ -42,6 +42,10 @@
   `migrations/0003_rendered_artifacts.sql`.
 - Added `app.RenderService` to render a saved letter into a persisted PDF
   artifact through the application boundary.
+- Added explicit render input-format rules for plain text, Markdown source
+  text, and unsupported-format fallback.
+- Added golden render fixtures for stable text layout, preview output, and PDF
+  artifact metadata.
 - Added domain and app unit tests.
 - Added storage tests for identity lookup, identity revocation, draft updates,
   rendered artifacts, letter events, and cross-user overwrite protection.
@@ -67,6 +71,9 @@
   preview lines.
 - Changed TUI preview to support left/right page navigation for multi-page
   rendered letters.
+- Changed TUI preview excerpts to shrink on short terminal heights.
+- Changed paragraph rendering to preserve intentional paragraph breaks without
+  multiplying blank lines.
 
 ### Fixed
 

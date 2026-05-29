@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/ryanchmelir/snail-mail/internal/domain"
+	"github.com/ryanchmelir/snail-mail/internal/render"
 )
 
 func TestBuildDraftPreviewNormalizesInput(t *testing.T) {
@@ -44,6 +45,29 @@ func TestBuildDraftPreviewNormalizesInput(t *testing.T) {
 	}
 	if got := preview.DisplayBody(); got != "Hello" {
 		t.Fatalf("body = %q, want %q", got, "Hello")
+	}
+	if preview.BodyFormat != render.InputFormatPlainText {
+		t.Fatalf("body format = %q, want plain text", preview.BodyFormat)
+	}
+}
+
+func TestBuildDraftPreviewAppliesInputFormatRules(t *testing.T) {
+	preview := BuildDraftPreview(DraftInput{
+		FromName:   "Ada",
+		ToName:     "Grace",
+		Address:    "123 Main St",
+		Body:       "# Hello\r\n<script>bad()</script>",
+		BodyFormat: render.InputFormatMarkdown,
+	})
+
+	if preview.BodyFormat != render.InputFormatMarkdown {
+		t.Fatalf("body format = %q, want markdown", preview.BodyFormat)
+	}
+	if preview.Letter.Body != "# Hello\n<script>bad()</script>" {
+		t.Fatalf("body = %q", preview.Letter.Body)
+	}
+	if len(preview.InputWarnings) != 2 {
+		t.Fatalf("input warnings = %#v, want markdown and html warnings", preview.InputWarnings)
 	}
 }
 

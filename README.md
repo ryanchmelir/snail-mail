@@ -36,6 +36,10 @@ In another terminal:
 ssh -p 23234 localhost
 ```
 
+To preview the current rendering work, compose a longer letter and advance to
+the preview screen. The preview shows PDF artifact metadata and generated page
+text; use left/right arrows to move between pages.
+
 The local server accepts any SSH public key and uses its SHA256 fingerprint as a
 temporary account identity. If your SSH client has no key to offer, create one
 with `ssh-keygen -t ed25519`.
@@ -66,11 +70,11 @@ The server stores an SSH host key at `.ssh/snailmail_ed25519` (created by Wish o
 
 ## Next slices (suggested)
 
-- Stripe Checkout / Payment Intent for “pay to send”
-- Address entry as multi-line + basic validation
-- Integrate a mail provider (Lob or PostGrid)
-- Persist “drafts” and “sent” records
-- Auth model (anonymous vs account vs SSH key identity)
+- Pricing and fake Stripe provider boundary for the paid send review flow
+- Address validation and correction UX
+- Real Stripe Payment Intent + webhook handling
+- Integrate a mail provider, likely Lob first
+- Invite creation and mailed invite fulfillment
 
 ## Product and architecture direction
 

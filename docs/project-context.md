@@ -129,18 +129,27 @@ Slice 3: rendering foundation.
 - Added `app.RenderService` so payment and fulfillment work can depend on a
   persisted artifact boundary instead of direct render package calls.
 - Added preview page navigation in the TUI for multi-page rendered letters.
+- Added explicit plain-text/Markdown-source input-format rules and safe
+  unsupported-format fallback.
+- Added golden render fixtures for text layout, terminal preview output, and
+  PDF artifact metadata.
+- Added small-terminal preview line budgeting.
 - Added `migrations/0003_rendered_artifacts.sql` and verified it against the
   local Docker Postgres contract suite.
 
 ## Next Slice
 
-Continue Slice 3 with canonical print rendering:
+Start Slice 4: pricing, payment, and explicit send review.
 
-- Add golden tests for text/Markdown inputs and artifact metadata.
-- Add Markdown/plain-text input rules before expanding accepted formatting.
-- Add deeper overflow behavior for small terminals.
-- Decide when to move PDF bytes from Postgres `BYTEA` to encrypted object
-  storage before production scale.
+- Add a pricing service that derives the first price from rendered artifact
+  metadata, especially page count.
+- Add a payment provider interface and fake Stripe provider before real Stripe.
+- Add explicit review/confirm state so `ctrl+s` cannot mean "send" without a
+  priced artifact and payment intent.
+- Keep using persisted artifact IDs and hashes as the payment/fulfillment
+  boundary.
+- Keep Postgres `BYTEA` artifact storage for local/invite beta; revisit
+  encrypted object storage before public paid scale.
 - Add invite creation from the TUI and deliver those invites through the mail
   flow once fulfillment exists.
 - Add account recovery/re-linking for revoked or rotated SSH keys.
