@@ -54,10 +54,14 @@
   `migrations/0004_payment_intents.sql`.
 - Added idempotent persistent checkout creation that saves a letter, stores the
   rendered PDF artifact, and records a payment intent for identified users.
+- Added durable payment event storage, webhook-style payment status ingestion,
+  and `migrations/0005_payment_events.sql`.
+- Added payment webhook handling that records provider events, updates payment
+  status, and advances paid letters to `payment_authorized`.
 - Added domain and app unit tests.
 - Added storage tests for identity lookup, identity revocation, draft updates,
-  rendered artifacts, payment intents, letter events, and cross-user overwrite
-  protection.
+  rendered artifacts, payment intents, payment events, letter events, and
+  cross-user overwrite protection.
 - Added focused TUI interaction tests for key handling, status rendering, send
   transition behavior, and render purity.
 
@@ -106,4 +110,6 @@
 - Postgres rendered-artifact migration and storage contract against local Docker
   Postgres.
 - Postgres payment-intent migration and storage contract against local Docker
+  Postgres.
+- Postgres payment-event migration and storage contract against local Docker
   Postgres.

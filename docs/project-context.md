@@ -152,14 +152,15 @@ Slice 4: pricing, payment, and review foundation.
 - Changed live SSH sessions to use persistent checkout: identified users now
   save a letter, store the rendered PDF artifact, and record a payment intent
   under an idempotency key.
+- Added durable payment event storage and `migrations/0005_payment_events.sql`.
+- Added `PaymentWebhookService` to ingest provider events idempotently, update
+  payment intent status, and advance paid letters to `payment_authorized`.
 
 ## Next Slice
 
 Continue Slice 4: payment hardening and real-provider readiness.
 
-- Add Stripe-shaped request/response interfaces and webhook event ingestion
-  behind the payment provider boundary.
-- Add payment-intent status update storage for webhook processing.
+- Add Stripe-shaped provider adapter and signature-verification boundary.
 - Add idempotency keys for eventual final send submission.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment
   boundary.

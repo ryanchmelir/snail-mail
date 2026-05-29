@@ -10,6 +10,11 @@ type PaymentIntentStatus string
 
 const (
 	PaymentIntentRequiresConfirmation PaymentIntentStatus = "requires_confirmation"
+	PaymentIntentRequiresAction       PaymentIntentStatus = "requires_action"
+	PaymentIntentAuthorized           PaymentIntentStatus = "authorized"
+	PaymentIntentSucceeded            PaymentIntentStatus = "succeeded"
+	PaymentIntentFailed               PaymentIntentStatus = "failed"
+	PaymentIntentCanceled             PaymentIntentStatus = "canceled"
 )
 
 type PaymentIntentRequest struct {

@@ -22,6 +22,7 @@ type Store struct {
 	nextInviteID   int
 	nextArtifactID int
 	nextPaymentID  int
+	nextPayEventID int
 
 	users                map[domain.UserID]domain.User
 	identities           map[string]domain.SSHIdentity
@@ -33,6 +34,8 @@ type Store struct {
 	paymentIntents       map[domain.PaymentIntentID]domain.PaymentIntent
 	paymentByUserKey     map[string]domain.PaymentIntentID
 	paymentByProviderID  map[string]domain.PaymentIntentID
+	paymentEvents        map[domain.PaymentEventID]domain.PaymentEvent
+	payEventByProviderID map[string]domain.PaymentEventID
 	events               map[domain.LetterID][]domain.MailEvent
 }
 
@@ -61,6 +64,8 @@ func NewStoreWithClock(now func() time.Time) *Store {
 		paymentIntents:       make(map[domain.PaymentIntentID]domain.PaymentIntent),
 		paymentByUserKey:     make(map[string]domain.PaymentIntentID),
 		paymentByProviderID:  make(map[string]domain.PaymentIntentID),
+		paymentEvents:        make(map[domain.PaymentEventID]domain.PaymentEvent),
+		payEventByProviderID: make(map[string]domain.PaymentEventID),
 		events:               make(map[domain.LetterID][]domain.MailEvent),
 	}
 }
@@ -499,6 +504,104 @@ func (s *Store) GetPaymentIntentByIdempotencyKey(ctx context.Context, userID dom
 		return domain.PaymentIntent{}, storage.ErrNotFound
 	}
 	return s.paymentIntents[id], nil
+}
+
+func (s *Store) GetPaymentIntentByProviderIntent(ctx context.Context, provider string, providerIntentID string) (domain.PaymentIntent, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.PaymentIntent{}, err
+	}
+	provider = strings.TrimSpace(provider)
+	providerIntentID = strings.TrimSpace(providerIntentID)
+	if provider == "" || providerIntentID == "" {
+		return domain.PaymentIntent{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	id, ok := s.paymentByProviderID[paymentProviderKey(provider, providerIntentID)]
+	if !ok {
+		return domain.PaymentIntent{}, storage.ErrNotFound
+	}
+	return s.paymentIntents[id], nil
+}
+
+func (s *Store) UpdatePaymentIntentStatus(ctx context.Context, id domain.PaymentIntentID, status domain.PaymentIntentStatus) (domain.PaymentIntent, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.PaymentIntent{}, err
+	}
+	if id == "" || !status.Valid() {
+		return domain.PaymentIntent{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	intent, ok := s.paymentIntents[id]
+	if !ok {
+		return domain.PaymentIntent{}, storage.ErrNotFound
+	}
+	intent.Status = status
+	intent.UpdatedAt = s.now()
+	s.paymentIntents[id] = intent
+	return intent, nil
+}
+
+func (s *Store) CreatePaymentEvent(ctx context.Context, event domain.PaymentEvent) (domain.PaymentEvent, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.PaymentEvent{}, err
+	}
+	if !event.Valid() {
+		return domain.PaymentEvent{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	intent, ok := s.paymentIntents[event.PaymentIntentID]
+	if !ok {
+		return domain.PaymentEvent{}, storage.ErrNotFound
+	}
+	if intent.UserID != event.UserID || intent.Provider != event.Provider || intent.ProviderIntentID != event.ProviderIntentID {
+		return domain.PaymentEvent{}, storage.ErrInvalidArgument
+	}
+	key := paymentProviderKey(event.Provider, event.ProviderEventID)
+	if _, ok := s.payEventByProviderID[key]; ok {
+		return domain.PaymentEvent{}, storage.ErrConflict
+	}
+	if event.ID != "" {
+		if _, ok := s.paymentEvents[event.ID]; ok {
+			return domain.PaymentEvent{}, storage.ErrConflict
+		}
+	} else {
+		s.nextPayEventID++
+		event.ID = domain.PaymentEventID(formatID("payevent", s.nextPayEventID))
+	}
+	event.CreatedAt = s.now()
+
+	s.paymentEvents[event.ID] = event
+	s.payEventByProviderID[key] = event.ID
+	return event, nil
+}
+
+func (s *Store) GetPaymentEventByProviderEventID(ctx context.Context, provider string, providerEventID string) (domain.PaymentEvent, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.PaymentEvent{}, err
+	}
+	provider = strings.TrimSpace(provider)
+	providerEventID = strings.TrimSpace(providerEventID)
+	if provider == "" || providerEventID == "" {
+		return domain.PaymentEvent{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	id, ok := s.payEventByProviderID[paymentProviderKey(provider, providerEventID)]
+	if !ok {
+		return domain.PaymentEvent{}, storage.ErrNotFound
+	}
+	return s.paymentEvents[id], nil
 }
 
 func (s *Store) AppendMailEvent(ctx context.Context, event domain.MailEvent) (domain.MailEvent, error) {

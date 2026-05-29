@@ -560,6 +560,41 @@ func (s *Store) GetPaymentIntentByIdempotencyKey(ctx context.Context, userID dom
 	`, userID, idempotencyKey)
 }
 
+func (s *Store) GetPaymentIntentByProviderIntent(ctx context.Context, provider string, providerIntentID string) (domain.PaymentIntent, error) {
+	provider = strings.TrimSpace(provider)
+	providerIntentID = strings.TrimSpace(providerIntentID)
+	if provider == "" || providerIntentID == "" {
+		return domain.PaymentIntent{}, storage.ErrInvalidArgument
+	}
+
+	return s.getPaymentIntent(ctx, `
+		SELECT id, user_id, letter_id, rendered_artifact_id, idempotency_key, provider, provider_intent_id, status, currency, amount_cents, artifact_hash, page_count, created_at, updated_at
+		FROM payment_intents
+		WHERE provider = $1
+		  AND provider_intent_id = $2
+	`, provider, providerIntentID)
+}
+
+func (s *Store) UpdatePaymentIntentStatus(ctx context.Context, id domain.PaymentIntentID, status domain.PaymentIntentStatus) (domain.PaymentIntent, error) {
+	if id == "" || !status.Valid() {
+		return domain.PaymentIntent{}, storage.ErrInvalidArgument
+	}
+
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE payment_intents
+		SET status = $2,
+			updated_at = $3
+		WHERE id = $1
+	`, id, status, s.now())
+	if err != nil {
+		return domain.PaymentIntent{}, err
+	}
+	if err := notFoundOnZeroRows(result); err != nil {
+		return domain.PaymentIntent{}, err
+	}
+	return s.GetPaymentIntent(ctx, id)
+}
+
 func (s *Store) getPaymentIntent(ctx context.Context, query string, args ...any) (domain.PaymentIntent, error) {
 	var intent domain.PaymentIntent
 	err := s.db.QueryRowContext(ctx, query, args...).Scan(
@@ -585,6 +620,70 @@ func (s *Store) getPaymentIntent(ctx context.Context, query string, args ...any)
 		return domain.PaymentIntent{}, err
 	}
 	return intent, nil
+}
+
+func (s *Store) CreatePaymentEvent(ctx context.Context, event domain.PaymentEvent) (domain.PaymentEvent, error) {
+	if !event.Valid() {
+		return domain.PaymentEvent{}, storage.ErrInvalidArgument
+	}
+
+	intent, err := s.GetPaymentIntent(ctx, event.PaymentIntentID)
+	if err != nil {
+		return domain.PaymentEvent{}, err
+	}
+	if intent.UserID != event.UserID || intent.Provider != event.Provider || intent.ProviderIntentID != event.ProviderIntentID {
+		return domain.PaymentEvent{}, storage.ErrInvalidArgument
+	}
+
+	if event.ID == "" {
+		event.ID = domain.PaymentEventID(newID("payevent"))
+	}
+	event.CreatedAt = s.now()
+
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO payment_events (id, payment_intent_id, user_id, provider, provider_event_id, provider_intent_id, event_type, status, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+	`, event.ID, event.PaymentIntentID, event.UserID, event.Provider, event.ProviderEventID, event.ProviderIntentID, event.EventType, event.Status, event.CreatedAt)
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.PaymentEvent{}, storage.ErrConflict
+		}
+		return domain.PaymentEvent{}, err
+	}
+	return event, nil
+}
+
+func (s *Store) GetPaymentEventByProviderEventID(ctx context.Context, provider string, providerEventID string) (domain.PaymentEvent, error) {
+	provider = strings.TrimSpace(provider)
+	providerEventID = strings.TrimSpace(providerEventID)
+	if provider == "" || providerEventID == "" {
+		return domain.PaymentEvent{}, storage.ErrInvalidArgument
+	}
+
+	var event domain.PaymentEvent
+	err := s.db.QueryRowContext(ctx, `
+		SELECT id, payment_intent_id, user_id, provider, provider_event_id, provider_intent_id, event_type, status, created_at
+		FROM payment_events
+		WHERE provider = $1
+		  AND provider_event_id = $2
+	`, provider, providerEventID).Scan(
+		&event.ID,
+		&event.PaymentIntentID,
+		&event.UserID,
+		&event.Provider,
+		&event.ProviderEventID,
+		&event.ProviderIntentID,
+		&event.EventType,
+		&event.Status,
+		&event.CreatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.PaymentEvent{}, storage.ErrNotFound
+	}
+	if err != nil {
+		return domain.PaymentEvent{}, err
+	}
+	return event, nil
 }
 
 func (s *Store) AppendMailEvent(ctx context.Context, event domain.MailEvent) (domain.MailEvent, error) {

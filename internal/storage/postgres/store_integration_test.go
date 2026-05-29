@@ -39,7 +39,7 @@ func TestStoreContractPostgres(t *testing.T) {
 	storetest.Run(t, func(t testing.TB) storage.Store {
 		t.Helper()
 		if _, err := db.ExecContext(ctx, `
-			TRUNCATE payment_intents, rendered_artifacts, mail_events, drafts, letters, ssh_identities, invites, users CASCADE
+			TRUNCATE payment_events, payment_intents, rendered_artifacts, mail_events, drafts, letters, ssh_identities, invites, users CASCADE
 		`); err != nil {
 			t.Fatalf("clean postgres test tables: %v", err)
 		}

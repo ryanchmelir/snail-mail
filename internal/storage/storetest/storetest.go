@@ -325,6 +325,40 @@ func Run(t *testing.T, factory Factory) {
 		if got.ID != intent.ID {
 			t.Fatalf("intent id = %s, want %s", got.ID, intent.ID)
 		}
+		got, err = store.GetPaymentIntentByProviderIntent(ctx, "fake", "pi_fake_contract")
+		if err != nil {
+			t.Fatalf("get payment intent by provider intent: %v", err)
+		}
+		if got.ID != intent.ID {
+			t.Fatalf("provider lookup intent id = %s, want %s", got.ID, intent.ID)
+		}
+
+		updated, err := store.UpdatePaymentIntentStatus(ctx, intent.ID, domain.PaymentIntentAuthorized)
+		if err != nil {
+			t.Fatalf("update payment intent status: %v", err)
+		}
+		if updated.Status != domain.PaymentIntentAuthorized {
+			t.Fatalf("updated status = %s, want %s", updated.Status, domain.PaymentIntentAuthorized)
+		}
+
+		event, err := store.CreatePaymentEvent(ctx, domain.NewPaymentEvent(updated, "evt_fake_contract", "payment_intent.authorized", domain.PaymentIntentAuthorized))
+		if err != nil {
+			t.Fatalf("create payment event: %v", err)
+		}
+		if event.ID == "" {
+			t.Fatal("payment event id should be assigned")
+		}
+		gotEvent, err := store.GetPaymentEventByProviderEventID(ctx, "fake", "evt_fake_contract")
+		if err != nil {
+			t.Fatalf("get payment event by provider event id: %v", err)
+		}
+		if gotEvent.ID != event.ID {
+			t.Fatalf("payment event id = %s, want %s", gotEvent.ID, event.ID)
+		}
+		_, err = store.CreatePaymentEvent(ctx, domain.NewPaymentEvent(updated, "evt_fake_contract", "payment_intent.authorized", domain.PaymentIntentAuthorized))
+		if !errors.Is(err, storage.ErrConflict) {
+			t.Fatalf("duplicate payment event error = %v, want ErrConflict", err)
+		}
 
 		duplicate := intent
 		duplicate.ID = ""

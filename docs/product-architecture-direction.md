@@ -568,9 +568,13 @@ Production readiness checks:
   artifacts.
 - Completed: add checkout idempotency keys for persistent payment-intent
   creation.
-- Remaining: add persisted payment status updates for webhook processing.
+- Completed: add persisted payment status updates and idempotent payment event
+  ingestion.
+- Completed: advance paid letters to `payment_authorized` from payment webhook
+  events.
 - Remaining: add idempotency keys around final send.
-- Remaining: add Stripe-shaped provider implementation and webhook ingestion.
+- Remaining: add Stripe-shaped provider implementation and signature
+  verification.
 
 ### Slice 5: Fulfillment
 

@@ -15,7 +15,8 @@ An SSH-only terminal UI that turns keystrokes into **real USPS mail**.
 - Initial deterministic PDF render artifact with page count, word count, byte
   count, content hash, and terminal preview
 - Immutable rendered artifact storage in memory and Postgres
-- Price quote and durable fake payment-intent review flow with idempotency
+- Price quote and durable fake payment-intent review flow with idempotency and
+  webhook-style status ingestion
 - Final mail submission is currently **stubbed** (no real Stripe + no mail API
   yet)
 
@@ -75,8 +76,7 @@ The server stores an SSH host key at `.ssh/snailmail_ed25519` (created by Wish o
 
 ## Next slices (suggested)
 
-- Stripe-shaped provider and webhook ingestion behind the existing payment
-  boundary
+- Stripe-shaped provider adapter behind the existing payment boundary
 - Address validation and correction UX
 - Idempotent final send submission
 - Integrate a mail provider, likely Lob first

@@ -3,6 +3,7 @@ package domain
 import "time"
 
 type PaymentIntentID string
+type PaymentEventID string
 type PaymentIntentStatus string
 
 const (
@@ -51,5 +52,58 @@ func (p PaymentIntent) Valid() bool {
 		p.Currency != "" &&
 		p.AmountCents >= 0 &&
 		p.ArtifactHash != "" &&
-		p.PageCount > 0
+		p.PageCount > 0 &&
+		p.Status.Valid()
+}
+
+func (s PaymentIntentStatus) Valid() bool {
+	_, ok := allPaymentIntentStatuses[s]
+	return ok
+}
+
+func (s PaymentIntentStatus) Paid() bool {
+	return s == PaymentIntentAuthorized || s == PaymentIntentSucceeded
+}
+
+var allPaymentIntentStatuses = map[PaymentIntentStatus]struct{}{
+	PaymentIntentRequiresConfirmation: {},
+	PaymentIntentRequiresAction:       {},
+	PaymentIntentAuthorized:           {},
+	PaymentIntentSucceeded:            {},
+	PaymentIntentFailed:               {},
+	PaymentIntentCanceled:             {},
+}
+
+type PaymentEvent struct {
+	ID               PaymentEventID
+	PaymentIntentID  PaymentIntentID
+	UserID           UserID
+	Provider         string
+	ProviderEventID  string
+	ProviderIntentID string
+	EventType        string
+	Status           PaymentIntentStatus
+	CreatedAt        time.Time
+}
+
+func NewPaymentEvent(intent PaymentIntent, providerEventID, eventType string, status PaymentIntentStatus) PaymentEvent {
+	return PaymentEvent{
+		PaymentIntentID:  intent.ID,
+		UserID:           intent.UserID,
+		Provider:         intent.Provider,
+		ProviderEventID:  providerEventID,
+		ProviderIntentID: intent.ProviderIntentID,
+		EventType:        eventType,
+		Status:           status,
+	}
+}
+
+func (e PaymentEvent) Valid() bool {
+	return e.PaymentIntentID != "" &&
+		e.UserID != "" &&
+		e.Provider != "" &&
+		e.ProviderEventID != "" &&
+		e.ProviderIntentID != "" &&
+		e.EventType != "" &&
+		e.Status.Valid()
 }
