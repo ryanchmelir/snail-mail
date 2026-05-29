@@ -66,6 +66,9 @@ func TestParseStripePaymentWebhookMapsSucceededIntent(t *testing.T) {
 	if event.ProviderIntentID != "pi_1" {
 		t.Fatalf("intent id = %q", event.ProviderIntentID)
 	}
+	if event.ProviderPaymentIntentID != "pi_1" {
+		t.Fatalf("provider payment intent id = %q", event.ProviderPaymentIntentID)
+	}
 	if event.Status != PaymentIntentSucceeded {
 		t.Fatalf("status = %q, want %q", event.Status, PaymentIntentSucceeded)
 	}
@@ -92,6 +95,12 @@ func TestParseStripeCheckoutSessionCompleted(t *testing.T) {
 	}
 	if event.ProviderIntentID != "cs_test_1" {
 		t.Fatalf("provider intent id = %q", event.ProviderIntentID)
+	}
+	if event.ProviderCheckoutSessionID != "cs_test_1" {
+		t.Fatalf("checkout session id = %q", event.ProviderCheckoutSessionID)
+	}
+	if event.ProviderPaymentIntentID != "pi_1" {
+		t.Fatalf("provider payment intent id = %q", event.ProviderPaymentIntentID)
 	}
 	if event.Status != PaymentIntentSucceeded {
 		t.Fatalf("status = %q, want %q", event.Status, PaymentIntentSucceeded)

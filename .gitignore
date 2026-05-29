@@ -1,4 +1,6 @@
 .DS_Store
 .ssh/
 *.log
-
+.env
+.env.local
+.env.*.local

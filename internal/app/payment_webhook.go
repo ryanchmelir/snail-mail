@@ -10,11 +10,13 @@ import (
 )
 
 type PaymentWebhookEvent struct {
-	Provider         string
-	ProviderEventID  string
-	ProviderIntentID string
-	EventType        string
-	Status           PaymentIntentStatus
+	Provider                  string
+	ProviderEventID           string
+	ProviderIntentID          string
+	ProviderCheckoutSessionID string
+	ProviderPaymentIntentID   string
+	EventType                 string
+	Status                    PaymentIntentStatus
 }
 
 type PaymentWebhookResult struct {
@@ -51,6 +53,8 @@ func (s *PaymentWebhookService) Ingest(ctx context.Context, event PaymentWebhook
 	event.Provider = strings.TrimSpace(event.Provider)
 	event.ProviderEventID = strings.TrimSpace(event.ProviderEventID)
 	event.ProviderIntentID = strings.TrimSpace(event.ProviderIntentID)
+	event.ProviderCheckoutSessionID = strings.TrimSpace(event.ProviderCheckoutSessionID)
+	event.ProviderPaymentIntentID = strings.TrimSpace(event.ProviderPaymentIntentID)
 	event.EventType = strings.TrimSpace(event.EventType)
 	status := domain.PaymentIntentStatus(event.Status)
 	if event.Provider == "" || event.ProviderEventID == "" || event.ProviderIntentID == "" || event.EventType == "" || !status.Valid() {
@@ -75,12 +79,19 @@ func (s *PaymentWebhookService) Ingest(ctx context.Context, event PaymentWebhook
 		return PaymentWebhookResult{}, err
 	}
 
-	intent, err := s.store.GetPaymentIntentByProviderIntent(ctx, event.Provider, event.ProviderIntentID)
+	intent, err := s.store.GetPaymentIntentByProviderReference(ctx, event.Provider, event.ProviderIntentID)
 	if err != nil {
 		return PaymentWebhookResult{}, err
 	}
 
-	paymentEvent, err := s.store.CreatePaymentEvent(ctx, domain.NewPaymentEvent(intent, event.ProviderEventID, event.EventType, status))
+	intent, err = s.store.UpdatePaymentIntentProviderReferences(ctx, intent.ID, event.ProviderCheckoutSessionID, event.ProviderPaymentIntentID)
+	if err != nil {
+		return PaymentWebhookResult{}, err
+	}
+
+	paymentEvent := domain.NewPaymentEvent(intent, event.ProviderEventID, event.EventType, status)
+	paymentEvent.ProviderIntentID = event.ProviderIntentID
+	paymentEvent, err = s.store.CreatePaymentEvent(ctx, paymentEvent)
 	if err != nil {
 		if errors.Is(err, storage.ErrConflict) {
 			existingEvent, getErr := s.store.GetPaymentEventByProviderEventID(ctx, event.Provider, event.ProviderEventID)
@@ -89,7 +100,8 @@ func (s *PaymentWebhookService) Ingest(ctx context.Context, event PaymentWebhook
 				if getIntentErr != nil {
 					return PaymentWebhookResult{}, getIntentErr
 				}
-				return PaymentWebhookResult{Event: existingEvent, PaymentIntent: intent, Duplicate: true}, nil
+				letter, _ := s.store.GetLetter(ctx, intent.LetterID)
+				return PaymentWebhookResult{Event: existingEvent, PaymentIntent: intent, Letter: letter, Duplicate: true}, nil
 			}
 		}
 		return PaymentWebhookResult{}, err

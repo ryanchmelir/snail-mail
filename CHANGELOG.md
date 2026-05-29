@@ -76,6 +76,18 @@
 - Added contact storage to the shared store interface, memory store, Postgres
   store, and reusable storage contract tests.
 - Added `migrations/0007_contacts.sql` for durable saved recipient addresses.
+- Added `migrations/0008_payment_provider_references.sql` for durable hosted
+  Checkout Session IDs and Stripe PaymentIntent IDs.
+- Added provider-reference reconciliation so Stripe `checkout.session.*` and
+  `payment_intent.*` webhooks resolve to the same local payment intent.
+- Added `app.PaymentStatusService` for a TUI-friendly payment status read
+  model.
+- Added a Terminal.shop-inspired TUI app shell with a launch splash, top-level
+  write/account/checkout tabs, breadcrumbs, centered layout, stable footer
+  shortcuts, and responsive two-panel content areas.
+- Added a TUI account surface placeholder with mail history, account identity,
+  saved-address, autosave, and draft-id panels.
+- Added a TUI receipt-email field and sender/recipient grouped form layout.
 - Added domain and app unit tests.
 - Added storage tests for identity lookup, identity revocation, draft updates,
   rendered artifacts, payment intents, payment events, letter events, and
@@ -117,6 +129,15 @@
 - Changed the sent/payment screen to show the hosted Checkout URL when present.
 - Changed payment status modeling to include Stripe's
   `requires_payment_method` and `processing` states.
+- Changed runtime env loading to prefer `.env.local`, then `.env`, while
+  preserving already-exported environment variables.
+- Changed `.env.local` handling so local secrets stay out of git.
+- Changed the TUI from a simple wizard chrome to a persistent app-style shell
+  with direct `w`, `a`, and `c` navigation when the user is not editing text.
+- Changed TUI form navigation so `tab` and `shift+tab` move between grouped
+  sender, recipient, address, letter, preview, review, and account surfaces.
+- Changed TUI preview, review, and checkout screens to use structured panels
+  and compact responsive summaries instead of one large text block.
 
 ### Fixed
 
@@ -127,6 +148,13 @@
 - Removed the unused stored SSH session from the TUI model.
 - Prevented the stub send action from advancing when required draft fields are
   missing.
+- Prevented later Stripe PaymentIntent webhooks from missing the payment intent
+  created through hosted Checkout after the Checkout Session has completed.
+- Prevented top-level TUI tab shortcuts from capturing normal text input while
+  a field is focused.
+- Prevented long Stripe Checkout URLs from overflowing the TUI width by wrapping
+  them inside the checkout panel.
+- Kept the TUI shell height stable across welcome, account, and preview tabs.
 
 ### Verified
 
@@ -139,3 +167,7 @@
   Postgres.
 - Postgres payment-event migration and storage contract against local Docker
   Postgres.
+- Postgres provider-reference migration and storage contract against local
+  Docker Postgres.
+- Stripe live test-mode Checkout smoke test using local `.env.local`
+  credentials.

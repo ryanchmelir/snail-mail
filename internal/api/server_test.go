@@ -98,7 +98,7 @@ func TestStripeWebhookAcceptsCheckoutSessionEvents(t *testing.T) {
 	review := createStripeCheckout(t, store)
 	secret := "whsec_test"
 	now := time.Unix(1_700_000_000, 0)
-	payload := []byte(`{"id":"evt_stripe_checkout_000001","type":"checkout.session.completed","data":{"object":{"id":"` + review.PaymentIntent.ID + `","status":"complete","payment_status":"paid"}}}`)
+	payload := []byte(`{"id":"evt_stripe_checkout_000001","type":"checkout.session.completed","data":{"object":{"id":"` + review.PaymentIntent.ID + `","status":"complete","payment_status":"paid","payment_intent":"` + review.PaymentIntent.ID + `"}}}`)
 
 	req := httptest.NewRequest(http.MethodPost, "/webhooks/stripe", strings.NewReader(string(payload)))
 	req.Header.Set("Stripe-Signature", app.NewStripeSignatureHeader(secret, now, payload))
@@ -118,6 +118,9 @@ func TestStripeWebhookAcceptsCheckoutSessionEvents(t *testing.T) {
 	}
 	if got.Status != domain.PaymentIntentSucceeded {
 		t.Fatalf("status = %s, want %s", got.Status, domain.PaymentIntentSucceeded)
+	}
+	if got.ProviderPaymentIntentID != review.PaymentIntent.ID {
+		t.Fatalf("provider payment intent id = %q", got.ProviderPaymentIntentID)
 	}
 }
 

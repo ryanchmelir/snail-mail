@@ -26,20 +26,22 @@ type Store struct {
 	nextPayEventID int
 	nextContactID  int
 
-	users                map[domain.UserID]domain.User
-	identities           map[string]domain.SSHIdentity
-	invites              map[string]domain.Invite
-	drafts               map[domain.DraftID]domain.Draft
-	contacts             map[domain.ContactID]domain.Contact
-	letters              map[domain.LetterID]domain.Letter
-	artifacts            map[domain.RenderedArtifactID]domain.RenderedArtifact
-	artifactByLetterHash map[string]domain.RenderedArtifactID
-	paymentIntents       map[domain.PaymentIntentID]domain.PaymentIntent
-	paymentByUserKey     map[string]domain.PaymentIntentID
-	paymentByProviderID  map[string]domain.PaymentIntentID
-	paymentEvents        map[domain.PaymentEventID]domain.PaymentEvent
-	payEventByProviderID map[string]domain.PaymentEventID
-	events               map[domain.LetterID][]domain.MailEvent
+	users                    map[domain.UserID]domain.User
+	identities               map[string]domain.SSHIdentity
+	invites                  map[string]domain.Invite
+	drafts                   map[domain.DraftID]domain.Draft
+	contacts                 map[domain.ContactID]domain.Contact
+	letters                  map[domain.LetterID]domain.Letter
+	artifacts                map[domain.RenderedArtifactID]domain.RenderedArtifact
+	artifactByLetterHash     map[string]domain.RenderedArtifactID
+	paymentIntents           map[domain.PaymentIntentID]domain.PaymentIntent
+	paymentByUserKey         map[string]domain.PaymentIntentID
+	paymentByProviderID      map[string]domain.PaymentIntentID
+	paymentByCheckoutID      map[string]domain.PaymentIntentID
+	paymentByPaymentIntentID map[string]domain.PaymentIntentID
+	paymentEvents            map[domain.PaymentEventID]domain.PaymentEvent
+	payEventByProviderID     map[string]domain.PaymentEventID
+	events                   map[domain.LetterID][]domain.MailEvent
 }
 
 var _ storage.Store = (*Store)(nil)
@@ -56,21 +58,23 @@ func NewStoreWithClock(now func() time.Time) *Store {
 	}
 
 	return &Store{
-		now:                  now,
-		users:                make(map[domain.UserID]domain.User),
-		identities:           make(map[string]domain.SSHIdentity),
-		invites:              make(map[string]domain.Invite),
-		drafts:               make(map[domain.DraftID]domain.Draft),
-		contacts:             make(map[domain.ContactID]domain.Contact),
-		letters:              make(map[domain.LetterID]domain.Letter),
-		artifacts:            make(map[domain.RenderedArtifactID]domain.RenderedArtifact),
-		artifactByLetterHash: make(map[string]domain.RenderedArtifactID),
-		paymentIntents:       make(map[domain.PaymentIntentID]domain.PaymentIntent),
-		paymentByUserKey:     make(map[string]domain.PaymentIntentID),
-		paymentByProviderID:  make(map[string]domain.PaymentIntentID),
-		paymentEvents:        make(map[domain.PaymentEventID]domain.PaymentEvent),
-		payEventByProviderID: make(map[string]domain.PaymentEventID),
-		events:               make(map[domain.LetterID][]domain.MailEvent),
+		now:                      now,
+		users:                    make(map[domain.UserID]domain.User),
+		identities:               make(map[string]domain.SSHIdentity),
+		invites:                  make(map[string]domain.Invite),
+		drafts:                   make(map[domain.DraftID]domain.Draft),
+		contacts:                 make(map[domain.ContactID]domain.Contact),
+		letters:                  make(map[domain.LetterID]domain.Letter),
+		artifacts:                make(map[domain.RenderedArtifactID]domain.RenderedArtifact),
+		artifactByLetterHash:     make(map[string]domain.RenderedArtifactID),
+		paymentIntents:           make(map[domain.PaymentIntentID]domain.PaymentIntent),
+		paymentByUserKey:         make(map[string]domain.PaymentIntentID),
+		paymentByProviderID:      make(map[string]domain.PaymentIntentID),
+		paymentByCheckoutID:      make(map[string]domain.PaymentIntentID),
+		paymentByPaymentIntentID: make(map[string]domain.PaymentIntentID),
+		paymentEvents:            make(map[domain.PaymentEventID]domain.PaymentEvent),
+		payEventByProviderID:     make(map[string]domain.PaymentEventID),
+		events:                   make(map[domain.LetterID][]domain.MailEvent),
 	}
 }
 
@@ -539,6 +543,16 @@ func (s *Store) CreatePaymentIntent(ctx context.Context, intent domain.PaymentIn
 	if _, ok := s.paymentByProviderID[providerKey]; ok {
 		return domain.PaymentIntent{}, storage.ErrConflict
 	}
+	if intent.ProviderCheckoutSessionID != "" {
+		if _, ok := s.paymentByCheckoutID[paymentProviderKey(intent.Provider, intent.ProviderCheckoutSessionID)]; ok {
+			return domain.PaymentIntent{}, storage.ErrConflict
+		}
+	}
+	if intent.ProviderPaymentIntentID != "" {
+		if _, ok := s.paymentByPaymentIntentID[paymentProviderKey(intent.Provider, intent.ProviderPaymentIntentID)]; ok {
+			return domain.PaymentIntent{}, storage.ErrConflict
+		}
+	}
 	if intent.ID != "" {
 		if _, ok := s.paymentIntents[intent.ID]; ok {
 			return domain.PaymentIntent{}, storage.ErrConflict
@@ -555,6 +569,12 @@ func (s *Store) CreatePaymentIntent(ctx context.Context, intent domain.PaymentIn
 	s.paymentIntents[intent.ID] = intent
 	s.paymentByUserKey[userKey] = intent.ID
 	s.paymentByProviderID[providerKey] = intent.ID
+	if intent.ProviderCheckoutSessionID != "" {
+		s.paymentByCheckoutID[paymentProviderKey(intent.Provider, intent.ProviderCheckoutSessionID)] = intent.ID
+	}
+	if intent.ProviderPaymentIntentID != "" {
+		s.paymentByPaymentIntentID[paymentProviderKey(intent.Provider, intent.ProviderPaymentIntentID)] = intent.ID
+	}
 	return intent, nil
 }
 
@@ -611,6 +631,77 @@ func (s *Store) GetPaymentIntentByProviderIntent(ctx context.Context, provider s
 	return s.paymentIntents[id], nil
 }
 
+func (s *Store) GetPaymentIntentByProviderReference(ctx context.Context, provider string, providerReferenceID string) (domain.PaymentIntent, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.PaymentIntent{}, err
+	}
+	provider = strings.TrimSpace(provider)
+	providerReferenceID = strings.TrimSpace(providerReferenceID)
+	if provider == "" || providerReferenceID == "" {
+		return domain.PaymentIntent{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	for _, lookup := range []map[string]domain.PaymentIntentID{
+		s.paymentByProviderID,
+		s.paymentByCheckoutID,
+		s.paymentByPaymentIntentID,
+	} {
+		id, ok := lookup[paymentProviderKey(provider, providerReferenceID)]
+		if ok {
+			return s.paymentIntents[id], nil
+		}
+	}
+	return domain.PaymentIntent{}, storage.ErrNotFound
+}
+
+func (s *Store) UpdatePaymentIntentProviderReferences(ctx context.Context, id domain.PaymentIntentID, providerCheckoutSessionID string, providerPaymentIntentID string) (domain.PaymentIntent, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.PaymentIntent{}, err
+	}
+	if id == "" {
+		return domain.PaymentIntent{}, storage.ErrInvalidArgument
+	}
+	providerCheckoutSessionID = strings.TrimSpace(providerCheckoutSessionID)
+	providerPaymentIntentID = strings.TrimSpace(providerPaymentIntentID)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	intent, ok := s.paymentIntents[id]
+	if !ok {
+		return domain.PaymentIntent{}, storage.ErrNotFound
+	}
+	if providerCheckoutSessionID != "" && intent.ProviderCheckoutSessionID != "" && intent.ProviderCheckoutSessionID != providerCheckoutSessionID {
+		return domain.PaymentIntent{}, storage.ErrConflict
+	}
+	if providerPaymentIntentID != "" && intent.ProviderPaymentIntentID != "" && intent.ProviderPaymentIntentID != providerPaymentIntentID {
+		return domain.PaymentIntent{}, storage.ErrConflict
+	}
+
+	if providerCheckoutSessionID != "" && intent.ProviderCheckoutSessionID == "" {
+		key := paymentProviderKey(intent.Provider, providerCheckoutSessionID)
+		if existingID, ok := s.paymentByCheckoutID[key]; ok && existingID != intent.ID {
+			return domain.PaymentIntent{}, storage.ErrConflict
+		}
+		intent.ProviderCheckoutSessionID = providerCheckoutSessionID
+		s.paymentByCheckoutID[key] = intent.ID
+	}
+	if providerPaymentIntentID != "" && intent.ProviderPaymentIntentID == "" {
+		key := paymentProviderKey(intent.Provider, providerPaymentIntentID)
+		if existingID, ok := s.paymentByPaymentIntentID[key]; ok && existingID != intent.ID {
+			return domain.PaymentIntent{}, storage.ErrConflict
+		}
+		intent.ProviderPaymentIntentID = providerPaymentIntentID
+		s.paymentByPaymentIntentID[key] = intent.ID
+	}
+	intent.UpdatedAt = s.now()
+	s.paymentIntents[id] = intent
+	return intent, nil
+}
+
 func (s *Store) UpdatePaymentIntentStatus(ctx context.Context, id domain.PaymentIntentID, status domain.PaymentIntentStatus) (domain.PaymentIntent, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.PaymentIntent{}, err
@@ -647,7 +738,7 @@ func (s *Store) CreatePaymentEvent(ctx context.Context, event domain.PaymentEven
 	if !ok {
 		return domain.PaymentEvent{}, storage.ErrNotFound
 	}
-	if intent.UserID != event.UserID || intent.Provider != event.Provider || intent.ProviderIntentID != event.ProviderIntentID {
+	if intent.UserID != event.UserID || intent.Provider != event.Provider || !intent.MatchesProviderReference(event.ProviderIntentID) {
 		return domain.PaymentEvent{}, storage.ErrInvalidArgument
 	}
 	key := paymentProviderKey(event.Provider, event.ProviderEventID)

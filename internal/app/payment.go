@@ -28,13 +28,15 @@ type PaymentIntentRequest struct {
 }
 
 type PaymentIntent struct {
-	ID           string
-	Provider     string
-	CheckoutURL  string
-	Amount       Money
-	Status       PaymentIntentStatus
-	ArtifactHash string
-	PageCount    int
+	ID                        string
+	Provider                  string
+	ProviderCheckoutSessionID string
+	ProviderPaymentIntentID   string
+	CheckoutURL               string
+	Amount                    Money
+	Status                    PaymentIntentStatus
+	ArtifactHash              string
+	PageCount                 int
 }
 
 type PaymentProvider interface {
@@ -74,12 +76,14 @@ func (p *FakePaymentProvider) CreatePaymentIntent(ctx context.Context, request P
 	defer p.mu.Unlock()
 
 	p.next++
+	id := fmt.Sprintf("%s_%06d", p.idPrefix, p.next)
 	return PaymentIntent{
-		ID:           fmt.Sprintf("%s_%06d", p.idPrefix, p.next),
-		Provider:     p.provider,
-		Amount:       request.Amount,
-		Status:       PaymentIntentRequiresConfirmation,
-		ArtifactHash: request.ArtifactHash,
-		PageCount:    request.PageCount,
+		ID:                      id,
+		Provider:                p.provider,
+		ProviderPaymentIntentID: id,
+		Amount:                  request.Amount,
+		Status:                  PaymentIntentRequiresConfirmation,
+		ArtifactHash:            request.ArtifactHash,
+		PageCount:               request.PageCount,
 	}, nil
 }

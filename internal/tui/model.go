@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/textinput"
@@ -28,7 +29,10 @@ const (
 	stepPreview
 	stepReview
 	stepSent
+	stepAccount
 )
+
+type launchReadyMsg struct{}
 
 type Model struct {
 	r *lipgloss.Renderer
@@ -36,13 +40,19 @@ type Model struct {
 	width  int
 	height int
 
-	step        step
-	previewPage int
+	showSplash bool
 
-	fromName textinput.Model
-	toName   textinput.Model
-	address  textarea.Model
-	body     textarea.Model
+	step           step
+	returnStep     step
+	previewPage    int
+	senderField    int
+	recipientField int
+
+	fromName     textinput.Model
+	receiptEmail textinput.Model
+	toName       textinput.Model
+	address      textarea.Model
+	body         textarea.Model
 
 	userID          domain.UserID
 	sessionLabel    string
@@ -60,10 +70,6 @@ type Option func(*Model)
 func WithSessionIdentity(identity app.SessionIdentity) Option {
 	return func(m *Model) {
 		m.userID = identity.User.ID
-		if identity.NewUser {
-			m.sessionLabel = fmt.Sprintf("acct %s linked", identity.User.ID)
-			return
-		}
 		m.sessionLabel = fmt.Sprintf("acct %s", identity.User.ID)
 	}
 }
@@ -81,7 +87,9 @@ func WithCheckoutService(service *app.CheckoutService) Option {
 }
 
 func NewModel(s ssh.Session, opts ...Option) *Model {
-	return newModel(wishtea.MakeRenderer(s), opts...)
+	m := newModel(wishtea.MakeRenderer(s), opts...)
+	m.showSplash = true
+	return m
 }
 
 func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
@@ -92,33 +100,35 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 	inp := func(ph string) textinput.Model {
 		ti := textinput.New()
 		ti.Placeholder = ph
-		ti.Prompt = ""
+		ti.Prompt = "> "
 		ti.TextStyle = r.NewStyle()
 		ti.PlaceholderStyle = r.NewStyle().Foreground(lipgloss.Color("241"))
-		ti.Cursor.Style = r.NewStyle().Foreground(lipgloss.Color("229"))
+		ti.Cursor.Style = r.NewStyle().Foreground(lipgloss.Color("51"))
 		return ti
 	}
 
 	addr := textarea.New()
 	addr.Placeholder = "123 Main St\nCity, ST 12345"
-	addr.Prompt = ""
+	addr.Prompt = "> "
 	addr.ShowLineNumbers = false
-	addr.Cursor.Style = r.NewStyle().Foreground(lipgloss.Color("229"))
-	addr.FocusedStyle.CursorLine = r.NewStyle().Background(lipgloss.Color("236"))
+	addr.Cursor.Style = r.NewStyle().Foreground(lipgloss.Color("51"))
+	addr.FocusedStyle.CursorLine = r.NewStyle().Background(lipgloss.Color("235"))
 	addr.KeyMap.InsertNewline.SetEnabled(true)
 
 	body := textarea.New()
 	body.Placeholder = "Write your letter…"
 	body.Prompt = ""
 	body.ShowLineNumbers = false
-	body.Cursor.Style = r.NewStyle().Foreground(lipgloss.Color("229"))
-	body.FocusedStyle.CursorLine = r.NewStyle().Background(lipgloss.Color("236"))
+	body.Cursor.Style = r.NewStyle().Foreground(lipgloss.Color("51"))
+	body.FocusedStyle.CursorLine = r.NewStyle().Background(lipgloss.Color("235"))
 	body.KeyMap.InsertNewline.SetEnabled(true)
 
 	m := &Model{
 		r:               r,
 		step:            stepWelcome,
+		returnStep:      stepWelcome,
 		fromName:        inp("Ada Lovelace"),
+		receiptEmail:    inp("ada@example.com"),
 		toName:          inp("Grace Hopper"),
 		address:         addr,
 		body:            body,
@@ -131,6 +141,11 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 }
 
 func (m *Model) Init() tea.Cmd {
+	if m.showSplash {
+		return tea.Tick(650*time.Millisecond, func(time.Time) tea.Msg {
+			return launchReadyMsg{}
+		})
+	}
 	return nil
 }
 
@@ -138,6 +153,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 
 	switch msg := msg.(type) {
+	case launchReadyMsg:
+		m.showSplash = false
+		return m, nil
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.resize()
@@ -149,6 +167,25 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		case key == "q" && m.qQuits():
 			return m, tea.Quit
+		}
+
+		if m.showSplash {
+			m.showSplash = false
+			return m, nil
+		}
+
+		if !m.editing() {
+			switch key {
+			case "w":
+				m.openWrite()
+				return m, nil
+			case "a":
+				m.openAccount()
+				return m, nil
+			case "c":
+				m.openCheckout()
+				return m, nil
+			}
 		}
 
 		if m.step == stepPreview {
@@ -172,10 +209,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, tea.Quit
 			}
 			// Enter on text inputs moves forward; for textareas, Enter inserts newline.
-			if m.step == stepFrom || m.step == stepTo || m.step == stepWelcome || m.step == stepPreview {
+			if m.step == stepFrom || (m.step == stepTo && m.recipientField == 0) || m.step == stepWelcome || m.step == stepPreview {
 				m.next()
 				return m, nil
 			}
+		case "tab":
+			m.next()
+			return m, nil
+		case "shift+tab":
+			m.back()
+			return m, nil
 		case "ctrl+n":
 			m.next()
 			return m, nil
@@ -190,6 +233,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.sendReview = m.buildSendReview()
 				m.checkoutStatus = ""
+				m.returnStep = stepPreview
 				m.step = stepReview
 				return m, nil
 			case stepReview:
@@ -214,9 +258,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Delegate input to the active control only (keeps rendering stable).
 	switch m.step {
 	case stepFrom:
-		m.fromName, cmd = m.fromName.Update(msg)
+		if m.senderField == 1 {
+			m.receiptEmail, cmd = m.receiptEmail.Update(msg)
+		} else {
+			m.fromName, cmd = m.fromName.Update(msg)
+		}
 	case stepTo:
-		m.toName, cmd = m.toName.Update(msg)
+		if m.recipientField == 1 {
+			m.address, cmd = m.address.Update(msg)
+		} else {
+			m.toName, cmd = m.toName.Update(msg)
+		}
 	case stepAddress:
 		m.address, cmd = m.address.Update(msg)
 	case stepBody:
@@ -229,46 +281,47 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) View() string {
-	title := m.r.NewStyle().Bold(true).Render("snail-mail")
-	sub := m.r.NewStyle().Foreground(lipgloss.Color("241")).Render("ssh → physical mail (prototype)")
-
-	muted := m.r.NewStyle().Foreground(lipgloss.Color("244"))
-	box := m.r.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		Padding(0, 1).
-		BorderForeground(lipgloss.Color("238"))
-
-	header := lipgloss.JoinVertical(lipgloss.Left, title, sub, m.stepper())
-	if session := m.sessionText(); session != "" {
-		header = lipgloss.JoinVertical(lipgloss.Left, title, sub, session, m.stepper())
+	if m.showSplash {
+		return m.centerInTerminal(m.splashView()) + "\n"
 	}
-	footer := muted.Render(m.statusText())
 
-	page := lipgloss.JoinVertical(lipgloss.Left, header, "", m.viewBody(box), "", footer)
-	if m.height > 0 {
-		page = m.r.NewStyle().Height(m.height).MaxHeight(m.height).Render(page)
-	}
-	return page + "\n"
+	return m.centerInTerminal(m.appShell()) + "\n"
 }
 
-func (m *Model) viewBody(box lipgloss.Style) string {
+func (m *Model) appShell() string {
+	return lipgloss.JoinVertical(
+		lipgloss.Left,
+		m.navBar(),
+		m.contextBar(),
+		"",
+		m.fitHeight(m.viewBody(), m.contentHeight()),
+		"",
+		m.promoLine(),
+		m.ruleLine(),
+		m.footerBar(),
+	)
+}
+
+func (m *Model) viewBody() string {
 	switch m.step {
 	case stepWelcome:
-		return box.Render("Welcome.\n\nCompose and send real mail from an SSH session.\n\nPress Enter to start.")
+		return m.welcomeView()
 	case stepFrom:
-		return box.Render(m.fromName.View())
+		return m.senderView()
 	case stepTo:
-		return box.Render(m.toName.View())
+		return m.recipientView()
 	case stepAddress:
-		return box.Render(m.address.View())
+		return m.recipientView()
 	case stepBody:
-		return box.Render(m.body.View())
+		return m.letterView()
 	case stepPreview:
-		return box.Render(m.previewText())
+		return m.previewText()
 	case stepReview:
-		return box.Render(m.reviewText())
+		return m.reviewText()
 	case stepSent:
-		return box.Render(m.sentText())
+		return m.sentText()
+	case stepAccount:
+		return m.accountText()
 	default:
 		return ""
 	}
@@ -277,18 +330,21 @@ func (m *Model) viewBody(box lipgloss.Style) string {
 func (m *Model) statusText() string {
 	prefix := ""
 	if m.autosaveStatus != "" && m.editing() {
-		prefix = m.autosaveStatus + " • "
+		prefix = "saved • "
 	}
 
 	switch m.step {
 	case stepWelcome:
 		return "enter start • q quit"
 	case stepFrom:
-		return prefix + "enter next • ctrl+c quit"
+		return prefix + "enter next • ctrl+c quit • tab next field"
 	case stepTo:
-		return prefix + "enter next • esc back • ctrl+c quit"
+		if m.recipientField == 1 {
+			return prefix + "tab letter • enter newline • esc back • ctrl+c quit"
+		}
+		return prefix + "tab address • enter address • esc back • ctrl+c quit"
 	case stepAddress, stepBody:
-		return prefix + "ctrl+n next • esc back • ctrl+c quit"
+		return prefix + "tab next • ctrl+n next • esc back • ctrl+c quit"
 	case stepPreview:
 		if !m.draftPreview().Complete() {
 			return "left/right page • esc edit • complete missing fields • q quit"
@@ -298,13 +354,15 @@ func (m *Model) statusText() string {
 		return "ctrl+s confirm • esc preview • q quit"
 	case stepSent:
 		return "enter close • q quit"
+	case stepAccount:
+		return "esc back • w write • c checkout • q quit"
 	default:
 		return "ctrl+c quit"
 	}
 }
 
 func (m *Model) qQuits() bool {
-	return m.step == stepWelcome || m.step == stepPreview || m.step == stepReview || m.step == stepSent
+	return m.step == stepWelcome || m.step == stepPreview || m.step == stepReview || m.step == stepSent || m.step == stepAccount
 }
 
 func (m *Model) editing() bool {
@@ -326,15 +384,31 @@ func (m *Model) next() {
 	switch m.step {
 	case stepWelcome:
 		m.step = stepFrom
+		m.senderField = 0
 		m.fromName.Focus()
 	case stepFrom:
+		if m.senderField == 0 {
+			m.senderField = 1
+			m.fromName.Blur()
+			m.receiptEmail.Focus()
+			return
+		}
 		m.step = stepTo
-		m.fromName.Blur()
+		m.senderField = 0
+		m.receiptEmail.Blur()
+		m.recipientField = 0
 		m.toName.Focus()
 	case stepTo:
-		m.step = stepAddress
-		m.toName.Blur()
-		m.address.Focus()
+		if m.recipientField == 0 {
+			m.recipientField = 1
+			m.toName.Blur()
+			m.address.Focus()
+			return
+		}
+		m.step = stepBody
+		m.recipientField = 0
+		m.address.Blur()
+		m.body.Focus()
 	case stepAddress:
 		m.step = stepBody
 		m.address.Blur()
@@ -352,25 +426,199 @@ func (m *Model) next() {
 	}
 }
 
+func (m *Model) welcomeView() string {
+	review := m.buildSendReview()
+	status := "empty draft"
+	if m.hasDraftContent() {
+		status = "draft in progress"
+	}
+	if review.Preview.Complete() {
+		status = "ready for review"
+	}
+	lead := "Real mail, sent like code."
+	if m.width > 0 && m.appWidth() < 58 {
+		lead = "Real mail."
+	}
+	sub := "Preview, approve, pay from SSH."
+	if m.width > 0 && m.appWidth() < 58 {
+		sub = "Preview, approve, pay."
+	}
+
+	return m.joinPanels(
+		m.panel("write", lipgloss.JoinVertical(
+			lipgloss.Left,
+			m.r.NewStyle().Bold(true).Render(lead),
+			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(sub),
+			"",
+			m.kv("draft", status),
+			m.kv("pages", fmt.Sprintf("%d", review.Quote.PageCount)),
+			m.kv("total", review.Quote.Total.Display()),
+		)),
+		m.panel("account", lipgloss.JoinVertical(
+			lipgloss.Left,
+			m.kv("identity", m.accountLabel()),
+			m.kv("autosave", m.valueOr(m.autosaveStatus, "idle")),
+			m.kv("draft id", m.valueOr(string(m.draftID), "none")),
+		)),
+	)
+}
+
+func (m *Model) splashView() string {
+	return lipgloss.JoinVertical(
+		lipgloss.Center,
+		m.r.NewStyle().Bold(true).Render("stamps.sh"),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("real mail, sent like code"),
+	)
+}
+
+func (m *Model) centerInTerminal(content string) string {
+	if m.width <= 0 || m.height <= 0 {
+		return content
+	}
+
+	content = strings.TrimRight(content, "\n")
+	lines := strings.Split(content, "\n")
+	contentWidth := 0
+	for _, line := range lines {
+		contentWidth = max(contentWidth, lipgloss.Width(line))
+	}
+
+	leftPad := 0
+	if contentWidth < m.width {
+		leftPad = (m.width - contentWidth) / 2
+	}
+	topPad := 0
+	if len(lines) < m.height {
+		topPad = (m.height - len(lines)) / 2
+	}
+
+	padded := make([]string, 0, topPad+len(lines))
+	for i := 0; i < topPad; i++ {
+		padded = append(padded, "")
+	}
+	prefix := strings.Repeat(" ", leftPad)
+	for _, line := range lines {
+		padded = append(padded, prefix+line)
+	}
+	for len(padded) < m.height {
+		padded = append(padded, "")
+	}
+	return strings.Join(padded, "\n")
+}
+
+func (m *Model) senderView() string {
+	left := m.panel("sender", lipgloss.JoinVertical(
+		lipgloss.Left,
+		m.fieldView("name", m.fromName.View(), m.senderField == 0),
+		"",
+		m.fieldView("receipt email", m.receiptEmail.View(), m.senderField == 1),
+	))
+	right := m.panel("return", lipgloss.JoinVertical(
+		lipgloss.Left,
+		m.kv("address", "not set"),
+		m.kv("archive", "draft autosave"),
+		m.kv("receipt", m.valueOr(m.receiptEmail.Value(), "optional")),
+	))
+	return m.joinPanels(left, right)
+}
+
+func (m *Model) recipientView() string {
+	left := m.panel("recipient", lipgloss.JoinVertical(
+		lipgloss.Left,
+		m.fieldView("name", m.toName.View(), m.recipientField == 0 && m.step != stepAddress),
+		"",
+		m.fieldView("address", m.address.View(), m.recipientField == 1 || m.step == stepAddress),
+	))
+	right := m.panel("mail", lipgloss.JoinVertical(
+		lipgloss.Left,
+		m.kv("country", "US"),
+		m.kv("service", "USPS-compatible"),
+		m.kv("validation", "before payment"),
+	))
+	return m.joinPanels(left, right)
+}
+
+func (m *Model) letterView() string {
+	editor := m.r.NewStyle().
+		Border(lipgloss.Border{Left: "│"}).
+		BorderForeground(lipgloss.Color("51")).
+		PaddingLeft(1).
+		Width(m.appWidth() - 2).
+		Render(m.body.View())
+	return lipgloss.JoinVertical(
+		lipgloss.Left,
+		m.r.NewStyle().Bold(true).Render("letter"),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("plain text rendered to an immutable print preview"),
+		"",
+		editor,
+	)
+}
+
+func (m *Model) fieldView(label, control string, focused bool) string {
+	borderColor := lipgloss.Color("238")
+	labelStyle := m.r.NewStyle().Foreground(lipgloss.Color("244"))
+	if focused {
+		borderColor = lipgloss.Color("51")
+		labelStyle = labelStyle.Foreground(lipgloss.Color("15")).Bold(true)
+	}
+	return m.r.NewStyle().
+		Border(lipgloss.Border{Left: "│"}).
+		BorderForeground(borderColor).
+		PaddingLeft(1).
+		Render(lipgloss.JoinVertical(
+			lipgloss.Left,
+			labelStyle.Render(label),
+			m.r.NewStyle().Foreground(lipgloss.Color("15")).Render(control),
+		))
+}
+
 func (m *Model) previewText() string {
 	review := m.buildSendReview()
 	preview := review.Preview
 	artifact := preview.Artifact
 	previewLines := render.PreviewPageLines(artifact, m.previewPage, m.previewLineLimit(preview))
-	text := fmt.Sprintf(
-		"From: %s\nTo:   %s\nAddr:\n%s\n\nArtifact:\nFormat: %s\nPages:  %d\nWords:  %d\nBytes:  %d\nHash:   %s\nPrice:  %s\n\nPrint preview:\n%s",
-		preview.DisplayFromName(),
-		preview.DisplayToName(),
-		preview.DisplayAddressBlock(),
-		artifact.Format,
-		artifact.PageCount,
-		artifact.WordCount,
-		artifact.ByteCount,
-		shortHash(artifact.ContentHash),
-		review.Quote.Total.Display(),
-		strings.Join(previewLines, "\n"),
+	summaryLines := []string{
+		m.kv("From", preview.DisplayFromName()),
+		m.kv("To", preview.DisplayToName()),
+		m.kv("Addr", preview.DisplayAddressBlock()),
+		"",
+		"Artifact:",
+		m.kv("Format", artifact.Format),
+		m.kv("Pages", fmt.Sprintf("%d", artifact.PageCount)),
+		m.kv("Words", fmt.Sprintf("%d", artifact.WordCount)),
+		m.kv("Bytes", fmt.Sprintf("%d", artifact.ByteCount)),
+		m.kv("Hash", shortHash(artifact.ContentHash)),
+		m.kv("Price", review.Quote.Total.Display()),
+	}
+	if m.compactPreview() {
+		summaryLines = []string{
+			m.kv("To", preview.DisplayToName()),
+			m.kv("Addr", preview.DisplayAddressBlock()),
+			m.kv("Pages", fmt.Sprintf("%d", artifact.PageCount)),
+			m.kv("Price", review.Quote.Total.Display()),
+			m.kv("Hash", shortHash(artifact.ContentHash)),
+		}
+		if !preview.Complete() {
+			summaryLines = append(summaryLines, m.kv("Missing", preview.MissingSummary()))
+		}
+	}
+	summary := lipgloss.JoinVertical(lipgloss.Left, summaryLines...)
+
+	text := lipgloss.JoinHorizontal(
+		lipgloss.Top,
+		m.panel("approval", summary),
+		m.gap(),
+		m.panel("Print preview:", strings.Join(previewLines, "\n")),
 	)
-	if !preview.Complete() {
+	if m.appWidth() < 100 {
+		text = lipgloss.JoinVertical(
+			lipgloss.Left,
+			m.widePanel("approval", summary),
+			"",
+			m.widePanel("Print preview:", strings.Join(previewLines, "\n")),
+		)
+	}
+	if !preview.Complete() && !m.compactPreview() {
 		text += "\n\nMissing: " + preview.MissingSummary()
 	}
 	return text
@@ -399,12 +647,16 @@ func (m *Model) reviewText() string {
 		review = m.buildSendReview()
 	}
 
-	text := fmt.Sprintf(
-		"Review\n\nTo:     %s\nPages:  %d\nPrice:  %s\nHash:   %s\n\nPayment: provider checkout\n",
-		review.Preview.DisplayToName(),
-		review.Quote.PageCount,
-		review.Quote.Total.Display(),
-		shortHash(review.Preview.Artifact.ContentHash),
+	text := m.widePanel("Review", lipgloss.JoinVertical(
+		lipgloss.Left,
+		m.kv("To", review.Preview.DisplayToName()),
+		m.kv("Pages", fmt.Sprintf("%d", review.Quote.PageCount)),
+		m.kv("Price", review.Quote.Total.Display()),
+		m.kv("Hash", shortHash(review.Preview.Artifact.ContentHash)),
+		"",
+		m.kv("Payment", "provider checkout"),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Hosted payment keeps card data outside the SSH session."),
+	),
 	)
 	if m.checkoutStatus != "" {
 		text += "\n" + m.checkoutStatus
@@ -421,20 +673,402 @@ func (m *Model) sentText() string {
 	if provider == "" {
 		provider = "unknown"
 	}
-	text := fmt.Sprintf(
-		"Payment intent ready (%s).\n\nIntent: %s\nAmount: %s\nStatus: %s\n\nSend is still stubbed.",
-		provider,
-		intent.ID,
-		intent.Amount.Display(),
-		intent.Status,
-	)
+	lines := []string{
+		fmt.Sprintf("Payment intent ready (%s).", provider),
+		"",
+		m.kv("Intent", intent.ID),
+		m.kv("Amount", intent.Amount.Display()),
+		m.kv("Status", string(intent.Status)),
+		"",
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Send is still stubbed."),
+	}
 	if m.checkoutReview.StoredPaymentIntent.ID != "" {
-		text += fmt.Sprintf("\n\nStored: %s", m.checkoutReview.StoredPaymentIntent.ID)
+		lines = append(lines, "", m.kv("Stored", string(m.checkoutReview.StoredPaymentIntent.ID)))
 	}
 	if intent.CheckoutURL != "" {
-		text += fmt.Sprintf("\n\nPay: %s", intent.CheckoutURL)
+		lines = append(lines, "", "Pay:")
+		lines = append(lines, m.wrapHard(intent.CheckoutURL, m.appWidth()-4)...)
 	}
-	return text
+	return m.widePanel("checkout", lipgloss.JoinVertical(
+		lipgloss.Left,
+		lines...,
+	))
+}
+
+func (m *Model) accountText() string {
+	return m.joinPanels(
+		m.panel("mail history", "no sent mail yet"),
+		m.panel("account", lipgloss.JoinVertical(
+			lipgloss.Left,
+			m.kv("identity", m.accountLabel()),
+			m.kv("saved addresses", "none"),
+			m.kv("autosave", m.valueOr(m.autosaveStatus, "idle")),
+			m.kv("draft id", m.valueOr(string(m.draftID), "none")),
+		)),
+	)
+}
+
+func (m *Model) navBar() string {
+	active := m.activeTab()
+	labels := []struct {
+		tab   string
+		label string
+	}{
+		{tab: "brand", label: "stamps.sh"},
+		{tab: "write", label: "w write"},
+		{tab: "account", label: "a account"},
+		{tab: "checkout", label: m.checkoutTabLabel()},
+	}
+
+	widths := distribute(m.appWidth()-5, len(labels))
+	top := "┌" + strings.Join(repeatRunes("─", widths), "┬") + "┐"
+	bottom := "└" + strings.Join(repeatRunes("─", widths), "┴") + "┘"
+
+	cells := make([]string, 0, len(labels))
+	for i, item := range labels {
+		isActive := item.tab == active
+		style := m.r.NewStyle().Width(widths[i]).Align(lipgloss.Center)
+		textStyle := m.r.NewStyle().Foreground(lipgloss.Color("244"))
+		if item.tab == "brand" {
+			textStyle = textStyle.Bold(true).Foreground(lipgloss.Color("15"))
+		}
+		if isActive {
+			textStyle = textStyle.Bold(true).Foreground(lipgloss.Color("51"))
+		}
+		cells = append(cells, style.Render(textStyle.Render(item.label)))
+	}
+
+	border := m.r.NewStyle().Foreground(lipgloss.Color("238"))
+	return lipgloss.JoinVertical(
+		lipgloss.Left,
+		border.Render(top),
+		"│"+strings.Join(cells, "│")+"│",
+		border.Render(bottom),
+	)
+}
+
+func (m *Model) contextBar() string {
+	left := m.breadcrumbs()
+	if session := m.sessionText(); session != "" {
+		if lipgloss.Width(left)+lipgloss.Width(session)+4 > m.appWidth() {
+			left = m.compactBreadcrumbs()
+		}
+		if lipgloss.Width(left)+lipgloss.Width(session)+2 <= m.appWidth() {
+			spaces := m.appWidth() - lipgloss.Width(left) - lipgloss.Width(session)
+			left += strings.Repeat(" ", spaces) + session
+		}
+	}
+	return m.r.NewStyle().
+		Width(m.appWidth()).
+		Foreground(lipgloss.Color("244")).
+		Render(left)
+}
+
+func (m *Model) breadcrumbs() string {
+	if m.step == stepAccount {
+		return strings.Join([]string{"account", "history", "addresses"}, " / ")
+	}
+	if m.step == stepReview {
+		return strings.Join([]string{"write", "preview", "payment", "confirmation"}, " / ")
+	}
+	if m.step == stepSent {
+		return strings.Join([]string{"write", "preview", "payment", "confirmation"}, " / ")
+	}
+
+	return strings.Join([]string{"write", "sender", "recipient", "address", "letter", "preview", "payment"}, " / ")
+}
+
+func (m *Model) compactBreadcrumbs() string {
+	switch m.step {
+	case stepAccount:
+		return "account"
+	case stepReview:
+		return "write / payment"
+	case stepSent:
+		return "write / confirmation"
+	}
+
+	switch m.step {
+	case stepFrom:
+		return "write / sender"
+	case stepTo:
+		return "write / recipient"
+	case stepAddress:
+		return "write / address"
+	case stepBody:
+		return "write / letter"
+	case stepPreview:
+		return "write / preview"
+	default:
+		return "write"
+	}
+}
+
+func (m *Model) promoLine() string {
+	return m.r.NewStyle().
+		Width(m.appWidth()).
+		Align(lipgloss.Center).
+		Foreground(lipgloss.Color("244")).
+		Render("USPS-compatible mail • rendered before payment")
+}
+
+func (m *Model) ruleLine() string {
+	return m.r.NewStyle().
+		Width(m.appWidth()).
+		Foreground(lipgloss.Color("238")).
+		Render(strings.Repeat("─", m.appWidth()))
+}
+
+func (m *Model) footerBar() string {
+	return m.r.NewStyle().
+		Width(m.appWidth()).
+		Align(lipgloss.Center).
+		Foreground(lipgloss.Color("244")).
+		Render(m.shortcutText(m.statusText()))
+}
+
+func (m *Model) panel(title, body string) string {
+	return m.panelWithWidth(title, body, m.panelWidth())
+}
+
+func (m *Model) widePanel(title, body string) string {
+	return m.panelWithWidth(title, body, clamp(m.appWidth()-4, 36, 108))
+}
+
+func (m *Model) panelWithWidth(title, body string, width int) string {
+	header := m.r.NewStyle().Bold(true).Foreground(lipgloss.Color("15")).Render(title)
+	return m.r.NewStyle().
+		Width(width).
+		Render(lipgloss.JoinVertical(lipgloss.Left, header, body))
+}
+
+func (m *Model) shortcutText(text string) string {
+	parts := strings.Split(text, " • ")
+	for i, part := range parts {
+		fields := strings.Fields(part)
+		if len(fields) == 0 {
+			continue
+		}
+		key := fields[0]
+		label := strings.TrimSpace(strings.TrimPrefix(part, key))
+		parts[i] = m.r.NewStyle().Bold(true).Foreground(lipgloss.Color("15")).Render(key)
+		if label != "" {
+			parts[i] += " " + m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(label)
+		}
+	}
+	return strings.Join(parts, m.r.NewStyle().Foreground(lipgloss.Color("238")).Render(" • "))
+}
+
+func (m *Model) joinPanels(left, right string) string {
+	if m.appWidth() < 62 {
+		return lipgloss.JoinVertical(lipgloss.Left, left, "", right)
+	}
+	return lipgloss.JoinHorizontal(lipgloss.Top, left, m.gap(), right)
+}
+
+func (m *Model) draftSummaryPanel() string {
+	review := m.buildSendReview()
+	status := "incomplete"
+	if review.Preview.Complete() {
+		status = "ready"
+	}
+	return m.panel("draft", lipgloss.JoinVertical(
+		lipgloss.Left,
+		m.kv("status", status),
+		m.kv("from", review.Preview.DisplayFromName()),
+		m.kv("to", review.Preview.DisplayToName()),
+		m.kv("pages", fmt.Sprintf("%d", review.Quote.PageCount)),
+		m.kv("total", review.Quote.Total.Display()),
+	))
+}
+
+func (m *Model) kv(label, value string) string {
+	if strings.TrimSpace(value) == "" {
+		value = "-"
+	}
+	key := m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(label + ":")
+	return key + " " + value
+}
+
+func (m *Model) gap() string {
+	return "  "
+}
+
+func (m *Model) appWidth() int {
+	if m.width <= 0 {
+		return 78
+	}
+	return clamp(m.width-12, 44, 96)
+}
+
+func (m *Model) appHeight() int {
+	if m.height <= 0 {
+		return 40
+	}
+	target := m.height - 4
+	if target < 12 {
+		return m.height
+	}
+	return clamp(target, 18, 28)
+}
+
+func (m *Model) contentHeight() int {
+	// Navigation, context, spacing, promo, divider, and footer consume 9 rows.
+	return clamp(m.appHeight()-9, 1, 24)
+}
+
+func (m *Model) panelWidth() int {
+	return clamp((m.appWidth()-6)/2, 18, 52)
+}
+
+func (m *Model) fitHeight(content string, height int) string {
+	content = strings.TrimRight(content, "\n")
+	lines := []string{}
+	if content != "" {
+		lines = strings.Split(content, "\n")
+	}
+	if len(lines) > height {
+		lines = lines[:height]
+	}
+	for len(lines) < height {
+		lines = append(lines, "")
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (m *Model) activeTab() string {
+	switch m.step {
+	case stepAccount:
+		return "account"
+	case stepReview, stepSent:
+		return "checkout"
+	default:
+		return "write"
+	}
+}
+
+func (m *Model) checkoutTabLabel() string {
+	intent := m.checkoutReview.PaymentIntent
+	if intent.ID != "" {
+		if m.appWidth() < 92 {
+			return "c checkout [1]"
+		}
+		return fmt.Sprintf("c checkout %s [1]", intent.Amount.Display())
+	}
+	if m.sendReview.Preview.Artifact.ContentHash != "" {
+		if m.appWidth() < 92 {
+			return "c checkout [1]"
+		}
+		return fmt.Sprintf("c checkout %s [1]", m.sendReview.Quote.Total.Display())
+	}
+	if m.editing() || !m.draftFieldsComplete() {
+		return "c checkout"
+	}
+	review := m.buildSendReview()
+	if m.appWidth() < 92 {
+		return "c checkout [1]"
+	}
+	return fmt.Sprintf("c checkout %s [1]", review.Quote.Total.Display())
+}
+
+func (m *Model) accountLabel() string {
+	if m.sessionLabel != "" {
+		return m.sessionLabel
+	}
+	return "local session"
+}
+
+func (m *Model) valueOr(value, fallback string) string {
+	if strings.TrimSpace(value) == "" {
+		return fallback
+	}
+	return value
+}
+
+func (m *Model) wrapHard(text string, width int) []string {
+	width = clamp(width, 12, 120)
+	var lines []string
+	for len(text) > width {
+		lines = append(lines, text[:width])
+		text = text[width:]
+	}
+	if text != "" {
+		lines = append(lines, text)
+	}
+	return lines
+}
+
+func (m *Model) openAccount() {
+	if m.step != stepAccount {
+		m.returnStep = m.step
+	}
+	m.blurInputs()
+	m.step = stepAccount
+}
+
+func (m *Model) openWrite() {
+	target := m.returnStep
+	if !isWriteStep(target) {
+		target = stepWelcome
+	}
+	m.step = target
+	m.focusForStep()
+}
+
+func (m *Model) openCheckout() {
+	if isWriteStep(m.step) {
+		m.returnStep = m.step
+	}
+	m.blurInputs()
+	if m.checkoutReview.PaymentIntent.ID != "" {
+		m.step = stepSent
+		return
+	}
+	if m.draftPreview().Complete() {
+		m.sendReview = m.buildSendReview()
+		m.step = stepReview
+		return
+	}
+	m.step = stepPreview
+}
+
+func (m *Model) blurInputs() {
+	m.fromName.Blur()
+	m.receiptEmail.Blur()
+	m.toName.Blur()
+	m.address.Blur()
+	m.body.Blur()
+}
+
+func (m *Model) focusForStep() {
+	m.blurInputs()
+	switch m.step {
+	case stepFrom:
+		if m.senderField == 1 {
+			m.receiptEmail.Focus()
+		} else {
+			m.fromName.Focus()
+		}
+	case stepTo:
+		if m.recipientField == 1 {
+			m.address.Focus()
+		} else {
+			m.toName.Focus()
+		}
+	case stepAddress:
+		m.address.Focus()
+	case stepBody:
+		m.body.Focus()
+	}
+}
+
+func isWriteStep(s step) bool {
+	return s == stepWelcome ||
+		s == stepFrom ||
+		s == stepTo ||
+		s == stepAddress ||
+		s == stepBody ||
+		s == stepPreview
 }
 
 func shortHash(hash string) string {
@@ -461,6 +1095,10 @@ func (m *Model) previewLineLimit(preview app.DraftPreview) int {
 	chromeLines := 8
 	available := m.height - fixedPreviewLines - chromeLines
 	return clamp(available, 2, 14)
+}
+
+func (m *Model) compactPreview() bool {
+	return m.height > 0 && m.height < 28
 }
 
 func (m *Model) checkoutIdempotencyKey() string {
@@ -507,6 +1145,13 @@ func (m *Model) hasDraftContent() bool {
 		strings.TrimSpace(m.body.Value()) != ""
 }
 
+func (m *Model) draftFieldsComplete() bool {
+	return strings.TrimSpace(m.fromName.Value()) != "" &&
+		strings.TrimSpace(m.toName.Value()) != "" &&
+		strings.TrimSpace(m.address.Value()) != "" &&
+		strings.TrimSpace(m.body.Value()) != ""
+}
+
 func clamp(v, lo, hi int) int {
 	if v < lo {
 		return lo
@@ -517,18 +1162,50 @@ func clamp(v, lo, hi int) int {
 	return v
 }
 
+func distribute(total, count int) []int {
+	if count <= 0 {
+		return nil
+	}
+	base := total / count
+	remainder := total % count
+	widths := make([]int, count)
+	for i := range widths {
+		widths[i] = base
+		if i < remainder {
+			widths[i]++
+		}
+	}
+	return widths
+}
+
+func repeatRunes(s string, counts []int) []string {
+	out := make([]string, 0, len(counts))
+	for _, count := range counts {
+		out = append(out, strings.Repeat(s, count))
+	}
+	return out
+}
+
 func (m *Model) back() {
 	switch m.step {
 	case stepTo:
+		if m.recipientField == 1 {
+			m.recipientField = 0
+			m.address.Blur()
+			m.toName.Focus()
+			return
+		}
 		m.step = stepFrom
+		m.senderField = 1
 		m.toName.Blur()
-		m.fromName.Focus()
+		m.receiptEmail.Focus()
 	case stepAddress:
 		m.step = stepTo
-		m.address.Blur()
-		m.toName.Focus()
+		m.recipientField = 1
+		m.address.Focus()
 	case stepBody:
-		m.step = stepAddress
+		m.step = stepTo
+		m.recipientField = 1
 		m.body.Blur()
 		m.address.Focus()
 	case stepPreview:
@@ -538,6 +1215,13 @@ func (m *Model) back() {
 		m.step = stepPreview
 	case stepSent:
 		m.step = stepReview
+	case stepAccount:
+		target := m.returnStep
+		if target == stepAccount {
+			target = stepWelcome
+		}
+		m.step = target
+		m.focusForStep()
 	default:
 	}
 }
@@ -547,33 +1231,17 @@ func (m *Model) resize() {
 		return
 	}
 
-	// box has 2 border columns + 2 padding columns = 4; leave 2 cols margin
-	boxInner := clamp(m.width-6, 20, 120)
-	m.fromName.Width = boxInner
-	m.toName.Width = boxInner
-	m.address.SetWidth(boxInner)
-	m.body.SetWidth(boxInner)
+	inputWidth := clamp(m.panelWidth()-4, 14, 48)
+	m.fromName.Width = inputWidth
+	m.receiptEmail.Width = inputWidth
+	m.toName.Width = inputWidth
+	m.address.SetWidth(inputWidth)
+	m.body.SetWidth(clamp(m.appWidth()-4, 24, 92))
 
-	// Estimate chrome: header (3) + blank lines (2) + footer (1) ~= 6
-	contentH := clamp(m.height-6, 4, 10_000)
+	contentH := clamp(m.contentHeight(), 4, 10_000)
 	// Address smaller than body.
 	m.address.SetHeight(clamp(min(6, contentH), 3, 6))
 	m.body.SetHeight(clamp(contentH, 6, 24))
-}
-
-func (m *Model) stepper() string {
-	steps := []string{"welcome", "from", "to", "address", "body", "preview", "review", "send"}
-	active := int(m.step)
-
-	var parts []string
-	for i, s := range steps {
-		if i == active {
-			parts = append(parts, m.r.NewStyle().Bold(true).Render("["+s+"]"))
-		} else {
-			parts = append(parts, m.r.NewStyle().Foreground(lipgloss.Color("242")).Render(s))
-		}
-	}
-	return strings.Join(parts, "  ")
 }
 
 func min(a, b int) int {

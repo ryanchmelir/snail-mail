@@ -18,21 +18,25 @@ const (
 )
 
 type PaymentIntent struct {
-	ID               PaymentIntentID
-	UserID           UserID
-	LetterID         LetterID
-	ArtifactID       RenderedArtifactID
-	IdempotencyKey   string
-	Provider         string
-	ProviderIntentID string
-	CheckoutURL      string
-	Status           PaymentIntentStatus
-	Currency         string
-	AmountCents      int
-	ArtifactHash     string
-	PageCount        int
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	ID             PaymentIntentID
+	UserID         UserID
+	LetterID       LetterID
+	ArtifactID     RenderedArtifactID
+	IdempotencyKey string
+	Provider       string
+	// ProviderIntentID is the primary provider object for the chosen checkout path.
+	// Hosted Stripe Checkout also stores the more specific references below.
+	ProviderIntentID          string
+	ProviderCheckoutSessionID string
+	ProviderPaymentIntentID   string
+	CheckoutURL               string
+	Status                    PaymentIntentStatus
+	Currency                  string
+	AmountCents               int
+	ArtifactHash              string
+	PageCount                 int
+	CreatedAt                 time.Time
+	UpdatedAt                 time.Time
 }
 
 func NewPaymentIntent(userID UserID, letterID LetterID, artifactID RenderedArtifactID, idempotencyKey string) PaymentIntent {
@@ -57,6 +61,17 @@ func (p PaymentIntent) Valid() bool {
 		p.ArtifactHash != "" &&
 		p.PageCount > 0 &&
 		p.Status.Valid()
+}
+
+func (p PaymentIntent) MatchesProviderReference(providerIntentID string) bool {
+	switch providerIntentID {
+	case "":
+		return false
+	case p.ProviderIntentID, p.ProviderCheckoutSessionID, p.ProviderPaymentIntentID:
+		return true
+	default:
+		return false
+	}
 }
 
 func (s PaymentIntentStatus) Valid() bool {

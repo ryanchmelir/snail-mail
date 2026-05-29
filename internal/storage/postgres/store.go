@@ -651,9 +651,9 @@ func (s *Store) CreatePaymentIntent(ctx context.Context, intent domain.PaymentIn
 	intent.UpdatedAt = now
 
 	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO payment_intents (id, user_id, letter_id, rendered_artifact_id, idempotency_key, provider, provider_intent_id, checkout_url, status, currency, amount_cents, artifact_hash, page_count, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-	`, intent.ID, intent.UserID, intent.LetterID, intent.ArtifactID, intent.IdempotencyKey, intent.Provider, intent.ProviderIntentID, intent.CheckoutURL, intent.Status, intent.Currency, intent.AmountCents, intent.ArtifactHash, intent.PageCount, intent.CreatedAt, intent.UpdatedAt)
+		INSERT INTO payment_intents (id, user_id, letter_id, rendered_artifact_id, idempotency_key, provider, provider_intent_id, provider_checkout_session_id, provider_payment_intent_id, checkout_url, status, currency, amount_cents, artifact_hash, page_count, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+	`, intent.ID, intent.UserID, intent.LetterID, intent.ArtifactID, intent.IdempotencyKey, intent.Provider, intent.ProviderIntentID, intent.ProviderCheckoutSessionID, intent.ProviderPaymentIntentID, intent.CheckoutURL, intent.Status, intent.Currency, intent.AmountCents, intent.ArtifactHash, intent.PageCount, intent.CreatedAt, intent.UpdatedAt)
 	if err != nil {
 		if isConstraintError(err) {
 			return domain.PaymentIntent{}, storage.ErrConflict
@@ -665,7 +665,7 @@ func (s *Store) CreatePaymentIntent(ctx context.Context, intent domain.PaymentIn
 
 func (s *Store) GetPaymentIntent(ctx context.Context, id domain.PaymentIntentID) (domain.PaymentIntent, error) {
 	return s.getPaymentIntent(ctx, `
-		SELECT id, user_id, letter_id, rendered_artifact_id, idempotency_key, provider, provider_intent_id, checkout_url, status, currency, amount_cents, artifact_hash, page_count, created_at, updated_at
+		SELECT id, user_id, letter_id, rendered_artifact_id, idempotency_key, provider, provider_intent_id, provider_checkout_session_id, provider_payment_intent_id, checkout_url, status, currency, amount_cents, artifact_hash, page_count, created_at, updated_at
 		FROM payment_intents
 		WHERE id = $1
 	`, id)
@@ -678,7 +678,7 @@ func (s *Store) GetPaymentIntentByIdempotencyKey(ctx context.Context, userID dom
 	}
 
 	return s.getPaymentIntent(ctx, `
-		SELECT id, user_id, letter_id, rendered_artifact_id, idempotency_key, provider, provider_intent_id, checkout_url, status, currency, amount_cents, artifact_hash, page_count, created_at, updated_at
+		SELECT id, user_id, letter_id, rendered_artifact_id, idempotency_key, provider, provider_intent_id, provider_checkout_session_id, provider_payment_intent_id, checkout_url, status, currency, amount_cents, artifact_hash, page_count, created_at, updated_at
 		FROM payment_intents
 		WHERE user_id = $1
 		  AND idempotency_key = $2
@@ -693,11 +693,78 @@ func (s *Store) GetPaymentIntentByProviderIntent(ctx context.Context, provider s
 	}
 
 	return s.getPaymentIntent(ctx, `
-		SELECT id, user_id, letter_id, rendered_artifact_id, idempotency_key, provider, provider_intent_id, checkout_url, status, currency, amount_cents, artifact_hash, page_count, created_at, updated_at
+		SELECT id, user_id, letter_id, rendered_artifact_id, idempotency_key, provider, provider_intent_id, provider_checkout_session_id, provider_payment_intent_id, checkout_url, status, currency, amount_cents, artifact_hash, page_count, created_at, updated_at
 		FROM payment_intents
 		WHERE provider = $1
 		  AND provider_intent_id = $2
 	`, provider, providerIntentID)
+}
+
+func (s *Store) GetPaymentIntentByProviderReference(ctx context.Context, provider string, providerReferenceID string) (domain.PaymentIntent, error) {
+	provider = strings.TrimSpace(provider)
+	providerReferenceID = strings.TrimSpace(providerReferenceID)
+	if provider == "" || providerReferenceID == "" {
+		return domain.PaymentIntent{}, storage.ErrInvalidArgument
+	}
+
+	return s.getPaymentIntent(ctx, `
+		SELECT id, user_id, letter_id, rendered_artifact_id, idempotency_key, provider, provider_intent_id, provider_checkout_session_id, provider_payment_intent_id, checkout_url, status, currency, amount_cents, artifact_hash, page_count, created_at, updated_at
+		FROM payment_intents
+		WHERE provider = $1
+		  AND (
+			provider_intent_id = $2
+			OR provider_checkout_session_id = $2
+			OR provider_payment_intent_id = $2
+		  )
+	`, provider, providerReferenceID)
+}
+
+func (s *Store) UpdatePaymentIntentProviderReferences(ctx context.Context, id domain.PaymentIntentID, providerCheckoutSessionID string, providerPaymentIntentID string) (domain.PaymentIntent, error) {
+	if id == "" {
+		return domain.PaymentIntent{}, storage.ErrInvalidArgument
+	}
+	providerCheckoutSessionID = strings.TrimSpace(providerCheckoutSessionID)
+	providerPaymentIntentID = strings.TrimSpace(providerPaymentIntentID)
+
+	intent, err := s.GetPaymentIntent(ctx, id)
+	if err != nil {
+		return domain.PaymentIntent{}, err
+	}
+	if providerCheckoutSessionID != "" && intent.ProviderCheckoutSessionID != "" && intent.ProviderCheckoutSessionID != providerCheckoutSessionID {
+		return domain.PaymentIntent{}, storage.ErrConflict
+	}
+	if providerPaymentIntentID != "" && intent.ProviderPaymentIntentID != "" && intent.ProviderPaymentIntentID != providerPaymentIntentID {
+		return domain.PaymentIntent{}, storage.ErrConflict
+	}
+
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE payment_intents
+		SET provider_checkout_session_id = CASE WHEN $2 <> '' AND provider_checkout_session_id = '' THEN $2 ELSE provider_checkout_session_id END,
+			provider_payment_intent_id = CASE WHEN $3 <> '' AND provider_payment_intent_id = '' THEN $3 ELSE provider_payment_intent_id END,
+			updated_at = $4
+		WHERE id = $1
+		  AND ($2 = '' OR provider_checkout_session_id = '' OR provider_checkout_session_id = $2)
+		  AND ($3 = '' OR provider_payment_intent_id = '' OR provider_payment_intent_id = $3)
+	`, id, providerCheckoutSessionID, providerPaymentIntentID, s.now())
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.PaymentIntent{}, storage.ErrConflict
+		}
+		return domain.PaymentIntent{}, err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return domain.PaymentIntent{}, err
+	}
+	if rows == 0 {
+		if _, getErr := s.GetPaymentIntent(ctx, id); errors.Is(getErr, storage.ErrNotFound) {
+			return domain.PaymentIntent{}, storage.ErrNotFound
+		} else if getErr != nil {
+			return domain.PaymentIntent{}, getErr
+		}
+		return domain.PaymentIntent{}, storage.ErrConflict
+	}
+	return s.GetPaymentIntent(ctx, id)
 }
 
 func (s *Store) UpdatePaymentIntentStatus(ctx context.Context, id domain.PaymentIntentID, status domain.PaymentIntentStatus) (domain.PaymentIntent, error) {
@@ -730,6 +797,8 @@ func (s *Store) getPaymentIntent(ctx context.Context, query string, args ...any)
 		&intent.IdempotencyKey,
 		&intent.Provider,
 		&intent.ProviderIntentID,
+		&intent.ProviderCheckoutSessionID,
+		&intent.ProviderPaymentIntentID,
 		&intent.CheckoutURL,
 		&intent.Status,
 		&intent.Currency,
@@ -757,7 +826,7 @@ func (s *Store) CreatePaymentEvent(ctx context.Context, event domain.PaymentEven
 	if err != nil {
 		return domain.PaymentEvent{}, err
 	}
-	if intent.UserID != event.UserID || intent.Provider != event.Provider || intent.ProviderIntentID != event.ProviderIntentID {
+	if intent.UserID != event.UserID || intent.Provider != event.Provider || !intent.MatchesProviderReference(event.ProviderIntentID) {
 		return domain.PaymentEvent{}, storage.ErrInvalidArgument
 	}
 

@@ -109,12 +109,13 @@ func (p *StripePaymentProvider) CreatePaymentIntent(ctx context.Context, request
 	}
 
 	return PaymentIntent{
-		ID:           out.ID,
-		Provider:     PaymentProviderStripe,
-		Amount:       Money{Currency: currency, Cents: amount},
-		Status:       status,
-		ArtifactHash: request.ArtifactHash,
-		PageCount:    request.PageCount,
+		ID:                      out.ID,
+		Provider:                PaymentProviderStripe,
+		ProviderPaymentIntentID: out.ID,
+		Amount:                  Money{Currency: currency, Cents: amount},
+		Status:                  status,
+		ArtifactHash:            request.ArtifactHash,
+		PageCount:               request.PageCount,
 	}, nil
 }
 

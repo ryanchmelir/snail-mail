@@ -158,3 +158,92 @@ func TestPaymentWebhookServiceIngestsSignedStripePayload(t *testing.T) {
 		t.Fatalf("letter state = %s, want %s", result.Letter.State, domain.StatePaymentAuthorized)
 	}
 }
+
+func TestPaymentWebhookServiceLinksStripeCheckoutSessionToPaymentIntentEvents(t *testing.T) {
+	store := memory.NewStore()
+	checkout := NewPersistentCheckoutService(
+		store,
+		DefaultPricingPolicy(),
+		staticCheckoutSessionProvider{checkoutSessionID: "cs_test_123"},
+	)
+	webhooks := NewPaymentWebhookService(store)
+	ctx := context.Background()
+
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	review, err := checkout.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 Main St",
+		Body:     "Hello through hosted Checkout.",
+	})
+	if err != nil {
+		t.Fatalf("checkout: %v", err)
+	}
+	if review.StoredPaymentIntent.ProviderPaymentIntentID != "" {
+		t.Fatalf("stored payment intent id = %q, want empty before Checkout completes", review.StoredPaymentIntent.ProviderPaymentIntentID)
+	}
+
+	completed, err := webhooks.Ingest(ctx, PaymentWebhookEvent{
+		Provider:                  PaymentProviderStripe,
+		ProviderEventID:           "evt_checkout_complete",
+		ProviderIntentID:          "cs_test_123",
+		ProviderCheckoutSessionID: "cs_test_123",
+		ProviderPaymentIntentID:   "pi_test_456",
+		EventType:                 "checkout.session.completed",
+		Status:                    PaymentIntentSucceeded,
+	})
+	if err != nil {
+		t.Fatalf("ingest checkout completion: %v", err)
+	}
+	if completed.PaymentIntent.ProviderPaymentIntentID != "pi_test_456" {
+		t.Fatalf("provider payment intent id = %q", completed.PaymentIntent.ProviderPaymentIntentID)
+	}
+	if completed.Letter.State != domain.StatePaymentAuthorized {
+		t.Fatalf("letter state = %s, want %s", completed.Letter.State, domain.StatePaymentAuthorized)
+	}
+
+	followup, err := webhooks.Ingest(ctx, PaymentWebhookEvent{
+		Provider:                PaymentProviderStripe,
+		ProviderEventID:         "evt_payment_succeeded",
+		ProviderIntentID:        "pi_test_456",
+		ProviderPaymentIntentID: "pi_test_456",
+		EventType:               "payment_intent.succeeded",
+		Status:                  PaymentIntentSucceeded,
+	})
+	if err != nil {
+		t.Fatalf("ingest payment intent followup: %v", err)
+	}
+	if followup.PaymentIntent.ID != review.StoredPaymentIntent.ID {
+		t.Fatalf("payment intent id = %s, want %s", followup.PaymentIntent.ID, review.StoredPaymentIntent.ID)
+	}
+
+	mailEvents, err := store.ListMailEvents(ctx, review.StoredPaymentIntent.LetterID)
+	if err != nil {
+		t.Fatalf("list mail events: %v", err)
+	}
+	if len(mailEvents) != 1 {
+		t.Fatalf("mail event count = %d, want 1", len(mailEvents))
+	}
+}
+
+type staticCheckoutSessionProvider struct {
+	checkoutSessionID string
+	paymentIntentID   string
+}
+
+func (p staticCheckoutSessionProvider) CreatePaymentIntent(_ context.Context, request PaymentIntentRequest) (PaymentIntent, error) {
+	return PaymentIntent{
+		ID:                        p.checkoutSessionID,
+		Provider:                  PaymentProviderStripe,
+		ProviderCheckoutSessionID: p.checkoutSessionID,
+		ProviderPaymentIntentID:   p.paymentIntentID,
+		CheckoutURL:               "https://checkout.stripe.com/c/pay/" + p.checkoutSessionID,
+		Amount:                    request.Amount,
+		Status:                    PaymentIntentRequiresAction,
+		ArtifactHash:              request.ArtifactHash,
+		PageCount:                 request.PageCount,
+	}, nil
+}

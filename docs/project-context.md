@@ -176,19 +176,68 @@ Slice 4: pricing, payment, and review foundation.
 - Added saved contact/address-book primitives: `domain.Contact`,
   `app.ContactService`, store methods, memory/Postgres implementations, and
   `migrations/0007_contacts.sql`.
+- Added Stripe provider-reference reconciliation so hosted Checkout Session IDs
+  and later PaymentIntent IDs both resolve to the same durable local payment
+  intent. This keeps `checkout.session.completed` and `payment_intent.*`
+  webhooks idempotent against the same letter.
+- Added a small payment-status read model for the TUI/payment-wait flow:
+  waiting, processing, paid, failed, and canceled.
+- Changed local runtime env loading to read `.env.local` before `.env`, and
+  removed `.env.local` from version control while leaving the local file in
+  place.
+- Added a second TUI app-shell pass inspired by Terminal.shop: a `stamps.sh`
+  launch splash, persistent top nav, write/account/checkout tabs, breadcrumbs,
+  stable footer shortcuts, direct tab shortcuts, two-panel layouts, compact
+  preview/review/checkout panels, hard-wrapped Checkout URLs, and tests for
+  shortcut capture, account-tab return behavior, splash lifecycle, stable shell
+  height, tab navigation, checkout shortcut behavior, and URL wrapping.
+- Added UI affordances for receipt email, return-address summary, account mail
+  history, saved addresses, and pre-payment validation. These are intentionally
+  documented as backend gaps below until the application layer supports them.
+
+## UI/Backend Gaps
+
+The current TUI now previews several product surfaces before the backend fully
+supports them. Keep these visible in planning so the UI does not drift into
+false promises:
+
+- Receipt email: the TUI collects a receipt email, but `app.DraftInput`,
+  `domain.Letter`, checkout creation, and Stripe Checkout creation do not store
+  or use it yet.
+- Return address: the sender panel says return address is not set. There is no
+  return-address domain model, storage, or account setting yet.
+- Account mail history: the account tab shows "no sent mail yet". We have
+  persisted letters and mail events, but no account/order-history app service
+  or TUI wiring.
+- Saved addresses: contacts now exist in domain/app/storage, but the TUI does
+  not list, choose, or save contacts from the compose flow yet.
+- Address validation: the recipient panel promises validation before payment,
+  but there is no address-validation provider, correction workflow, or
+  persisted validation result.
+- Checkout/cart count: the `c checkout [1]` label reads like a cart. Backend
+  supports one active letter/payment intent, not a multi-item cart.
+- Payment wait/resume: backend payment webhooks and `PaymentStatusService`
+  exist, but the TUI does not poll, refresh, or resume a hosted Checkout after
+  reconnect yet.
+- Final send: payment authorization can advance a letter to
+  `payment_authorized`, but Lob fulfillment and final send submission are still
+  stubbed.
 
 ## Next Slice
 
-Continue Slice 4/UX hardening: payment completion and durable account surfaces.
+Continue Slice 4/UX hardening: payment completion UX and durable account
+surfaces.
 
-- Improve the TUI payment-completion state after hosted Checkout creation:
-  clearer copy, a "waiting for payment" refresh/poll loop, and a clean resume
-  path if the SSH session disconnects.
-- Re-approach Terminal.shop-style UI as a designed slice with screenshots and
-  regression tests before making it the default shell.
-- Wire saved-contact selection into compose once the UI direction is stable.
+- Improve the TUI payment-completion state after hosted Checkout creation using
+  `app.PaymentStatusService`: clearer copy, a "waiting for payment"
+  refresh/poll loop, and a clean resume path if the SSH session disconnects.
+- Reconcile the new TUI app shell against backend truth: either wire the
+  account, receipt-email, saved-address, validation, and checkout-count
+  affordances or make them visibly unavailable until they are real.
+- Wire saved-contact selection into compose.
 - Add order/mail history listing from persisted letters and mail events.
-- Add idempotency keys for eventual final send submission.
+- Add idempotency keys and provider-state storage for eventual final Lob send
+  submission.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment
   boundary.
 - Keep Postgres `BYTEA` artifact storage for local/invite beta; revisit

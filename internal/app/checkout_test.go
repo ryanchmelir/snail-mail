@@ -77,6 +77,9 @@ func TestCheckoutServicePersistsPaymentIntentIdempotently(t *testing.T) {
 	if first.StoredPaymentIntent.ProviderIntentID != "pi_fake_000001" {
 		t.Fatalf("provider intent id = %q", first.StoredPaymentIntent.ProviderIntentID)
 	}
+	if first.StoredPaymentIntent.ProviderPaymentIntentID != "pi_fake_000001" {
+		t.Fatalf("provider payment intent id = %q", first.StoredPaymentIntent.ProviderPaymentIntentID)
+	}
 
 	second, err := service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", input)
 	if err != nil {

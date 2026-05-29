@@ -56,6 +56,9 @@ func TestStripePaymentProviderCreatesPaymentIntent(t *testing.T) {
 	if intent.ID != "pi_test_123" {
 		t.Fatalf("intent id = %q", intent.ID)
 	}
+	if intent.ProviderPaymentIntentID != "pi_test_123" {
+		t.Fatalf("provider payment intent id = %q", intent.ProviderPaymentIntentID)
+	}
 	if intent.Provider != PaymentProviderStripe {
 		t.Fatalf("provider = %q, want %q", intent.Provider, PaymentProviderStripe)
 	}

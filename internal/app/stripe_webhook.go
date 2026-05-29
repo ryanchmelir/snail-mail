@@ -98,11 +98,13 @@ func ParseStripePaymentWebhook(payload []byte) (PaymentWebhookEvent, error) {
 			return PaymentWebhookEvent{}, err
 		}
 		return PaymentWebhookEvent{
-			Provider:         PaymentProviderStripe,
-			ProviderEventID:  event.ID,
-			ProviderIntentID: event.Data.Object.ID,
-			EventType:        event.Type,
-			Status:           status,
+			Provider:                  PaymentProviderStripe,
+			ProviderEventID:           event.ID,
+			ProviderIntentID:          event.Data.Object.ID,
+			ProviderCheckoutSessionID: event.Data.Object.ID,
+			ProviderPaymentIntentID:   event.Data.Object.PaymentIntent,
+			EventType:                 event.Type,
+			Status:                    status,
 		}, nil
 	}
 
@@ -111,11 +113,12 @@ func ParseStripePaymentWebhook(payload []byte) (PaymentWebhookEvent, error) {
 		return PaymentWebhookEvent{}, err
 	}
 	return PaymentWebhookEvent{
-		Provider:         PaymentProviderStripe,
-		ProviderEventID:  event.ID,
-		ProviderIntentID: event.Data.Object.ID,
-		EventType:        event.Type,
-		Status:           status,
+		Provider:                PaymentProviderStripe,
+		ProviderEventID:         event.ID,
+		ProviderIntentID:        event.Data.Object.ID,
+		ProviderPaymentIntentID: event.Data.Object.ID,
+		EventType:               event.Type,
+		Status:                  status,
 	}, nil
 }
 

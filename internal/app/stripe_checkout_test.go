@@ -4,7 +4,9 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
+	"time"
 )
 
 func TestStripeCheckoutProviderCreatesHostedSession(t *testing.T) {
@@ -33,7 +35,7 @@ func TestStripeCheckoutProviderCreatesHostedSession(t *testing.T) {
 		assertFormValue(t, r, "payment_intent_data[metadata][artifact_hash]", "hash_123")
 
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"id":"cs_test_123","status":"open","payment_status":"unpaid","currency":"usd","amount_total":348,"url":"https://checkout.stripe.com/c/pay/cs_test_123"}`))
+		_, _ = w.Write([]byte(`{"id":"cs_test_123","status":"open","payment_status":"unpaid","payment_intent":"pi_test_123","currency":"usd","amount_total":348,"url":"https://checkout.stripe.com/c/pay/cs_test_123"}`))
 	}))
 	defer server.Close()
 
@@ -57,6 +59,12 @@ func TestStripeCheckoutProviderCreatesHostedSession(t *testing.T) {
 	if intent.ID != "cs_test_123" {
 		t.Fatalf("intent id = %q", intent.ID)
 	}
+	if intent.ProviderCheckoutSessionID != "cs_test_123" {
+		t.Fatalf("checkout session id = %q", intent.ProviderCheckoutSessionID)
+	}
+	if intent.ProviderPaymentIntentID != "pi_test_123" {
+		t.Fatalf("payment intent id = %q", intent.ProviderPaymentIntentID)
+	}
 	if intent.Provider != PaymentProviderStripe {
 		t.Fatalf("provider = %q, want %q", intent.Provider, PaymentProviderStripe)
 	}
@@ -65,5 +73,46 @@ func TestStripeCheckoutProviderCreatesHostedSession(t *testing.T) {
 	}
 	if intent.CheckoutURL != "https://checkout.stripe.com/c/pay/cs_test_123" {
 		t.Fatalf("checkout url = %q", intent.CheckoutURL)
+	}
+}
+
+func TestStripeCheckoutProviderLiveSmoke(t *testing.T) {
+	if os.Getenv("SNAILMAIL_STRIPE_LIVE_SMOKE") != "true" {
+		t.Skip("set SNAILMAIL_STRIPE_LIVE_SMOKE=true to create a Stripe test-mode Checkout Session")
+	}
+	secretKey := os.Getenv("STRIPE_SECRET_KEY")
+	if secretKey == "" {
+		t.Skip("STRIPE_SECRET_KEY is required for live smoke testing")
+	}
+
+	provider := NewStripeCheckoutProvider(StripeCheckoutConfig{
+		SecretKey:  secretKey,
+		SuccessURL: "http://127.0.0.1:23235/payments/stripe/success?session_id={CHECKOUT_SESSION_ID}",
+		CancelURL:  "http://127.0.0.1:23235/payments/stripe/cancel",
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	intent, err := provider.CreatePaymentIntent(ctx, PaymentIntentRequest{
+		Amount:         Money{Currency: "USD", Cents: 348},
+		IdempotencyKey: "stripe-live-smoke-" + time.Now().UTC().Format("20060102T150405.000000000Z"),
+		ArtifactID:     "artifact_live_smoke",
+		ArtifactHash:   "hash_live_smoke",
+		PageCount:      1,
+	})
+	if err != nil {
+		t.Fatalf("create live checkout session: %v", err)
+	}
+	if intent.Provider != PaymentProviderStripe {
+		t.Fatalf("provider = %q, want %q", intent.Provider, PaymentProviderStripe)
+	}
+	if intent.ProviderCheckoutSessionID == "" {
+		t.Fatal("checkout session id should be returned")
+	}
+	if intent.CheckoutURL == "" {
+		t.Fatal("checkout url should be returned")
+	}
+	if intent.Amount.Cents != 348 || intent.Amount.Currency != "USD" {
+		t.Fatalf("amount = %#v", intent.Amount)
 	}
 }

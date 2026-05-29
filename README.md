@@ -5,7 +5,8 @@ An SSH-only terminal UI that turns keystrokes into **real USPS mail**.
 ## What exists today
 
 - SSH server powered by `charmbracelet/wish`
-- Bubble Tea TUI that lets you compose a letter and preview it
+- Bubble Tea TUI with an app-style shell, top-level write/account/checkout
+  tabs, compose flow, rendered preview, and payment review
 - Initial domain/app layers for draft preview data and letter lifecycle state
 - Storage interfaces plus an in-memory implementation for identity, drafts,
   letters, and events
@@ -23,8 +24,10 @@ An SSH-only terminal UI that turns keystrokes into **real USPS mail**.
   boundary
 - HTTP API entrypoint with `POST /webhooks/stripe` for Stripe CLI/dashboard
   webhook delivery
-- Final mail submission is currently **stubbed** (payment completion and mail
-  API submission are not wired yet)
+- Backend payment completion is wired through Stripe webhooks; final mail
+  submission is currently **stubbed** and the TUI account/history, receipt
+  email, return address, address validation, and payment-wait/resume surfaces
+  are not fully wired yet.
 
 ## Run locally
 
@@ -45,13 +48,17 @@ In another terminal:
 ssh -p 23234 localhost
 ```
 
-To preview the current rendering and payment-review work, compose a longer
-letter and advance to the preview screen. The preview shows PDF artifact
-metadata, generated page text, and a price quote; use left/right arrows to move
-between pages, then `ctrl+s` to review and `ctrl+s` again to create a payment
-intent. When connected with an SSH key, the payment intent is persisted with the
-saved letter and rendered artifact. With `SNAILMAIL_PAYMENT_PROVIDER=stripe`,
-the sent screen includes a hosted Stripe Checkout URL.
+To preview the current TUI, use `w`, `a`, and `c` outside text fields to move
+between write, account, and checkout surfaces. Compose a longer letter and
+advance to preview; the preview shows PDF artifact metadata, generated page
+text, and a price quote. Use left/right arrows to move between pages, then
+`ctrl+s` to review and `ctrl+s` again to create a payment intent. When connected
+with an SSH key, the payment intent is persisted with the saved letter and
+rendered artifact. With `SNAILMAIL_PAYMENT_PROVIDER=stripe`, the checkout screen
+includes a hosted Stripe Checkout URL.
+
+Local secrets can live in `.env.local`. The runtime loads `.env.local` before
+`.env`, and neither file should be committed.
 
 To run the webhook API locally:
 
@@ -63,13 +70,21 @@ Then forward Stripe test webhooks to it:
 
 ```bash
 stripe listen \
-  --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired \
-  --forward-to localhost:23235/webhooks/stripe
+  --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired,payment_intent.succeeded,payment_intent.payment_failed,payment_intent.canceled,payment_intent.processing \
+  --forward-to http://127.0.0.1:23235/webhooks/stripe
 ```
 
 Use the `whsec_...` value printed by that command as `STRIPE_WEBHOOK_SECRET`.
 The API and SSH app must use the same durable store for a webhook to find the
 payment intent created by the TUI.
+
+To verify Stripe credentials against the real test-mode API without charging a
+card, run the opt-in Checkout smoke test:
+
+```bash
+set -a; source .env.local; set +a
+SNAILMAIL_STRIPE_LIVE_SMOKE=true go test ./internal/app -run TestStripeCheckoutProviderLiveSmoke -count=1 -v
+```
 
 The local server accepts any SSH public key and uses its SHA256 fingerprint as a
 temporary account identity. If your SSH client has no key to offer, create one

@@ -25,7 +25,20 @@ type StoreHandle struct {
 }
 
 func LoadEnv() error {
-	return godotenv.Load()
+	var loadErr error
+	for _, filename := range []string{".env.local", ".env"} {
+		if _, err := os.Stat(filename); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			loadErr = errors.Join(loadErr, err)
+			continue
+		}
+		if err := godotenv.Load(filename); err != nil {
+			loadErr = errors.Join(loadErr, err)
+		}
+	}
+	return loadErr
 }
 
 func OpenStore(ctx context.Context) (StoreHandle, error) {

@@ -349,7 +349,8 @@ func Run(t *testing.T, factory Factory) {
 
 		intent := domain.NewPaymentIntent(user.ID, letter.ID, artifact.ID, "checkout-"+artifact.ContentHash)
 		intent.Provider = "fake"
-		intent.ProviderIntentID = "pi_fake_contract"
+		intent.ProviderIntentID = "cs_fake_contract"
+		intent.ProviderCheckoutSessionID = "cs_fake_contract"
 		intent.CheckoutURL = "https://checkout.example.test/pay"
 		intent.Status = domain.PaymentIntentRequiresConfirmation
 		intent.Currency = "USD"
@@ -372,7 +373,7 @@ func Run(t *testing.T, factory Factory) {
 		if err != nil {
 			t.Fatalf("get payment intent: %v", err)
 		}
-		if got.ProviderIntentID != "pi_fake_contract" {
+		if got.ProviderIntentID != "cs_fake_contract" {
 			t.Fatalf("provider intent id = %q", got.ProviderIntentID)
 		}
 		if got.CheckoutURL != "https://checkout.example.test/pay" {
@@ -385,12 +386,34 @@ func Run(t *testing.T, factory Factory) {
 		if got.ID != intent.ID {
 			t.Fatalf("intent id = %s, want %s", got.ID, intent.ID)
 		}
-		got, err = store.GetPaymentIntentByProviderIntent(ctx, "fake", "pi_fake_contract")
+		got, err = store.GetPaymentIntentByProviderIntent(ctx, "fake", "cs_fake_contract")
 		if err != nil {
 			t.Fatalf("get payment intent by provider intent: %v", err)
 		}
 		if got.ID != intent.ID {
 			t.Fatalf("provider lookup intent id = %s, want %s", got.ID, intent.ID)
+		}
+		got, err = store.GetPaymentIntentByProviderReference(ctx, "fake", "cs_fake_contract")
+		if err != nil {
+			t.Fatalf("get payment intent by checkout session reference: %v", err)
+		}
+		if got.ID != intent.ID {
+			t.Fatalf("checkout reference intent id = %s, want %s", got.ID, intent.ID)
+		}
+
+		withPaymentIntentRef, err := store.UpdatePaymentIntentProviderReferences(ctx, intent.ID, "cs_fake_contract", "pi_fake_contract")
+		if err != nil {
+			t.Fatalf("update payment provider references: %v", err)
+		}
+		if withPaymentIntentRef.ProviderPaymentIntentID != "pi_fake_contract" {
+			t.Fatalf("provider payment intent id = %q", withPaymentIntentRef.ProviderPaymentIntentID)
+		}
+		got, err = store.GetPaymentIntentByProviderReference(ctx, "fake", "pi_fake_contract")
+		if err != nil {
+			t.Fatalf("get payment intent by payment intent reference: %v", err)
+		}
+		if got.ID != intent.ID {
+			t.Fatalf("payment reference intent id = %s, want %s", got.ID, intent.ID)
 		}
 
 		updated, err := store.UpdatePaymentIntentStatus(ctx, intent.ID, domain.PaymentIntentAuthorized)
@@ -401,7 +424,9 @@ func Run(t *testing.T, factory Factory) {
 			t.Fatalf("updated status = %s, want %s", updated.Status, domain.PaymentIntentAuthorized)
 		}
 
-		event, err := store.CreatePaymentEvent(ctx, domain.NewPaymentEvent(updated, "evt_fake_contract", "payment_intent.authorized", domain.PaymentIntentAuthorized))
+		paymentEvent := domain.NewPaymentEvent(updated, "evt_fake_contract", "payment_intent.authorized", domain.PaymentIntentAuthorized)
+		paymentEvent.ProviderIntentID = "pi_fake_contract"
+		event, err := store.CreatePaymentEvent(ctx, paymentEvent)
 		if err != nil {
 			t.Fatalf("create payment event: %v", err)
 		}
@@ -415,7 +440,9 @@ func Run(t *testing.T, factory Factory) {
 		if gotEvent.ID != event.ID {
 			t.Fatalf("payment event id = %s, want %s", gotEvent.ID, event.ID)
 		}
-		_, err = store.CreatePaymentEvent(ctx, domain.NewPaymentEvent(updated, "evt_fake_contract", "payment_intent.authorized", domain.PaymentIntentAuthorized))
+		paymentEvent = domain.NewPaymentEvent(updated, "evt_fake_contract", "payment_intent.authorized", domain.PaymentIntentAuthorized)
+		paymentEvent.ProviderIntentID = "pi_fake_contract"
+		_, err = store.CreatePaymentEvent(ctx, paymentEvent)
 		if !errors.Is(err, storage.ErrConflict) {
 			t.Fatalf("duplicate payment event error = %v, want ErrConflict", err)
 		}
@@ -423,6 +450,8 @@ func Run(t *testing.T, factory Factory) {
 		duplicate := intent
 		duplicate.ID = ""
 		duplicate.ProviderIntentID = "pi_fake_contract_retry"
+		duplicate.ProviderCheckoutSessionID = "cs_fake_contract_retry"
+		duplicate.ProviderPaymentIntentID = ""
 		_, err = store.CreatePaymentIntent(ctx, duplicate)
 		if !errors.Is(err, storage.ErrConflict) {
 			t.Fatalf("duplicate idempotency error = %v, want ErrConflict", err)

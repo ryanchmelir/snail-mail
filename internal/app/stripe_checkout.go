@@ -101,13 +101,15 @@ func (p *StripeCheckoutProvider) CreatePaymentIntent(ctx context.Context, reques
 	}
 
 	return PaymentIntent{
-		ID:           out.ID,
-		Provider:     PaymentProviderStripe,
-		CheckoutURL:  out.URL,
-		Amount:       Money{Currency: currency, Cents: amount},
-		Status:       status,
-		ArtifactHash: request.ArtifactHash,
-		PageCount:    request.PageCount,
+		ID:                        out.ID,
+		Provider:                  PaymentProviderStripe,
+		ProviderCheckoutSessionID: out.ID,
+		ProviderPaymentIntentID:   out.PaymentIntent,
+		CheckoutURL:               out.URL,
+		Amount:                    Money{Currency: currency, Cents: amount},
+		Status:                    status,
+		ArtifactHash:              request.ArtifactHash,
+		PageCount:                 request.PageCount,
 	}, nil
 }
 
@@ -183,6 +185,7 @@ type stripeCheckoutSessionResponse struct {
 	ID            string `json:"id"`
 	Status        string `json:"status"`
 	PaymentStatus string `json:"payment_status"`
+	PaymentIntent string `json:"payment_intent"`
 	Currency      string `json:"currency"`
 	AmountTotal   int    `json:"amount_total"`
 	URL           string `json:"url"`

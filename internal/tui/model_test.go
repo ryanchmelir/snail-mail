@@ -100,6 +100,42 @@ func TestQQuitsOnNonEditingScreens(t *testing.T) {
 	}
 }
 
+func TestTopLevelTabsDoNotCaptureEditingText(t *testing.T) {
+	m := newTestModel()
+	m.step = stepFrom
+	m.fromName.Focus()
+
+	cmd := updateForTest(t, m, runeKey('a'))
+	if isQuitCmd(cmd) {
+		t.Fatal("account shortcut should not quit while editing")
+	}
+	if m.step != stepFrom {
+		t.Fatalf("step after typing a = %v, want %v", m.step, stepFrom)
+	}
+	if got := m.fromName.Value(); got != "a" {
+		t.Fatalf("from name after typing a = %q, want a", got)
+	}
+}
+
+func TestAccountTabReturnsToPreviousScreen(t *testing.T) {
+	m := newTestModel()
+	m.step = stepPreview
+	fillCompleteDraft(m)
+
+	updateForTest(t, m, runeKey('a'))
+	if m.step != stepAccount {
+		t.Fatalf("step after account shortcut = %v, want %v", m.step, stepAccount)
+	}
+	if view := m.View(); !strings.Contains(view, "mail history") {
+		t.Fatalf("account view missing history panel: %q", view)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyEsc))
+	if m.step != stepPreview {
+		t.Fatalf("step after esc from account = %v, want %v", m.step, stepPreview)
+	}
+}
+
 func TestCtrlCAlwaysQuits(t *testing.T) {
 	m := newTestModel()
 	m.step = stepBody
@@ -144,6 +180,62 @@ func TestViewDoesNotChangeStep(t *testing.T) {
 	}
 }
 
+func TestSplashLaunchLifecycle(t *testing.T) {
+	m := newTestModel()
+	m.showSplash = true
+	m.width = 80
+	m.height = 24
+
+	if cmd := m.Init(); cmd == nil {
+		t.Fatal("splash should schedule launch transition")
+	}
+	if view := m.View(); !strings.Contains(view, "stamps.sh") || strings.Contains(view, "w write") {
+		t.Fatalf("splash view should show only centered brand: %q", view)
+	}
+
+	updateForTest(t, m, launchReadyMsg{})
+	if m.showSplash {
+		t.Fatal("launch ready message should hide splash")
+	}
+	if view := m.View(); !strings.Contains(view, "w write") {
+		t.Fatalf("app view should render after splash: %q", view)
+	}
+}
+
+func TestAppShellHeightIsStableAcrossTabs(t *testing.T) {
+	m := newTestModel()
+	m.width = 80
+	m.height = 24
+	fillCompleteDraft(m)
+
+	m.step = stepWelcome
+	welcomeLines := renderedLines(m.View())
+
+	m.step = stepAccount
+	accountLines := renderedLines(m.View())
+
+	m.step = stepPreview
+	previewLines := renderedLines(m.View())
+
+	if len(welcomeLines) != m.height || len(accountLines) != m.height || len(previewLines) != m.height {
+		t.Fatalf("rendered heights = welcome %d, account %d, preview %d; want %d", len(welcomeLines), len(accountLines), len(previewLines), m.height)
+	}
+	if firstContentLine(welcomeLines) != firstContentLine(accountLines) || firstContentLine(welcomeLines) != firstContentLine(previewLines) {
+		t.Fatalf("app shell shifted between tabs:\nwelcome=%d account=%d preview=%d", firstContentLine(welcomeLines), firstContentLine(accountLines), firstContentLine(previewLines))
+	}
+}
+
+func TestTabAdvancesFromTextareaSteps(t *testing.T) {
+	m := newTestModel()
+	m.step = stepAddress
+	m.address.Focus()
+
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.step != stepBody {
+		t.Fatalf("step after tab from address = %v, want %v", m.step, stepBody)
+	}
+}
+
 func TestCtrlSFromPreviewTransitionsToReview(t *testing.T) {
 	m := newTestModel()
 	m.step = stepPreview
@@ -158,6 +250,20 @@ func TestCtrlSFromPreviewTransitionsToReview(t *testing.T) {
 	}
 	if view := m.View(); !strings.Contains(view, "Review") || !strings.Contains(view, "Price:") {
 		t.Fatalf("review view missing summary: %q", view)
+	}
+}
+
+func TestCheckoutTabOpensReviewForCompleteDraft(t *testing.T) {
+	m := newTestModel()
+	m.step = stepPreview
+	fillCompleteDraft(m)
+
+	updateForTest(t, m, runeKey('c'))
+	if m.step != stepReview {
+		t.Fatalf("step after checkout shortcut = %v, want %v", m.step, stepReview)
+	}
+	if view := m.View(); !strings.Contains(view, "Review") || !strings.Contains(view, "Payment: provider checkout") {
+		t.Fatalf("checkout tab view missing review details: %q", view)
 	}
 }
 
@@ -179,6 +285,26 @@ func TestCtrlSFromReviewCreatesPaymentIntentAndTransitionsToSent(t *testing.T) {
 	}
 	if view := m.View(); !strings.Contains(view, "Payment intent ready (fake)") {
 		t.Fatalf("sent view missing payment intent summary: %q", view)
+	}
+}
+
+func TestCheckoutURLDoesNotOverflowTerminalWidth(t *testing.T) {
+	m := newTestModel()
+	m.width = 80
+	m.height = 24
+	m.step = stepSent
+	m.checkoutReview.PaymentIntent = app.PaymentIntent{
+		ID:          "pi_test_long",
+		Provider:    "stripe",
+		Amount:      app.Money{Currency: "USD", Cents: 299},
+		Status:      app.PaymentIntentRequiresPaymentMethod,
+		CheckoutURL: "https://checkout.stripe.com/c/pay/cs_test_this_is_a_very_long_checkout_session_url_that_should_wrap_before_it_breaks_the_terminal_width",
+	}
+
+	for i, line := range renderedLines(m.View()) {
+		if got := lipgloss.Width(line); got > m.width {
+			t.Fatalf("line %d width = %d, want <= %d: %q", i, got, m.width, line)
+		}
 	}
 }
 
@@ -360,4 +486,17 @@ func isQuitCmd(cmd tea.Cmd) bool {
 
 	_, ok := cmd().(tea.QuitMsg)
 	return ok
+}
+
+func renderedLines(view string) []string {
+	return strings.Split(strings.TrimSuffix(view, "\n"), "\n")
+}
+
+func firstContentLine(lines []string) int {
+	for i, line := range lines {
+		if strings.TrimSpace(line) != "" {
+			return i
+		}
+	}
+	return -1
 }
