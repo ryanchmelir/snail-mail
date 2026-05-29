@@ -1,11 +1,15 @@
 package tui
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/ryanchmelir/snail-mail/internal/app"
+	"github.com/ryanchmelir/snail-mail/internal/storage/memory"
 )
 
 func TestQIsTextWhenEditing(t *testing.T) {
@@ -169,6 +173,44 @@ func TestCtrlSFromPreviewRequiresCompleteDraft(t *testing.T) {
 	}
 	if view := m.View(); !strings.Contains(view, "complete missing fields") {
 		t.Fatalf("preview missing incomplete status: %q", view)
+	}
+}
+
+func TestAutosavesDraftWhileEditing(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithDraftService(app.NewDraftService(store)),
+	)
+	m.step = stepFrom
+	m.fromName.Focus()
+
+	cmd := updateForTest(t, m, runeKey('q'))
+	if isQuitCmd(cmd) {
+		t.Fatal("editing should not quit")
+	}
+	if m.draftID == "" {
+		t.Fatal("draft id should be assigned after editing")
+	}
+	if !strings.Contains(m.autosaveStatus, "autosaved") {
+		t.Fatalf("autosave status = %q", m.autosaveStatus)
+	}
+
+	draft, err := store.GetDraft(context.Background(), m.draftID)
+	if err != nil {
+		t.Fatalf("get draft: %v", err)
+	}
+	if draft.UserID != user.ID {
+		t.Fatalf("draft user = %s, want %s", draft.UserID, user.ID)
+	}
+	if draft.Letter.FromName != "q" {
+		t.Fatalf("draft from name = %q, want q", draft.Letter.FromName)
 	}
 }
 

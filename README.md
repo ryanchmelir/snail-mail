@@ -9,6 +9,9 @@ An SSH-only terminal UI that turns keystrokes into **real USPS mail**.
 - Initial domain/app layers for draft preview data and letter lifecycle state
 - Storage interfaces plus an in-memory implementation for identity, drafts,
   letters, and events
+- Initial Postgres schema and storage adapter for durable persistence
+- SSH public-key fingerprint identity with local in-memory auto-enrollment and
+  draft autosave
 - “Send” is currently **stubbed** (no Stripe + no mail API yet)
 
 ## Run locally
@@ -30,12 +33,30 @@ In another terminal:
 ssh -p 23234 localhost
 ```
 
+The local server accepts any SSH public key and uses its SHA256 fingerprint as a
+temporary account identity. If your SSH client has no key to offer, create one
+with `ssh-keygen -t ed25519`.
+
+For invite-gated local access:
+
+```bash
+SNAILMAIL_REQUIRE_INVITE=true SNAILMAIL_INVITE_CODES=abc123 go run .
+ssh -p 23234 invite-abc123@localhost
+```
+
 ### Config
 
 Optional environment variables:
 
 - `SNAILMAIL_HOST` (default `0.0.0.0`)
 - `SNAILMAIL_PORT` (default `23234`)
+- `SNAILMAIL_STORAGE` (`memory` or `postgres`; defaults to `postgres` when a
+  database URL is present, otherwise `memory`)
+- `SNAILMAIL_DATABASE_URL` or `DATABASE_URL` for Postgres
+- `SNAILMAIL_RUN_MIGRATIONS` (default `true` for Postgres)
+- `SNAILMAIL_MIGRATIONS_DIR` (default `migrations`)
+- `SNAILMAIL_REQUIRE_INVITE` (default `false`)
+- `SNAILMAIL_INVITE_CODES` (comma-separated invite codes)
 
 The server stores an SSH host key at `.ssh/snailmail_ed25519` (created by Wish on first run).
 

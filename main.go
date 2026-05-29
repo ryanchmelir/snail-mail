@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -18,8 +20,14 @@ import (
 	"github.com/charmbracelet/wish/activeterm"
 	"github.com/charmbracelet/wish/bubbletea"
 	"github.com/charmbracelet/wish/logging"
+	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/joho/godotenv"
+	gossh "golang.org/x/crypto/ssh"
 
+	"github.com/ryanchmelir/snail-mail/internal/app"
+	"github.com/ryanchmelir/snail-mail/internal/storage"
+	"github.com/ryanchmelir/snail-mail/internal/storage/memory"
+	pgstore "github.com/ryanchmelir/snail-mail/internal/storage/postgres"
 	"github.com/ryanchmelir/snail-mail/internal/tui"
 )
 
@@ -33,12 +41,33 @@ func main() {
 
 	_ = os.MkdirAll(".ssh", 0o700)
 
+	store, closeStore, storageName, err := setupStore(context.Background())
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer closeStore()
+	log.Printf("snail-mail storage: %s", storageName)
+
+	identityService := app.NewIdentityService(store)
+	draftService := app.NewDraftService(store)
+	invitePolicy := app.NewInvitePolicy(envBool("SNAILMAIL_REQUIRE_INVITE", false), envCSV("SNAILMAIL_INVITE_CODES"))
+
 	srv, err := wish.NewServer(
 		wish.WithAddress(addr),
 		wish.WithHostKeyPath(".ssh/snailmail_ed25519"),
+		ssh.PublicKeyAuth(func(ctx ssh.Context, key ssh.PublicKey) bool {
+			return authorizePublicKey(ctx, store, invitePolicy, key)
+		}),
 		wish.WithMiddleware(
 			bubbletea.Middleware(func(s ssh.Session) (tea.Model, []tea.ProgramOption) {
-				return tui.NewModel(s), []tea.ProgramOption{tea.WithAltScreen()}
+				opts := []tui.Option{tui.WithDraftService(draftService)}
+				identity, err := identityService.ResolveSSHUser(s.Context(), sshFingerprint(s))
+				if err != nil {
+					log.Printf("ssh identity unavailable: %v", err)
+				} else {
+					opts = append(opts, tui.WithSessionIdentity(identity))
+				}
+				return tui.NewModel(s, opts...), []tea.ProgramOption{tea.WithAltScreen()}
 			}),
 			activeterm.Middleware(),
 			logging.Middleware(),
@@ -71,11 +100,116 @@ func main() {
 	}
 }
 
+func authorizePublicKey(ctx ssh.Context, store storage.Store, invitePolicy app.InvitePolicy, key ssh.PublicKey) bool {
+	if key == nil {
+		return false
+	}
+	if !invitePolicy.Required {
+		return true
+	}
+
+	fingerprint := gossh.FingerprintSHA256(key)
+	_, err := store.GetUserBySSHFingerprint(ctx, fingerprint)
+	if err == nil {
+		return true
+	}
+	if err != nil && !errors.Is(err, storage.ErrNotFound) {
+		log.Printf("ssh auth rejected after identity lookup failure: %v", err)
+		return false
+	}
+	if invitePolicy.AllowsUser(ctx.User()) {
+		return true
+	}
+
+	log.Printf("ssh auth rejected: invite required for %s", fingerprint)
+	return false
+}
+
+func setupStore(ctx context.Context) (storage.Store, func() error, string, error) {
+	backend := envString("SNAILMAIL_STORAGE", "")
+	databaseURL := envString("SNAILMAIL_DATABASE_URL", envString("DATABASE_URL", ""))
+	if backend == "" {
+		if databaseURL != "" {
+			backend = "postgres"
+		} else {
+			backend = "memory"
+		}
+	}
+
+	switch backend {
+	case "memory":
+		return memory.NewStore(), func() error { return nil }, "memory", nil
+	case "postgres":
+		if databaseURL == "" {
+			return nil, nil, "", errors.New("postgres storage requires SNAILMAIL_DATABASE_URL or DATABASE_URL")
+		}
+		db, err := sql.Open("pgx", databaseURL)
+		if err != nil {
+			return nil, nil, "", err
+		}
+		if err := db.PingContext(ctx); err != nil {
+			_ = db.Close()
+			return nil, nil, "", err
+		}
+		if envBool("SNAILMAIL_RUN_MIGRATIONS", true) {
+			dir := envString("SNAILMAIL_MIGRATIONS_DIR", "migrations")
+			if err := pgstore.RunMigrations(ctx, db, dir); err != nil {
+				_ = db.Close()
+				return nil, nil, "", err
+			}
+		}
+		return pgstore.NewStore(db), db.Close, "postgres", nil
+	default:
+		return nil, nil, "", fmt.Errorf("unknown SNAILMAIL_STORAGE %q", backend)
+	}
+}
+
+func sshFingerprint(s ssh.Session) string {
+	key := s.PublicKey()
+	if key == nil {
+		return ""
+	}
+	return gossh.FingerprintSHA256(key)
+}
+
 func envString(key, fallback string) string {
 	if v, ok := os.LookupEnv(key); ok && v != "" {
 		return v
 	}
 	return fallback
+}
+
+func envBool(key string, fallback bool) bool {
+	v, ok := os.LookupEnv(key)
+	if !ok || strings.TrimSpace(v) == "" {
+		return fallback
+	}
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return fallback
+	}
+}
+
+func envCSV(key string) []string {
+	raw := envString(key, "")
+	if raw == "" {
+		return nil
+	}
+
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		out = append(out, part)
+	}
+	return out
 }
 
 func envInt(key string, fallback int) int {
@@ -87,4 +221,3 @@ func envInt(key string, fallback int) int {
 	}
 	return fallback
 }
-

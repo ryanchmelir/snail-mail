@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 	wishtea "github.com/charmbracelet/wish/bubbletea"
 
 	"github.com/ryanchmelir/snail-mail/internal/app"
+	"github.com/ryanchmelir/snail-mail/internal/domain"
 )
 
 type step int
@@ -38,13 +40,38 @@ type Model struct {
 	toName   textinput.Model
 	address  textarea.Model
 	body     textarea.Model
+
+	userID         domain.UserID
+	sessionLabel   string
+	draftID        domain.DraftID
+	draftService   *app.DraftService
+	autosaveStatus string
 }
 
-func NewModel(s ssh.Session) *Model {
-	return newModel(wishtea.MakeRenderer(s))
+type Option func(*Model)
+
+func WithSessionIdentity(identity app.SessionIdentity) Option {
+	return func(m *Model) {
+		m.userID = identity.User.ID
+		if identity.NewUser {
+			m.sessionLabel = fmt.Sprintf("acct %s linked", identity.User.ID)
+			return
+		}
+		m.sessionLabel = fmt.Sprintf("acct %s", identity.User.ID)
+	}
 }
 
-func newModel(r *lipgloss.Renderer) *Model {
+func WithDraftService(service *app.DraftService) Option {
+	return func(m *Model) {
+		m.draftService = service
+	}
+}
+
+func NewModel(s ssh.Session, opts ...Option) *Model {
+	return newModel(wishtea.MakeRenderer(s), opts...)
+}
+
+func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 	if r == nil {
 		r = lipgloss.DefaultRenderer()
 	}
@@ -75,7 +102,7 @@ func newModel(r *lipgloss.Renderer) *Model {
 	body.FocusedStyle.CursorLine = r.NewStyle().Background(lipgloss.Color("236"))
 	body.KeyMap.InsertNewline.SetEnabled(true)
 
-	return &Model{
+	m := &Model{
 		r:        r,
 		step:     stepWelcome,
 		fromName: inp("Ada Lovelace"),
@@ -83,6 +110,10 @@ func newModel(r *lipgloss.Renderer) *Model {
 		address:  addr,
 		body:     body,
 	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
 }
 
 func (m *Model) Init() tea.Cmd {
@@ -148,6 +179,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case stepBody:
 		m.body, cmd = m.body.Update(msg)
 	}
+	if _, ok := msg.(tea.KeyMsg); ok && m.editing() {
+		m.saveDraft()
+	}
 	return m, cmd
 }
 
@@ -162,6 +196,9 @@ func (m *Model) View() string {
 		BorderForeground(lipgloss.Color("238"))
 
 	header := lipgloss.JoinVertical(lipgloss.Left, title, sub, m.stepper())
+	if session := m.sessionText(); session != "" {
+		header = lipgloss.JoinVertical(lipgloss.Left, title, sub, session, m.stepper())
+	}
 	footer := muted.Render(m.statusText())
 
 	page := lipgloss.JoinVertical(lipgloss.Left, header, "", m.viewBody(box), "", footer)
@@ -193,15 +230,20 @@ func (m *Model) viewBody(box lipgloss.Style) string {
 }
 
 func (m *Model) statusText() string {
+	prefix := ""
+	if m.autosaveStatus != "" && m.editing() {
+		prefix = m.autosaveStatus + " • "
+	}
+
 	switch m.step {
 	case stepWelcome:
 		return "enter start • q quit"
 	case stepFrom:
-		return "enter next • ctrl+c quit"
+		return prefix + "enter next • ctrl+c quit"
 	case stepTo:
-		return "enter next • esc back • ctrl+c quit"
+		return prefix + "enter next • esc back • ctrl+c quit"
 	case stepAddress, stepBody:
-		return "ctrl+n next • esc back • ctrl+c quit"
+		return prefix + "ctrl+n next • esc back • ctrl+c quit"
 	case stepPreview:
 		if !m.draftPreview().Complete() {
 			return "esc edit • complete missing fields • q quit"
@@ -216,6 +258,21 @@ func (m *Model) statusText() string {
 
 func (m *Model) qQuits() bool {
 	return m.step == stepWelcome || m.step == stepPreview || m.step == stepSent
+}
+
+func (m *Model) editing() bool {
+	return m.step == stepFrom || m.step == stepTo || m.step == stepAddress || m.step == stepBody
+}
+
+func (m *Model) sessionText() string {
+	var parts []string
+	if m.sessionLabel != "" {
+		parts = append(parts, m.sessionLabel)
+	}
+	if m.autosaveStatus != "" && !m.editing() {
+		parts = append(parts, m.autosaveStatus)
+	}
+	return strings.Join(parts, " • ")
 }
 
 func (m *Model) next() {
@@ -267,6 +324,33 @@ func (m *Model) draftPreview() app.DraftPreview {
 		Address:  m.address.Value(),
 		Body:     m.body.Value(),
 	})
+}
+
+func (m *Model) saveDraft() {
+	if m.draftService == nil || m.userID == "" || !m.hasDraftContent() {
+		return
+	}
+
+	draft, err := m.draftService.SaveDraft(context.Background(), m.userID, m.draftID, app.DraftInput{
+		FromName: m.fromName.Value(),
+		ToName:   m.toName.Value(),
+		Address:  m.address.Value(),
+		Body:     m.body.Value(),
+	})
+	if err != nil {
+		m.autosaveStatus = "autosave failed"
+		return
+	}
+
+	m.draftID = draft.ID
+	m.autosaveStatus = "autosaved " + string(draft.ID)
+}
+
+func (m *Model) hasDraftContent() bool {
+	return strings.TrimSpace(m.fromName.Value()) != "" ||
+		strings.TrimSpace(m.toName.Value()) != "" ||
+		strings.TrimSpace(m.address.Value()) != "" ||
+		strings.TrimSpace(m.body.Value()) != ""
 }
 
 func clamp(v, lo, hi int) int {

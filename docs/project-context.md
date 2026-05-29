@@ -95,13 +95,26 @@ Slice 2: persistence and identity foundation.
   and events.
 - Added an in-memory storage implementation with tests for identity lookup,
   revocation, draft updates, event listing, and cross-user overwrite protection.
+- Wired the live SSH server to accept public-key authentication, derive the
+  SHA256 key fingerprint, and auto-enroll a volatile user in memory.
+- Added draft autosave from the TUI through `app.DraftService`.
+- Added `migrations/0001_initial.sql` for users, SSH identities, drafts,
+  letters, and mail events.
+- Added `internal/storage/postgres` as a `database/sql` implementation of
+  `storage.Store`.
+- Added configurable runtime storage: `memory` for local/dev and `postgres`
+  when `SNAILMAIL_DATABASE_URL` or `DATABASE_URL` is configured.
+- Added startup migrations for Postgres via `SNAILMAIL_RUN_MIGRATIONS`.
+- Added initial invite-code gating: when `SNAILMAIL_REQUIRE_INVITE=true`,
+  unknown SSH keys must use an invite code as the SSH username, while known keys
+  can reconnect.
 
 ## Next Slice
 
 Continue Slice 2 with durable persistence and live identity hookup:
 
-- Add a Postgres implementation of `storage.Store`.
-- Add migrations for users, SSH identities, drafts, letters, and mail events.
-- Wire the SSH session fingerprint into an application identity lookup path.
-- Add draft autosave through the storage boundary.
+- Deploy and exercise the Postgres path against a real database.
+- Move invite codes from env config into durable invite records.
+- Consume/track invite use instead of treating codes as reusable.
+- Add visible recovery for autosave failures.
 - Keep the TUI calling app services; do not let it talk directly to storage.

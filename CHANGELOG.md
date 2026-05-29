@@ -14,10 +14,20 @@
 - Added user, SSH identity, draft, and mail event domain primitives.
 - Added `internal/app` with a compose preview use case for turning raw TUI input
   into domain-backed preview data.
+- Added `internal/app` identity and draft services for SSH key based user
+  lookup and draft autosave.
 - Added `internal/storage` with a persistence boundary for users, SSH
   identities, drafts, letters, and mail events.
 - Added `internal/storage/memory` as a local/test implementation of the storage
   boundary.
+- Added `migrations/0001_initial.sql` for the first durable Postgres schema.
+- Added `internal/storage/postgres` as a `database/sql` Postgres implementation
+  of `storage.Store`.
+- Added configurable runtime storage with `SNAILMAIL_STORAGE`,
+  `SNAILMAIL_DATABASE_URL`, and startup migrations.
+- Added invite-code policy helpers and initial SSH invite gating for unknown
+  keys.
+- Added `.env.example`.
 - Added domain and app unit tests.
 - Added storage tests for identity lookup, identity revocation, draft updates,
   letter events, and cross-user overwrite protection.
@@ -32,6 +42,11 @@
   state during render.
 - Wired the TUI preview through the app layer instead of local ad hoc trimming
   and placeholder logic.
+- Wired the live SSH server to accept public-key auth, fingerprint keys, and
+  auto-enroll users in the in-memory store.
+- Wired TUI draft edits through `app.DraftService` for autosave.
+- Wired Postgres storage behind the existing app/storage boundary when a
+  database URL is configured.
 
 ### Fixed
 

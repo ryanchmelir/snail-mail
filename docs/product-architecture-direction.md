@@ -153,6 +153,16 @@ The prototype is intentionally small:
 - `internal/app` owns the first compose preview use case consumed by the TUI.
 - `internal/storage` defines the persistence boundary, with an in-memory
   implementation for tests and local composition.
+- `internal/storage/postgres` contains the first durable storage adapter, backed
+  by `migrations/0001_initial.sql`.
+- The local server accepts SSH public-key auth, derives the key's SHA256
+  fingerprint, auto-enrolls a volatile in-memory user, and autosaves drafts
+  through the app/storage boundary.
+- Runtime storage is configurable with `SNAILMAIL_STORAGE=memory|postgres`; a
+  configured database URL selects Postgres automatically.
+- Invite gating can be enabled with `SNAILMAIL_REQUIRE_INVITE=true` and
+  comma-separated `SNAILMAIL_INVITE_CODES`. Unknown SSH keys must connect with
+  an invite code as the SSH username, while known keys can reconnect.
 - The TUI is an in-memory paged wizard: welcome, from, to, address, body,
   preview, sent.
 - There is no durable database, auth flow, payment, rendering pipeline, address
@@ -184,7 +194,7 @@ at once. That is fine for a demo and dangerous for production.
 
 ### Bugs Found During Initial Assessment
 
-Resolved in Slice 0:
+Resolved so far:
 
 - `q` no longer quits globally while typing in text inputs or textareas.
 - Status text is derived from the current step before render, so the footer no
@@ -195,6 +205,9 @@ Resolved in Slice 0:
   still used to create the terminal renderer.
 - Preview now shows required missing fields, and the stub send action will not
   advance while required fields are missing.
+- SSH sessions now receive an app-level identity when a public key is presented.
+- Draft edits autosave through `app.DraftService` instead of directly from the
+  TUI to storage.
 
 Still open:
 
@@ -202,15 +215,17 @@ Still open:
   fulfillment, or idempotency. It is clearly stubbed, but this must not survive
   into any paid flow.
 - The body preview can overflow the viewport and is not scrollable.
-- There is no identity or authorization behavior attached to the SSH connection
-  yet.
+- Identity is currently auto-enrolled from any public key and stored in memory;
+  invite enforcement, account linking, revocation UI, and durable identity are
+  still future work.
 
 ### Production Gaps
 
-- User and SSH identity domain/storage primitives exist, but there is no
-  authenticated SSH enrollment or account linking flow yet.
+- User and SSH identity domain/storage primitives exist, and the local SSH flow
+  auto-enrolls public keys. There is no invite enforcement or account linking
+  flow yet.
 - Storage interfaces and an in-memory implementation exist, but there is no
-  durable database for drafts, rendered artifacts, payments, or sent letters.
+  runtime configuration for the durable Postgres adapter yet.
 - Lifecycle state transitions exist in the domain package, but are not yet
   persisted or enforced across workers/jobs.
 - No job queue for fulfillment.
@@ -490,9 +505,15 @@ Production readiness checks:
   and events.
 - Completed: add storage tests covering identity lookup/revocation, draft
   updates, letter events, and cross-user overwrite protection.
-- Remaining: add durable Postgres implementation.
-- Remaining: add draft autosave.
-- Remaining: add account bootstrap and SSH key linking in the live SSH flow.
+- Completed: wire SSH public-key fingerprints into app-level identity lookup.
+- Completed: add draft autosave through the app/storage boundary.
+- Completed: add initial durable Postgres schema and storage implementation.
+- Completed: wire configurable runtime storage with optional Postgres
+  migrations.
+- Completed: add initial invite-code enforcement for unknown SSH keys.
+- Remaining: deploy Postgres in the target environment.
+- Remaining: add account bootstrap, durable invite records, invite consumption,
+  and account linking in the live SSH flow.
 
 ### Slice 3: Rendering
 

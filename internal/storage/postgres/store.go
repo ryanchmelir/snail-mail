@@ -1,0 +1,430 @@
+package postgres
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/ryanchmelir/snail-mail/internal/domain"
+	"github.com/ryanchmelir/snail-mail/internal/storage"
+)
+
+type Store struct {
+	db  *sql.DB
+	now func() time.Time
+}
+
+var _ storage.Store = (*Store)(nil)
+
+func NewStore(db *sql.DB) *Store {
+	return NewStoreWithClock(db, func() time.Time {
+		return time.Now().UTC()
+	})
+}
+
+func NewStoreWithClock(db *sql.DB, now func() time.Time) *Store {
+	if now == nil {
+		now = func() time.Time { return time.Now().UTC() }
+	}
+	return &Store{db: db, now: now}
+}
+
+func (s *Store) CreateUser(ctx context.Context) (domain.User, error) {
+	now := s.now()
+	user := domain.User{
+		ID:        domain.UserID(newID("user")),
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO users (id, created_at, updated_at)
+		VALUES ($1, $2, $3)
+	`, user.ID, user.CreatedAt, user.UpdatedAt)
+	if err != nil {
+		return domain.User{}, err
+	}
+	return user, nil
+}
+
+func (s *Store) GetUser(ctx context.Context, id domain.UserID) (domain.User, error) {
+	var user domain.User
+	err := s.db.QueryRowContext(ctx, `
+		SELECT id, created_at, updated_at
+		FROM users
+		WHERE id = $1
+	`, id).Scan(&user.ID, &user.CreatedAt, &user.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.User{}, storage.ErrNotFound
+	}
+	if err != nil {
+		return domain.User{}, err
+	}
+	return user, nil
+}
+
+func (s *Store) LinkSSHIdentity(ctx context.Context, identity domain.SSHIdentity) (domain.SSHIdentity, error) {
+	fingerprint := normalizeFingerprint(identity.Fingerprint)
+	if fingerprint == "" || identity.UserID == "" {
+		return domain.SSHIdentity{}, storage.ErrInvalidArgument
+	}
+
+	now := s.now()
+	identity.Fingerprint = fingerprint
+	identity.CreatedAt = now
+	identity.LastSeenAt = now
+
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO ssh_identities (fingerprint, user_id, revoked, created_at, last_seen_at)
+		VALUES ($1, $2, $3, $4, $5)
+	`, identity.Fingerprint, identity.UserID, identity.Revoked, identity.CreatedAt, identity.LastSeenAt)
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.SSHIdentity{}, storage.ErrConflict
+		}
+		return domain.SSHIdentity{}, err
+	}
+	return identity, nil
+}
+
+func (s *Store) RevokeSSHIdentity(ctx context.Context, fingerprint string) error {
+	fingerprint = normalizeFingerprint(fingerprint)
+	if fingerprint == "" {
+		return storage.ErrInvalidArgument
+	}
+
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE ssh_identities
+		SET revoked = TRUE
+		WHERE fingerprint = $1
+	`, fingerprint)
+	if err != nil {
+		return err
+	}
+	return notFoundOnZeroRows(result)
+}
+
+func (s *Store) GetUserBySSHFingerprint(ctx context.Context, fingerprint string) (domain.User, error) {
+	fingerprint = normalizeFingerprint(fingerprint)
+	if fingerprint == "" {
+		return domain.User{}, storage.ErrInvalidArgument
+	}
+
+	var user domain.User
+	err := s.db.QueryRowContext(ctx, `
+		SELECT u.id, u.created_at, u.updated_at
+		FROM users u
+		JOIN ssh_identities i ON i.user_id = u.id
+		WHERE i.fingerprint = $1
+		  AND i.revoked = FALSE
+	`, fingerprint).Scan(&user.ID, &user.CreatedAt, &user.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.User{}, storage.ErrNotFound
+	}
+	if err != nil {
+		return domain.User{}, err
+	}
+	return user, nil
+}
+
+func (s *Store) SaveDraft(ctx context.Context, draft domain.Draft) (domain.Draft, error) {
+	if draft.UserID == "" {
+		return domain.Draft{}, storage.ErrInvalidArgument
+	}
+
+	now := s.now()
+	if draft.ID == "" {
+		draft.ID = domain.DraftID(newID("draft"))
+		draft.CreatedAt = now
+	} else {
+		existing, err := s.GetDraft(ctx, draft.ID)
+		if err != nil && !errors.Is(err, storage.ErrNotFound) {
+			return domain.Draft{}, err
+		}
+		if err == nil {
+			if existing.UserID != draft.UserID {
+				return domain.Draft{}, storage.ErrConflict
+			}
+			draft.CreatedAt = existing.CreatedAt
+		} else {
+			draft.CreatedAt = now
+		}
+	}
+	draft.UpdatedAt = now
+	draft.Letter.UserID = draft.UserID
+
+	addressLines, err := marshalAddressLines(draft.Letter.ToAddress)
+	if err != nil {
+		return domain.Draft{}, err
+	}
+
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO drafts (id, user_id, letter_state, from_name, to_name, to_address_lines, body, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9)
+		ON CONFLICT (id) DO UPDATE SET
+			letter_state = EXCLUDED.letter_state,
+			from_name = EXCLUDED.from_name,
+			to_name = EXCLUDED.to_name,
+			to_address_lines = EXCLUDED.to_address_lines,
+			body = EXCLUDED.body,
+			updated_at = EXCLUDED.updated_at
+	`, draft.ID, draft.UserID, draft.Letter.State, draft.Letter.FromName, draft.Letter.ToName, addressLines, draft.Letter.Body, draft.CreatedAt, draft.UpdatedAt)
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.Draft{}, storage.ErrNotFound
+		}
+		return domain.Draft{}, err
+	}
+	return draft, nil
+}
+
+func (s *Store) GetDraft(ctx context.Context, id domain.DraftID) (domain.Draft, error) {
+	var (
+		draft        domain.Draft
+		state        string
+		addressLines []byte
+	)
+
+	err := s.db.QueryRowContext(ctx, `
+		SELECT id, user_id, letter_state, from_name, to_name, to_address_lines, body, created_at, updated_at
+		FROM drafts
+		WHERE id = $1
+	`, id).Scan(
+		&draft.ID,
+		&draft.UserID,
+		&state,
+		&draft.Letter.FromName,
+		&draft.Letter.ToName,
+		&addressLines,
+		&draft.Letter.Body,
+		&draft.CreatedAt,
+		&draft.UpdatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Draft{}, storage.ErrNotFound
+	}
+	if err != nil {
+		return domain.Draft{}, err
+	}
+
+	address, err := unmarshalAddress(addressLines)
+	if err != nil {
+		return domain.Draft{}, err
+	}
+	draft.Letter.State = domain.LetterState(state)
+	draft.Letter.UserID = draft.UserID
+	draft.Letter.ToAddress = address
+	return draft, nil
+}
+
+func (s *Store) SaveLetter(ctx context.Context, letter domain.Letter) (domain.Letter, error) {
+	if letter.UserID == "" || !letter.State.Valid() {
+		return domain.Letter{}, storage.ErrInvalidArgument
+	}
+
+	now := s.now()
+	if letter.ID == "" {
+		letter.ID = domain.LetterID(newID("letter"))
+		letter.CreatedAt = now
+	} else {
+		existing, err := s.GetLetter(ctx, letter.ID)
+		if err != nil && !errors.Is(err, storage.ErrNotFound) {
+			return domain.Letter{}, err
+		}
+		if err == nil {
+			if existing.UserID != letter.UserID {
+				return domain.Letter{}, storage.ErrConflict
+			}
+			letter.CreatedAt = existing.CreatedAt
+		} else {
+			letter.CreatedAt = now
+		}
+	}
+	letter.UpdatedAt = now
+
+	addressLines, err := marshalAddressLines(letter.ToAddress)
+	if err != nil {
+		return domain.Letter{}, err
+	}
+
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO letters (id, user_id, state, from_name, to_name, to_address_lines, body, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9)
+		ON CONFLICT (id) DO UPDATE SET
+			state = EXCLUDED.state,
+			from_name = EXCLUDED.from_name,
+			to_name = EXCLUDED.to_name,
+			to_address_lines = EXCLUDED.to_address_lines,
+			body = EXCLUDED.body,
+			updated_at = EXCLUDED.updated_at
+	`, letter.ID, letter.UserID, letter.State, letter.FromName, letter.ToName, addressLines, letter.Body, letter.CreatedAt, letter.UpdatedAt)
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.Letter{}, storage.ErrNotFound
+		}
+		return domain.Letter{}, err
+	}
+	return letter, nil
+}
+
+func (s *Store) GetLetter(ctx context.Context, id domain.LetterID) (domain.Letter, error) {
+	var (
+		letter       domain.Letter
+		state        string
+		addressLines []byte
+	)
+
+	err := s.db.QueryRowContext(ctx, `
+		SELECT id, user_id, state, from_name, to_name, to_address_lines, body, created_at, updated_at
+		FROM letters
+		WHERE id = $1
+	`, id).Scan(
+		&letter.ID,
+		&letter.UserID,
+		&state,
+		&letter.FromName,
+		&letter.ToName,
+		&addressLines,
+		&letter.Body,
+		&letter.CreatedAt,
+		&letter.UpdatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Letter{}, storage.ErrNotFound
+	}
+	if err != nil {
+		return domain.Letter{}, err
+	}
+
+	address, err := unmarshalAddress(addressLines)
+	if err != nil {
+		return domain.Letter{}, err
+	}
+	letter.State = domain.LetterState(state)
+	letter.ToAddress = address
+	return letter, nil
+}
+
+func (s *Store) AppendMailEvent(ctx context.Context, event domain.MailEvent) (domain.MailEvent, error) {
+	if event.LetterID == "" || event.Type == "" {
+		return domain.MailEvent{}, storage.ErrInvalidArgument
+	}
+
+	letter, err := s.GetLetter(ctx, event.LetterID)
+	if err != nil {
+		return domain.MailEvent{}, err
+	}
+	if event.UserID == "" {
+		event.UserID = letter.UserID
+	}
+	if event.UserID != letter.UserID {
+		return domain.MailEvent{}, storage.ErrInvalidArgument
+	}
+
+	event.ID = domain.MailEventID(newID("event"))
+	event.CreatedAt = s.now()
+
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO mail_events (id, letter_id, user_id, type, from_state, to_state, message, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+	`, event.ID, event.LetterID, event.UserID, event.Type, event.FromState, event.ToState, event.Message, event.CreatedAt)
+	if err != nil {
+		return domain.MailEvent{}, err
+	}
+	return event, nil
+}
+
+func (s *Store) ListMailEvents(ctx context.Context, letterID domain.LetterID) ([]domain.MailEvent, error) {
+	if _, err := s.GetLetter(ctx, letterID); err != nil {
+		return nil, err
+	}
+
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, letter_id, user_id, type, from_state, to_state, message, created_at
+		FROM mail_events
+		WHERE letter_id = $1
+		ORDER BY created_at ASC
+	`, letterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var events []domain.MailEvent
+	for rows.Next() {
+		var event domain.MailEvent
+		err := rows.Scan(
+			&event.ID,
+			&event.LetterID,
+			&event.UserID,
+			&event.Type,
+			&event.FromState,
+			&event.ToState,
+			&event.Message,
+			&event.CreatedAt,
+		)
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, event)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return events, nil
+}
+
+func marshalAddressLines(address domain.Address) (string, error) {
+	b, err := json.Marshal(address.Lines())
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+func unmarshalAddress(raw []byte) (domain.Address, error) {
+	var lines []string
+	if err := json.Unmarshal(raw, &lines); err != nil {
+		return domain.Address{}, err
+	}
+	return domain.NewAddressLines(lines), nil
+}
+
+func notFoundOnZeroRows(result sql.Result) error {
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return storage.ErrNotFound
+	}
+	return nil
+}
+
+func isConstraintError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "constraint") ||
+		strings.Contains(msg, "duplicate key") ||
+		strings.Contains(msg, "foreign key")
+}
+
+func normalizeFingerprint(fingerprint string) string {
+	return strings.TrimSpace(fingerprint)
+}
+
+func newID(prefix string) string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(fmt.Sprintf("generate %s id: %v", prefix, err))
+	}
+	return prefix + "_" + hex.EncodeToString(b[:])
+}
