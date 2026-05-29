@@ -139,6 +139,7 @@ func (s *CheckoutService) CreatePaymentIntentForUser(ctx context.Context, userID
 	stored := domain.NewPaymentIntent(userID, letter.ID, artifact.ID, idempotencyKey)
 	stored.Provider = providerIntent.Provider
 	stored.ProviderIntentID = providerIntent.ID
+	stored.CheckoutURL = providerIntent.CheckoutURL
 	stored.Status = domain.PaymentIntentStatus(providerIntent.Status)
 	stored.Currency = providerIntent.Amount.Currency
 	stored.AmountCents = providerIntent.Amount.Cents
@@ -175,6 +176,7 @@ func checkoutReviewFromStored(review SendReview, stored domain.PaymentIntent) Ch
 		PaymentIntent: PaymentIntent{
 			ID:           stored.ProviderIntentID,
 			Provider:     stored.Provider,
+			CheckoutURL:  stored.CheckoutURL,
 			Amount:       Money{Currency: stored.Currency, Cents: stored.AmountCents},
 			Status:       PaymentIntentStatus(stored.Status),
 			ArtifactHash: stored.ArtifactHash,

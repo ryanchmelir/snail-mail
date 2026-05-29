@@ -294,6 +294,7 @@ func Run(t *testing.T, factory Factory) {
 		intent := domain.NewPaymentIntent(user.ID, letter.ID, artifact.ID, "checkout-"+artifact.ContentHash)
 		intent.Provider = "fake"
 		intent.ProviderIntentID = "pi_fake_contract"
+		intent.CheckoutURL = "https://checkout.example.test/pay"
 		intent.Status = domain.PaymentIntentRequiresConfirmation
 		intent.Currency = "USD"
 		intent.AmountCents = 299
@@ -317,6 +318,9 @@ func Run(t *testing.T, factory Factory) {
 		}
 		if got.ProviderIntentID != "pi_fake_contract" {
 			t.Fatalf("provider intent id = %q", got.ProviderIntentID)
+		}
+		if got.CheckoutURL != "https://checkout.example.test/pay" {
+			t.Fatalf("checkout url = %q", got.CheckoutURL)
 		}
 		got, err = store.GetPaymentIntentByIdempotencyKey(ctx, user.ID, intent.IdempotencyKey)
 		if err != nil {

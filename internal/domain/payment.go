@@ -7,12 +7,14 @@ type PaymentEventID string
 type PaymentIntentStatus string
 
 const (
-	PaymentIntentRequiresConfirmation PaymentIntentStatus = "requires_confirmation"
-	PaymentIntentRequiresAction       PaymentIntentStatus = "requires_action"
-	PaymentIntentAuthorized           PaymentIntentStatus = "authorized"
-	PaymentIntentSucceeded            PaymentIntentStatus = "succeeded"
-	PaymentIntentFailed               PaymentIntentStatus = "failed"
-	PaymentIntentCanceled             PaymentIntentStatus = "canceled"
+	PaymentIntentRequiresPaymentMethod PaymentIntentStatus = "requires_payment_method"
+	PaymentIntentRequiresConfirmation  PaymentIntentStatus = "requires_confirmation"
+	PaymentIntentRequiresAction        PaymentIntentStatus = "requires_action"
+	PaymentIntentAuthorized            PaymentIntentStatus = "authorized"
+	PaymentIntentProcessing            PaymentIntentStatus = "processing"
+	PaymentIntentSucceeded             PaymentIntentStatus = "succeeded"
+	PaymentIntentFailed                PaymentIntentStatus = "failed"
+	PaymentIntentCanceled              PaymentIntentStatus = "canceled"
 )
 
 type PaymentIntent struct {
@@ -23,6 +25,7 @@ type PaymentIntent struct {
 	IdempotencyKey   string
 	Provider         string
 	ProviderIntentID string
+	CheckoutURL      string
 	Status           PaymentIntentStatus
 	Currency         string
 	AmountCents      int
@@ -66,12 +69,14 @@ func (s PaymentIntentStatus) Paid() bool {
 }
 
 var allPaymentIntentStatuses = map[PaymentIntentStatus]struct{}{
-	PaymentIntentRequiresConfirmation: {},
-	PaymentIntentRequiresAction:       {},
-	PaymentIntentAuthorized:           {},
-	PaymentIntentSucceeded:            {},
-	PaymentIntentFailed:               {},
-	PaymentIntentCanceled:             {},
+	PaymentIntentRequiresPaymentMethod: {},
+	PaymentIntentRequiresConfirmation:  {},
+	PaymentIntentRequiresAction:        {},
+	PaymentIntentAuthorized:            {},
+	PaymentIntentProcessing:            {},
+	PaymentIntentSucceeded:             {},
+	PaymentIntentFailed:                {},
+	PaymentIntentCanceled:              {},
 }
 
 type PaymentEvent struct {

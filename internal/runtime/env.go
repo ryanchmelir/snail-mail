@@ -1,0 +1,149 @@
+package runtime
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/joho/godotenv"
+
+	"github.com/ryanchmelir/snail-mail/internal/app"
+	"github.com/ryanchmelir/snail-mail/internal/storage"
+	"github.com/ryanchmelir/snail-mail/internal/storage/memory"
+	pgstore "github.com/ryanchmelir/snail-mail/internal/storage/postgres"
+)
+
+type StoreHandle struct {
+	Store storage.Store
+	Name  string
+	Close func() error
+}
+
+func LoadEnv() error {
+	return godotenv.Load()
+}
+
+func OpenStore(ctx context.Context) (StoreHandle, error) {
+	backend := String("SNAILMAIL_STORAGE", "")
+	databaseURL := String("SNAILMAIL_DATABASE_URL", String("DATABASE_URL", ""))
+	if backend == "" {
+		if databaseURL != "" {
+			backend = "postgres"
+		} else {
+			backend = "memory"
+		}
+	}
+
+	switch backend {
+	case "memory":
+		return StoreHandle{
+			Store: memory.NewStore(),
+			Name:  "memory",
+			Close: func() error { return nil },
+		}, nil
+	case "postgres":
+		if databaseURL == "" {
+			return StoreHandle{}, errors.New("postgres storage requires SNAILMAIL_DATABASE_URL or DATABASE_URL")
+		}
+		db, err := sql.Open("pgx", databaseURL)
+		if err != nil {
+			return StoreHandle{}, err
+		}
+		if err := db.PingContext(ctx); err != nil {
+			_ = db.Close()
+			return StoreHandle{}, err
+		}
+		if Bool("SNAILMAIL_RUN_MIGRATIONS", true) {
+			dir := String("SNAILMAIL_MIGRATIONS_DIR", "migrations")
+			if err := pgstore.RunMigrations(ctx, db, dir); err != nil {
+				_ = db.Close()
+				return StoreHandle{}, err
+			}
+		}
+		return StoreHandle{
+			Store: pgstore.NewStore(db),
+			Name:  "postgres",
+			Close: db.Close,
+		}, nil
+	default:
+		return StoreHandle{}, fmt.Errorf("unknown SNAILMAIL_STORAGE %q", backend)
+	}
+}
+
+func PaymentProviderFromEnv() (app.PaymentProvider, string, error) {
+	provider := strings.ToLower(String("SNAILMAIL_PAYMENT_PROVIDER", "fake"))
+	switch provider {
+	case "", "fake":
+		return app.NewFakePaymentProvider(), "fake", nil
+	case "stripe":
+		secretKey := String("STRIPE_SECRET_KEY", "")
+		if secretKey == "" {
+			return nil, "", errors.New("stripe payments require STRIPE_SECRET_KEY")
+		}
+		publicBaseURL := strings.TrimRight(String("SNAILMAIL_PUBLIC_BASE_URL", "http://127.0.0.1:23235"), "/")
+		successURL := String("STRIPE_CHECKOUT_SUCCESS_URL", publicBaseURL+"/payments/stripe/success?session_id={CHECKOUT_SESSION_ID}")
+		cancelURL := String("STRIPE_CHECKOUT_CANCEL_URL", publicBaseURL+"/payments/stripe/cancel")
+		return app.NewStripeCheckoutProvider(app.StripeCheckoutConfig{
+			SecretKey:  secretKey,
+			SuccessURL: successURL,
+			CancelURL:  cancelURL,
+		}), "stripe", nil
+	default:
+		return nil, "", fmt.Errorf("unknown SNAILMAIL_PAYMENT_PROVIDER %q", provider)
+	}
+}
+
+func String(key, fallback string) string {
+	if v, ok := os.LookupEnv(key); ok && v != "" {
+		return v
+	}
+	return fallback
+}
+
+func Bool(key string, fallback bool) bool {
+	v, ok := os.LookupEnv(key)
+	if !ok || strings.TrimSpace(v) == "" {
+		return fallback
+	}
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return fallback
+	}
+}
+
+func CSV(key string) []string {
+	raw := String(key, "")
+	if raw == "" {
+		return nil
+	}
+
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		out = append(out, part)
+	}
+	return out
+}
+
+func Int(key string, fallback int) int {
+	if v, ok := os.LookupEnv(key); ok && v != "" {
+		n, err := strconv.Atoi(v)
+		if err == nil {
+			return n
+		}
+	}
+	return fallback
+}

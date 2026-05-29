@@ -82,3 +82,30 @@ func TestParseStripePaymentWebhookMapsRequiresCaptureAsAuthorized(t *testing.T) 
 		t.Fatalf("status = %q, want %q", event.Status, PaymentIntentAuthorized)
 	}
 }
+
+func TestParseStripeCheckoutSessionCompleted(t *testing.T) {
+	payload := []byte(`{"id":"evt_1","type":"checkout.session.completed","data":{"object":{"id":"cs_test_1","status":"complete","payment_status":"paid","payment_intent":"pi_1"}}}`)
+
+	event, err := ParseStripePaymentWebhook(payload)
+	if err != nil {
+		t.Fatalf("parse stripe webhook: %v", err)
+	}
+	if event.ProviderIntentID != "cs_test_1" {
+		t.Fatalf("provider intent id = %q", event.ProviderIntentID)
+	}
+	if event.Status != PaymentIntentSucceeded {
+		t.Fatalf("status = %q, want %q", event.Status, PaymentIntentSucceeded)
+	}
+}
+
+func TestParseStripeCheckoutSessionExpired(t *testing.T) {
+	payload := []byte(`{"id":"evt_1","type":"checkout.session.expired","data":{"object":{"id":"cs_test_1","status":"expired","payment_status":"unpaid"}}}`)
+
+	event, err := ParseStripePaymentWebhook(payload)
+	if err != nil {
+		t.Fatalf("parse stripe webhook: %v", err)
+	}
+	if event.Status != PaymentIntentCanceled {
+		t.Fatalf("status = %q, want %q", event.Status, PaymentIntentCanceled)
+	}
+}

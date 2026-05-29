@@ -157,13 +157,28 @@ Slice 4: pricing, payment, and review foundation.
   payment intent status, and advance paid letters to `payment_authorized`.
 - Added Stripe-shaped webhook decoding and HMAC signature verification boundary
   with deterministic signed-payload tests.
+- Added real Stripe test-mode provider implementations using the existing
+  provider boundary and checkout idempotency keys. The runtime `stripe` provider
+  now uses hosted Stripe Checkout sessions so terminal users can pay through a
+  browser URL without entering card details in SSH.
+- Added `internal/runtime` so SSH and API entrypoints share env parsing, store
+  setup, migrations, and payment-provider selection.
+- Added `cmd/snailmail-api` with `POST /webhooks/stripe` and `GET /healthz`.
+  The Stripe endpoint preserves the raw request body for signature verification,
+  ingests payment events idempotently, and returns small JSON responses.
+- Added small Stripe Checkout success/cancel return pages in the API process.
+- Added `requires_payment_method` and `processing` payment statuses so the
+  domain can represent real Stripe PaymentIntent lifecycle states.
+- Added durable checkout URL storage on payment intents so an idempotent retry
+  can continue to show the same hosted payment link.
 
 ## Next Slice
 
-Continue Slice 4: payment hardening and real-provider readiness.
+Finish Slice 4: browser payment completion and checkout reconciliation.
 
-- Add real Stripe payment-intent creation behind the existing provider
-  interface.
+- Improve the TUI payment-completion state after hosted Checkout creation:
+  clearer copy, a "waiting for payment" refresh/poll loop, and a clean resume
+  path if the SSH session disconnects.
 - Add idempotency keys for eventual final send submission.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment
   boundary.

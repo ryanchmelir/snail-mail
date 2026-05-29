@@ -526,9 +526,9 @@ func (s *Store) CreatePaymentIntent(ctx context.Context, intent domain.PaymentIn
 	intent.UpdatedAt = now
 
 	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO payment_intents (id, user_id, letter_id, rendered_artifact_id, idempotency_key, provider, provider_intent_id, status, currency, amount_cents, artifact_hash, page_count, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-	`, intent.ID, intent.UserID, intent.LetterID, intent.ArtifactID, intent.IdempotencyKey, intent.Provider, intent.ProviderIntentID, intent.Status, intent.Currency, intent.AmountCents, intent.ArtifactHash, intent.PageCount, intent.CreatedAt, intent.UpdatedAt)
+		INSERT INTO payment_intents (id, user_id, letter_id, rendered_artifact_id, idempotency_key, provider, provider_intent_id, checkout_url, status, currency, amount_cents, artifact_hash, page_count, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+	`, intent.ID, intent.UserID, intent.LetterID, intent.ArtifactID, intent.IdempotencyKey, intent.Provider, intent.ProviderIntentID, intent.CheckoutURL, intent.Status, intent.Currency, intent.AmountCents, intent.ArtifactHash, intent.PageCount, intent.CreatedAt, intent.UpdatedAt)
 	if err != nil {
 		if isConstraintError(err) {
 			return domain.PaymentIntent{}, storage.ErrConflict
@@ -540,7 +540,7 @@ func (s *Store) CreatePaymentIntent(ctx context.Context, intent domain.PaymentIn
 
 func (s *Store) GetPaymentIntent(ctx context.Context, id domain.PaymentIntentID) (domain.PaymentIntent, error) {
 	return s.getPaymentIntent(ctx, `
-		SELECT id, user_id, letter_id, rendered_artifact_id, idempotency_key, provider, provider_intent_id, status, currency, amount_cents, artifact_hash, page_count, created_at, updated_at
+		SELECT id, user_id, letter_id, rendered_artifact_id, idempotency_key, provider, provider_intent_id, checkout_url, status, currency, amount_cents, artifact_hash, page_count, created_at, updated_at
 		FROM payment_intents
 		WHERE id = $1
 	`, id)
@@ -553,7 +553,7 @@ func (s *Store) GetPaymentIntentByIdempotencyKey(ctx context.Context, userID dom
 	}
 
 	return s.getPaymentIntent(ctx, `
-		SELECT id, user_id, letter_id, rendered_artifact_id, idempotency_key, provider, provider_intent_id, status, currency, amount_cents, artifact_hash, page_count, created_at, updated_at
+		SELECT id, user_id, letter_id, rendered_artifact_id, idempotency_key, provider, provider_intent_id, checkout_url, status, currency, amount_cents, artifact_hash, page_count, created_at, updated_at
 		FROM payment_intents
 		WHERE user_id = $1
 		  AND idempotency_key = $2
@@ -568,7 +568,7 @@ func (s *Store) GetPaymentIntentByProviderIntent(ctx context.Context, provider s
 	}
 
 	return s.getPaymentIntent(ctx, `
-		SELECT id, user_id, letter_id, rendered_artifact_id, idempotency_key, provider, provider_intent_id, status, currency, amount_cents, artifact_hash, page_count, created_at, updated_at
+		SELECT id, user_id, letter_id, rendered_artifact_id, idempotency_key, provider, provider_intent_id, checkout_url, status, currency, amount_cents, artifact_hash, page_count, created_at, updated_at
 		FROM payment_intents
 		WHERE provider = $1
 		  AND provider_intent_id = $2
@@ -605,6 +605,7 @@ func (s *Store) getPaymentIntent(ctx context.Context, query string, args ...any)
 		&intent.IdempotencyKey,
 		&intent.Provider,
 		&intent.ProviderIntentID,
+		&intent.CheckoutURL,
 		&intent.Status,
 		&intent.Currency,
 		&intent.AmountCents,

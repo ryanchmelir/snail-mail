@@ -1,0 +1,69 @@
+package app
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestStripeCheckoutProviderCreatesHostedSession(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/checkout/sessions" {
+			t.Fatalf("request = %s %s, want POST /v1/checkout/sessions", r.Method, r.URL.Path)
+		}
+		key, password, ok := r.BasicAuth()
+		if !ok || key != "sk_test_secret" || password != "" {
+			t.Fatalf("basic auth key = %q, password = %q, ok = %v", key, password, ok)
+		}
+		if got := r.Header.Get("Idempotency-Key"); got != "checkout-key" {
+			t.Fatalf("idempotency key = %q", got)
+		}
+		if err := r.ParseForm(); err != nil {
+			t.Fatalf("parse form: %v", err)
+		}
+		assertFormValue(t, r, "mode", "payment")
+		assertFormValue(t, r, "success_url", "https://example.test/success?session_id={CHECKOUT_SESSION_ID}")
+		assertFormValue(t, r, "cancel_url", "https://example.test/cancel")
+		assertFormValue(t, r, "client_reference_id", "checkout-key")
+		assertFormValue(t, r, "line_items[0][quantity]", "1")
+		assertFormValue(t, r, "line_items[0][price_data][currency]", "usd")
+		assertFormValue(t, r, "line_items[0][price_data][unit_amount]", "348")
+		assertFormValue(t, r, "metadata[rendered_artifact_id]", "artifact_123")
+		assertFormValue(t, r, "payment_intent_data[metadata][artifact_hash]", "hash_123")
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"cs_test_123","status":"open","payment_status":"unpaid","currency":"usd","amount_total":348,"url":"https://checkout.stripe.com/c/pay/cs_test_123"}`))
+	}))
+	defer server.Close()
+
+	provider := NewStripeCheckoutProvider(StripeCheckoutConfig{
+		SecretKey:  "sk_test_secret",
+		SuccessURL: "https://example.test/success?session_id={CHECKOUT_SESSION_ID}",
+		CancelURL:  "https://example.test/cancel",
+		BaseURL:    server.URL,
+	})
+
+	intent, err := provider.CreatePaymentIntent(context.Background(), PaymentIntentRequest{
+		Amount:         Money{Currency: "USD", Cents: 348},
+		IdempotencyKey: "checkout-key",
+		ArtifactID:     "artifact_123",
+		ArtifactHash:   "hash_123",
+		PageCount:      2,
+	})
+	if err != nil {
+		t.Fatalf("create checkout session: %v", err)
+	}
+	if intent.ID != "cs_test_123" {
+		t.Fatalf("intent id = %q", intent.ID)
+	}
+	if intent.Provider != PaymentProviderStripe {
+		t.Fatalf("provider = %q, want %q", intent.Provider, PaymentProviderStripe)
+	}
+	if intent.Status != PaymentIntentRequiresAction {
+		t.Fatalf("status = %q, want %q", intent.Status, PaymentIntentRequiresAction)
+	}
+	if intent.CheckoutURL != "https://checkout.stripe.com/c/pay/cs_test_123" {
+		t.Fatalf("checkout url = %q", intent.CheckoutURL)
+	}
+}

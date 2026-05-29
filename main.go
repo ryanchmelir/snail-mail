@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log"
@@ -10,7 +9,6 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
-	"strings"
 	"syscall"
 	"time"
 
@@ -20,48 +18,51 @@ import (
 	"github.com/charmbracelet/wish/activeterm"
 	"github.com/charmbracelet/wish/bubbletea"
 	"github.com/charmbracelet/wish/logging"
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/joho/godotenv"
 	gossh "golang.org/x/crypto/ssh"
 
 	"github.com/ryanchmelir/snail-mail/internal/app"
+	runtimecfg "github.com/ryanchmelir/snail-mail/internal/runtime"
 	"github.com/ryanchmelir/snail-mail/internal/storage"
-	"github.com/ryanchmelir/snail-mail/internal/storage/memory"
-	pgstore "github.com/ryanchmelir/snail-mail/internal/storage/postgres"
 	"github.com/ryanchmelir/snail-mail/internal/tui"
 )
 
 func main() {
-	_ = godotenv.Load()
+	_ = runtimecfg.LoadEnv()
 
-	host := envString("SNAILMAIL_HOST", "0.0.0.0")
-	port := envInt("SNAILMAIL_PORT", 23234)
+	host := runtimecfg.String("SNAILMAIL_HOST", "0.0.0.0")
+	port := runtimecfg.Int("SNAILMAIL_PORT", 23234)
 
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
 
 	_ = os.MkdirAll(".ssh", 0o700)
 
-	store, closeStore, storageName, err := setupStore(context.Background())
+	store, err := runtimecfg.OpenStore(context.Background())
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer closeStore()
-	log.Printf("snail-mail storage: %s", storageName)
+	defer store.Close()
+	log.Printf("snail-mail storage: %s", store.Name)
 
-	identityService := app.NewIdentityService(store)
-	draftService := app.NewDraftService(store)
-	checkoutService := app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), app.NewFakePaymentProvider())
-	inviteService := app.NewInviteService(store)
-	if err := inviteService.BootstrapCodes(context.Background(), envCSV("SNAILMAIL_INVITE_CODES")); err != nil {
+	payments, paymentName, err := runtimecfg.PaymentProviderFromEnv()
+	if err != nil {
 		log.Fatal(err)
 	}
-	invitePolicy := app.NewInvitePolicy(envBool("SNAILMAIL_REQUIRE_INVITE", false))
+	log.Printf("snail-mail payments: %s", paymentName)
+
+	identityService := app.NewIdentityService(store.Store)
+	draftService := app.NewDraftService(store.Store)
+	checkoutService := app.NewPersistentCheckoutService(store.Store, app.DefaultPricingPolicy(), payments)
+	inviteService := app.NewInviteService(store.Store)
+	if err := inviteService.BootstrapCodes(context.Background(), runtimecfg.CSV("SNAILMAIL_INVITE_CODES")); err != nil {
+		log.Fatal(err)
+	}
+	invitePolicy := app.NewInvitePolicy(runtimecfg.Bool("SNAILMAIL_REQUIRE_INVITE", false))
 
 	srv, err := wish.NewServer(
 		wish.WithAddress(addr),
 		wish.WithHostKeyPath(".ssh/snailmail_ed25519"),
 		ssh.PublicKeyAuth(func(ctx ssh.Context, key ssh.PublicKey) bool {
-			return authorizePublicKey(ctx, store, inviteService, invitePolicy, key)
+			return authorizePublicKey(ctx, store.Store, inviteService, invitePolicy, key)
 		}),
 		wish.WithMiddleware(
 			bubbletea.Middleware(func(s ssh.Session) (tea.Model, []tea.ProgramOption) {
@@ -137,99 +138,10 @@ func authorizePublicKey(ctx ssh.Context, store storage.Store, inviteService *app
 	return false
 }
 
-func setupStore(ctx context.Context) (storage.Store, func() error, string, error) {
-	backend := envString("SNAILMAIL_STORAGE", "")
-	databaseURL := envString("SNAILMAIL_DATABASE_URL", envString("DATABASE_URL", ""))
-	if backend == "" {
-		if databaseURL != "" {
-			backend = "postgres"
-		} else {
-			backend = "memory"
-		}
-	}
-
-	switch backend {
-	case "memory":
-		return memory.NewStore(), func() error { return nil }, "memory", nil
-	case "postgres":
-		if databaseURL == "" {
-			return nil, nil, "", errors.New("postgres storage requires SNAILMAIL_DATABASE_URL or DATABASE_URL")
-		}
-		db, err := sql.Open("pgx", databaseURL)
-		if err != nil {
-			return nil, nil, "", err
-		}
-		if err := db.PingContext(ctx); err != nil {
-			_ = db.Close()
-			return nil, nil, "", err
-		}
-		if envBool("SNAILMAIL_RUN_MIGRATIONS", true) {
-			dir := envString("SNAILMAIL_MIGRATIONS_DIR", "migrations")
-			if err := pgstore.RunMigrations(ctx, db, dir); err != nil {
-				_ = db.Close()
-				return nil, nil, "", err
-			}
-		}
-		return pgstore.NewStore(db), db.Close, "postgres", nil
-	default:
-		return nil, nil, "", fmt.Errorf("unknown SNAILMAIL_STORAGE %q", backend)
-	}
-}
-
 func sshFingerprint(s ssh.Session) string {
 	key := s.PublicKey()
 	if key == nil {
 		return ""
 	}
 	return gossh.FingerprintSHA256(key)
-}
-
-func envString(key, fallback string) string {
-	if v, ok := os.LookupEnv(key); ok && v != "" {
-		return v
-	}
-	return fallback
-}
-
-func envBool(key string, fallback bool) bool {
-	v, ok := os.LookupEnv(key)
-	if !ok || strings.TrimSpace(v) == "" {
-		return fallback
-	}
-	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "1", "true", "yes", "on":
-		return true
-	case "0", "false", "no", "off":
-		return false
-	default:
-		return fallback
-	}
-}
-
-func envCSV(key string) []string {
-	raw := envString(key, "")
-	if raw == "" {
-		return nil
-	}
-
-	parts := strings.Split(raw, ",")
-	out := make([]string, 0, len(parts))
-	for _, part := range parts {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		out = append(out, part)
-	}
-	return out
-}
-
-func envInt(key string, fallback int) int {
-	if v, ok := os.LookupEnv(key); ok && v != "" {
-		n, err := strconv.Atoi(v)
-		if err == nil {
-			return n
-		}
-	}
-	return fallback
 }

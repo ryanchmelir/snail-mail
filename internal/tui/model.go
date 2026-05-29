@@ -400,7 +400,7 @@ func (m *Model) reviewText() string {
 	}
 
 	text := fmt.Sprintf(
-		"Review\n\nTo:     %s\nPages:  %d\nPrice:  %s\nHash:   %s\n\nPayment: fake provider\n",
+		"Review\n\nTo:     %s\nPages:  %d\nPrice:  %s\nHash:   %s\n\nPayment: provider checkout\n",
 		review.Preview.DisplayToName(),
 		review.Quote.PageCount,
 		review.Quote.Total.Display(),
@@ -417,14 +417,22 @@ func (m *Model) sentText() string {
 	if intent.ID == "" {
 		return "Payment intent unavailable.\n\nSend is still stubbed."
 	}
+	provider := intent.Provider
+	if provider == "" {
+		provider = "unknown"
+	}
 	text := fmt.Sprintf(
-		"Payment intent ready (fake).\n\nIntent: %s\nAmount: %s\nStatus: %s\n\nSend is still stubbed.",
+		"Payment intent ready (%s).\n\nIntent: %s\nAmount: %s\nStatus: %s\n\nSend is still stubbed.",
+		provider,
 		intent.ID,
 		intent.Amount.Display(),
 		intent.Status,
 	)
 	if m.checkoutReview.StoredPaymentIntent.ID != "" {
 		text += fmt.Sprintf("\n\nStored: %s", m.checkoutReview.StoredPaymentIntent.ID)
+	}
+	if intent.CheckoutURL != "" {
+		text += fmt.Sprintf("\n\nPay: %s", intent.CheckoutURL)
 	}
 	return text
 }

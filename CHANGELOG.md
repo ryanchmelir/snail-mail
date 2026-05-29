@@ -62,6 +62,16 @@
   with signed local tests.
 - Added configurable fake payment providers so tests can exercise
   Stripe-shaped provider names without live Stripe calls.
+- Added real Stripe test-mode payment providers that create PaymentIntents or
+  hosted Checkout sessions with Stripe idempotency keys and artifact metadata.
+- Added shared runtime env/store/payment-provider setup for multiple
+  entrypoints.
+- Added `cmd/snailmail-api` with `GET /healthz`, Stripe Checkout return pages,
+  and `POST /webhooks/stripe`.
+- Added HTTP webhook tests for signed Stripe delivery, duplicate event handling,
+  invalid signatures, and missing webhook secret behavior.
+- Added `migrations/0006_payment_checkout_url.sql` so hosted Checkout URLs are
+  durable across idempotent checkout retries.
 - Added domain and app unit tests.
 - Added storage tests for identity lookup, identity revocation, draft updates,
   rendered artifacts, payment intents, payment events, letter events, and
@@ -95,6 +105,14 @@
   a fake payment intent.
 - Changed the live SSH server to use the persistent checkout service, so
   identified sessions store payment intents under idempotency keys.
+- Changed the live SSH server to select `fake` or `stripe` payments via
+  `SNAILMAIL_PAYMENT_PROVIDER`.
+- Changed the runtime `stripe` provider to use hosted Stripe Checkout, which
+  suits the SSH flow without terminal card entry or a publishable key.
+- Changed TUI payment copy so it does not hardcode the fake provider.
+- Changed the sent/payment screen to show the hosted Checkout URL when present.
+- Changed payment status modeling to include Stripe's
+  `requires_payment_method` and `processing` states.
 
 ### Fixed
 

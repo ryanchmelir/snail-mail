@@ -92,6 +92,20 @@ func ParseStripePaymentWebhook(payload []byte) (PaymentWebhookEvent, error) {
 		return PaymentWebhookEvent{}, storage.ErrInvalidArgument
 	}
 
+	if strings.HasPrefix(event.Type, "checkout.session.") {
+		status, err := stripeCheckoutPaymentStatus(event.Type, event.Data.Object.Status, event.Data.Object.PaymentStatus)
+		if err != nil {
+			return PaymentWebhookEvent{}, err
+		}
+		return PaymentWebhookEvent{
+			Provider:         PaymentProviderStripe,
+			ProviderEventID:  event.ID,
+			ProviderIntentID: event.Data.Object.ID,
+			EventType:        event.Type,
+			Status:           status,
+		}, nil
+	}
+
 	status, err := stripePaymentStatus(event.Type, event.Data.Object.Status)
 	if err != nil {
 		return PaymentWebhookEvent{}, err
@@ -142,12 +156,16 @@ func parseStripeSignatureHeader(header string) (time.Time, []string, error) {
 
 func stripePaymentStatus(eventType, objectStatus string) (PaymentIntentStatus, error) {
 	switch objectStatus {
+	case "requires_payment_method":
+		return PaymentIntentRequiresPaymentMethod, nil
 	case "requires_confirmation":
 		return PaymentIntentRequiresConfirmation, nil
 	case "requires_action":
 		return PaymentIntentRequiresAction, nil
 	case "requires_capture":
 		return PaymentIntentAuthorized, nil
+	case "processing":
+		return PaymentIntentProcessing, nil
 	case "succeeded":
 		return PaymentIntentSucceeded, nil
 	case "canceled":
@@ -173,8 +191,10 @@ type stripeWebhookPayload struct {
 	Type string `json:"type"`
 	Data struct {
 		Object struct {
-			ID     string `json:"id"`
-			Status string `json:"status"`
+			ID            string `json:"id"`
+			Status        string `json:"status"`
+			PaymentStatus string `json:"payment_status"`
+			PaymentIntent string `json:"payment_intent"`
 		} `json:"object"`
 	} `json:"data"`
 }

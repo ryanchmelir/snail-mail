@@ -17,8 +17,12 @@ An SSH-only terminal UI that turns keystrokes into **real USPS mail**.
 - Immutable rendered artifact storage in memory and Postgres
 - Price quote and durable fake payment-intent review flow with idempotency and
   webhook-style status ingestion
-- Final mail submission is currently **stubbed** (no real Stripe + no mail API
-  yet)
+- Optional Stripe test-mode hosted Checkout creation behind the provider
+  boundary
+- HTTP API entrypoint with `POST /webhooks/stripe` for Stripe CLI/dashboard
+  webhook delivery
+- Final mail submission is currently **stubbed** (payment completion and mail
+  API submission are not wired yet)
 
 ## Run locally
 
@@ -42,9 +46,28 @@ ssh -p 23234 localhost
 To preview the current rendering and payment-review work, compose a longer
 letter and advance to the preview screen. The preview shows PDF artifact
 metadata, generated page text, and a price quote; use left/right arrows to move
-between pages, then `ctrl+s` to review and `ctrl+s` again to create a fake
-payment intent. When connected with an SSH key, the fake payment intent is
-persisted with the saved letter and rendered artifact.
+between pages, then `ctrl+s` to review and `ctrl+s` again to create a payment
+intent. When connected with an SSH key, the payment intent is persisted with the
+saved letter and rendered artifact. With `SNAILMAIL_PAYMENT_PROVIDER=stripe`,
+the sent screen includes a hosted Stripe Checkout URL.
+
+To run the webhook API locally:
+
+```bash
+go run ./cmd/snailmail-api
+```
+
+Then forward Stripe test webhooks to it:
+
+```bash
+stripe listen \
+  --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired \
+  --forward-to localhost:23235/webhooks/stripe
+```
+
+Use the `whsec_...` value printed by that command as `STRIPE_WEBHOOK_SECRET`.
+The API and SSH app must use the same durable store for a webhook to find the
+payment intent created by the TUI.
 
 The local server accepts any SSH public key and uses its SHA256 fingerprint as a
 temporary account identity. If your SSH client has no key to offer, create one
@@ -63,6 +86,10 @@ Optional environment variables:
 
 - `SNAILMAIL_HOST` (default `0.0.0.0`)
 - `SNAILMAIL_PORT` (default `23234`)
+- `SNAILMAIL_API_HOST` (default `127.0.0.1`)
+- `SNAILMAIL_API_PORT` (default `23235`)
+- `SNAILMAIL_PUBLIC_BASE_URL` (default `http://127.0.0.1:23235`; used for
+  Stripe Checkout return URLs)
 - `SNAILMAIL_STORAGE` (`memory` or `postgres`; defaults to `postgres` when a
   database URL is present, otherwise `memory`)
 - `SNAILMAIL_DATABASE_URL` or `DATABASE_URL` for Postgres
@@ -71,12 +98,17 @@ Optional environment variables:
 - `SNAILMAIL_REQUIRE_INVITE` (default `false`)
 - `SNAILMAIL_INVITE_CODES` (comma-separated one-time invite codes bootstrapped
   into storage)
+- `SNAILMAIL_PAYMENT_PROVIDER` (`fake` or `stripe`; default `fake`)
+- `STRIPE_SECRET_KEY` (required when `SNAILMAIL_PAYMENT_PROVIDER=stripe`)
+- `STRIPE_WEBHOOK_SECRET` (required for Stripe webhook verification)
+- `STRIPE_CHECKOUT_SUCCESS_URL` and `STRIPE_CHECKOUT_CANCEL_URL` (optional
+  overrides for hosted Checkout return pages)
 
 The server stores an SSH host key at `.ssh/snailmail_ed25519` (created by Wish on first run).
 
 ## Next slices (suggested)
 
-- Real Stripe payment-intent creation behind the existing provider boundary
+- Hosted browser payment completion flow from the TUI
 - Address validation and correction UX
 - Idempotent final send submission
 - Integrate a mail provider, likely Lob first

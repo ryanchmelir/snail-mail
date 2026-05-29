@@ -221,14 +221,16 @@ Resolved so far:
 - Draft edits autosave through `app.DraftService` instead of directly from the
   TUI to storage.
 - Preview now shows a price quote, and `ctrl+s` moves through an explicit review
-  step before creating a fake payment intent.
-- Identified sessions now persist fake payment intents with checkout
-  idempotency keys and references to saved letters/rendered artifacts.
+  step before creating a provider payment intent.
+- Identified sessions now persist payment intents with checkout idempotency keys
+  and references to saved letters/rendered artifacts.
+- A real Stripe hosted Checkout provider and Stripe webhook API entrypoint now
+  exist behind the payment boundary.
 
 Still open:
 
-- Fake payment intents still need persisted status updates for webhook-style
-  processing.
+- The TUI now shows hosted Checkout URLs, but it still needs a polished
+  "waiting for payment" and resume experience.
 - The body preview now budgets lines for short terminals, but it is not a full
   scrollable viewport.
 - Identity now has durable storage primitives and optional invite enforcement,
@@ -251,17 +253,18 @@ Still open:
   yet. The current deterministic PDF renderer is intentionally small and still
   needs provider-readiness checks before it can be treated as fulfillment-grade.
 - No external fulfillment abstraction.
-- Pricing and fake payment-provider boundaries exist; there is no real Stripe
-  integration or webhook handling yet.
-- No idempotency keys around payment and send.
+- Pricing, fake payment, Stripe hosted Checkout creation, Stripe PaymentIntent
+  creation primitives, and Stripe webhook ingestion exist. Payment completion
+  reconciliation UX is not polished yet.
+- Payment creation has idempotency keys; final send still needs idempotency.
 - No encryption strategy for addresses, letter bodies, or rendered artifacts.
 - No retention/deletion policy.
 - No rate limiting, abuse prevention, or account holds.
 - No audit log for sensitive operations.
 - No structured logs, metrics, traces, or operational dashboards.
-- Focused TUI, app, domain, storage, Postgres contract, render, and fake payment
-  tests exist; no real provider, fulfillment, worker, or full end-to-end tests
-  yet.
+- Focused TUI, app, domain, storage, Postgres contract, render, fake payment,
+  Stripe provider, and webhook endpoint tests exist; no fulfillment, worker, or
+  full end-to-end provider tests yet.
 
 ## 7. Principal Architecture Direction
 
@@ -574,9 +577,12 @@ Production readiness checks:
   events.
 - Completed: add Stripe-shaped webhook decoding and signature verification
   boundary.
+- Completed: add real Stripe test-mode PaymentIntent and hosted Checkout
+  creation behind the provider interface.
+- Completed: add `snailmail-api` with a signed Stripe webhook endpoint.
+- Completed: show the hosted Checkout URL in the sent/payment screen.
+- Remaining: add a waiting/polling payment status UX for terminal users.
 - Remaining: add idempotency keys around final send.
-- Remaining: add real Stripe payment-intent creation behind the provider
-  interface.
 
 ### Slice 5: Fulfillment
 

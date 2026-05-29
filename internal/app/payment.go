@@ -9,12 +9,14 @@ import (
 type PaymentIntentStatus string
 
 const (
-	PaymentIntentRequiresConfirmation PaymentIntentStatus = "requires_confirmation"
-	PaymentIntentRequiresAction       PaymentIntentStatus = "requires_action"
-	PaymentIntentAuthorized           PaymentIntentStatus = "authorized"
-	PaymentIntentSucceeded            PaymentIntentStatus = "succeeded"
-	PaymentIntentFailed               PaymentIntentStatus = "failed"
-	PaymentIntentCanceled             PaymentIntentStatus = "canceled"
+	PaymentIntentRequiresPaymentMethod PaymentIntentStatus = "requires_payment_method"
+	PaymentIntentRequiresConfirmation  PaymentIntentStatus = "requires_confirmation"
+	PaymentIntentRequiresAction        PaymentIntentStatus = "requires_action"
+	PaymentIntentAuthorized            PaymentIntentStatus = "authorized"
+	PaymentIntentProcessing            PaymentIntentStatus = "processing"
+	PaymentIntentSucceeded             PaymentIntentStatus = "succeeded"
+	PaymentIntentFailed                PaymentIntentStatus = "failed"
+	PaymentIntentCanceled              PaymentIntentStatus = "canceled"
 )
 
 type PaymentIntentRequest struct {
@@ -28,6 +30,7 @@ type PaymentIntentRequest struct {
 type PaymentIntent struct {
 	ID           string
 	Provider     string
+	CheckoutURL  string
 	Amount       Money
 	Status       PaymentIntentStatus
 	ArtifactHash string
