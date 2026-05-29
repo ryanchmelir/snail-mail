@@ -167,6 +167,7 @@ var allowedLetterTransitions = map[LetterState][]LetterState{
 	},
 	StateQueued: {
 		StateSubmittedToProvider,
+		StateFailed,
 		StateCancelled,
 	},
 	StateSubmittedToProvider: {

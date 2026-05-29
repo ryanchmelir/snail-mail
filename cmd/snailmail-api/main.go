@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ryanchmelir/snail-mail/internal/api"
+	"github.com/ryanchmelir/snail-mail/internal/app"
 	runtimecfg "github.com/ryanchmelir/snail-mail/internal/runtime"
 )
 
@@ -31,10 +32,13 @@ func main() {
 	defer store.Close()
 	log.Printf("snail-mail api storage: %s", store.Name)
 
+	checkoutLinkService := app.NewCheckoutLinkService(store.Store, runtimecfg.CheckoutLinkConfigFromEnv())
 	srv := &http.Server{
 		Addr: addr,
 		Handler: api.NewHandler(store.Store, api.Options{
 			StripeWebhookSecret: runtimecfg.String("STRIPE_WEBHOOK_SECRET", ""),
+			LobWebhookSecret:    runtimecfg.String("LOB_WEBHOOK_SECRET", ""),
+			CheckoutLinks:       checkoutLinkService,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}

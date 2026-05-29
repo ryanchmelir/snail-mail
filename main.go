@@ -52,8 +52,10 @@ func main() {
 	identityService := app.NewIdentityService(store.Store)
 	draftService := app.NewDraftService(store.Store)
 	contactService := app.NewContactService(store.Store)
-	paymentStatusService := app.NewPaymentStatusService(store.Store)
-	checkoutService := app.NewPersistentCheckoutService(store.Store, app.DefaultPricingPolicy(), payments)
+	checkoutLinkService := app.NewCheckoutLinkService(store.Store, runtimecfg.CheckoutLinkConfigFromEnv())
+	paymentStatusService := app.NewPaymentStatusServiceWithCheckoutLinks(store.Store, checkoutLinkService)
+	checkoutService := app.NewPersistentCheckoutService(store.Store, app.DefaultPricingPolicy(), payments).
+		WithCheckoutLinkService(checkoutLinkService)
 	inviteService := app.NewInviteService(store.Store)
 	if err := inviteService.BootstrapCodes(context.Background(), runtimecfg.CSV("SNAILMAIL_INVITE_CODES")); err != nil {
 		log.Fatal(err)

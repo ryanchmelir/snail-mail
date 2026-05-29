@@ -11,6 +11,7 @@ import (
 
 	"github.com/ryanchmelir/snail-mail/internal/app"
 	"github.com/ryanchmelir/snail-mail/internal/domain"
+	"github.com/ryanchmelir/snail-mail/internal/render"
 	"github.com/ryanchmelir/snail-mail/internal/storage/memory"
 )
 
@@ -35,8 +36,8 @@ func TestStripePaymentReturnPages(t *testing.T) {
 		path string
 		want string
 	}{
-		{path: "/payments/stripe/success", want: "Payment received. You can return to the terminal.\n"},
-		{path: "/payments/stripe/cancel", want: "Payment canceled. You can return to the terminal.\n"},
+		{path: "/payments/stripe/success", want: "Payment Received"},
+		{path: "/payments/stripe/cancel", want: "Payment Canceled"},
 	} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
@@ -44,8 +45,93 @@ func TestStripePaymentReturnPages(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s status = %d, want %d", tc.path, rec.Code, http.StatusOK)
 		}
-		if rec.Body.String() != tc.want {
+		if !strings.Contains(rec.Body.String(), tc.want) {
 			t.Fatalf("%s body = %q", tc.path, rec.Body.String())
+		}
+		if rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s cache control = %q", tc.path, rec.Header().Get("Cache-Control"))
+		}
+	}
+}
+
+func TestCheckoutLinkRedirectsToProviderURL(t *testing.T) {
+	store := memory.NewStore()
+	links, token, rawURL := createLinkedCheckout(t, store, "cs_test_bridge_redirect")
+	handler := NewHandler(store, Options{CheckoutLinks: links})
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/pay/"+token, nil)
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want %d, body = %s", rec.Code, http.StatusSeeOther, rec.Body.String())
+	}
+	if got := rec.Header().Get("Location"); got != rawURL {
+		t.Fatalf("location = %q, want %q", got, rawURL)
+	}
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("cache control = %q", rec.Header().Get("Cache-Control"))
+	}
+}
+
+func TestCheckoutLinkShowsPaidAndExpiredPages(t *testing.T) {
+	store := memory.NewStore()
+	links, token, _ := createLinkedCheckout(t, store, "cs_test_bridge_paid")
+	link, err := store.GetCheckoutLinkByTokenHash(context.Background(), links.TokenHash(token))
+	if err != nil {
+		t.Fatalf("get checkout link: %v", err)
+	}
+	if _, err := store.UpdatePaymentIntentStatus(context.Background(), link.PaymentIntentID, domain.PaymentIntentSucceeded); err != nil {
+		t.Fatalf("mark paid: %v", err)
+	}
+	handler := NewHandler(store, Options{CheckoutLinks: links})
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/pay/"+token, nil)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Payment Received") {
+		t.Fatalf("paid response status = %d body = %s", rec.Code, rec.Body.String())
+	}
+
+	store = memory.NewStore()
+	links, token, _ = createLinkedCheckout(t, store, "cs_test_bridge_expired")
+	link, err = store.GetCheckoutLinkByTokenHash(context.Background(), links.TokenHash(token))
+	if err != nil {
+		t.Fatalf("get checkout link: %v", err)
+	}
+	if _, err := store.UpdateCheckoutLinkStatus(context.Background(), link.ID, domain.CheckoutLinkExpired); err != nil {
+		t.Fatalf("expire link: %v", err)
+	}
+	handler = NewHandler(store, Options{CheckoutLinks: links})
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/pay/"+token, nil)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusGone || !strings.Contains(rec.Body.String(), "Checkout Link Expired") {
+		t.Fatalf("expired response status = %d body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCheckoutLinkReturnPages(t *testing.T) {
+	store := memory.NewStore()
+	links, token, _ := createLinkedCheckout(t, store, "cs_test_bridge_return")
+	handler := NewHandler(store, Options{CheckoutLinks: links})
+
+	for _, tc := range []struct {
+		path string
+		want string
+	}{
+		{path: "/pay/" + token + "/success", want: "Checking Payment"},
+		{path: "/pay/" + token + "/cancel", want: "Payment Canceled"},
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), tc.want) {
+			t.Fatalf("%s status = %d body = %s", tc.path, rec.Code, rec.Body.String())
+		}
+		if rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s cache control = %q", tc.path, rec.Header().Get("Cache-Control"))
 		}
 	}
 }
@@ -218,6 +304,140 @@ func TestStripeWebhookRequiresSecret(t *testing.T) {
 	}
 }
 
+func TestLobWebhookUpdatesFulfillmentSubmission(t *testing.T) {
+	store := memory.NewStore()
+	submission := createLobFulfillmentSubmission(t, store)
+	secret := "lob_whsec"
+	now := time.Unix(1_700_000_000, 0)
+	payload := []byte(`{"id":"evt_lob_000001","event_type":{"id":"letter.rendered_pdf"},"reference_id":"` + submission.ProviderSubmissionID + `","object":"event","body":{"id":"` + submission.ProviderSubmissionID + `","status":"rendered"}}`)
+
+	req := httptest.NewRequest(http.MethodPost, "/webhooks/lob", strings.NewReader(string(payload)))
+	req.Header.Set("Lob-Signature-Timestamp", "1700000000")
+	req.Header.Set("Lob-Signature", app.NewLobSignature(secret, now, payload))
+	rec := httptest.NewRecorder()
+
+	NewHandler(store, Options{
+		LobWebhookSecret: secret,
+		LobNow:           func() time.Time { return now },
+	}).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d, body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	var response fulfillmentWebhookResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if !response.Received || response.Duplicate || response.Status != string(domain.FulfillmentStatusAccepted) {
+		t.Fatalf("response = %#v", response)
+	}
+	got, err := store.GetFulfillmentSubmission(context.Background(), submission.ID)
+	if err != nil {
+		t.Fatalf("get submission: %v", err)
+	}
+	if got.Status != domain.FulfillmentStatusAccepted {
+		t.Fatalf("status = %s, want accepted", got.Status)
+	}
+	letter, err := store.GetLetter(context.Background(), got.LetterID)
+	if err != nil {
+		t.Fatalf("get letter: %v", err)
+	}
+	if letter.State != domain.StateAcceptedByProvider {
+		t.Fatalf("letter state = %s, want accepted_by_provider", letter.State)
+	}
+}
+
+func TestLobWebhookMarksDuplicateEvents(t *testing.T) {
+	store := memory.NewStore()
+	submission := createLobFulfillmentSubmission(t, store)
+	secret := "lob_whsec"
+	now := time.Unix(1_700_000_000, 0)
+	payload := []byte(`{"id":"evt_lob_000001","event_type":{"id":"letter.rendered_pdf"},"reference_id":"` + submission.ProviderSubmissionID + `","object":"event","body":{"id":"` + submission.ProviderSubmissionID + `","status":"rendered"}}`)
+	handler := NewHandler(store, Options{
+		LobWebhookSecret: secret,
+		LobNow:           func() time.Time { return now },
+	})
+
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/webhooks/lob", strings.NewReader(string(payload)))
+		req.Header.Set("Lob-Signature-Timestamp", "1700000000")
+		req.Header.Set("Lob-Signature", app.NewLobSignature(secret, now, payload))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("request %d status = %d, body = %s", i+1, rec.Code, rec.Body.String())
+		}
+		if i == 1 {
+			var response fulfillmentWebhookResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+				t.Fatalf("decode response: %v", err)
+			}
+			if !response.Duplicate {
+				t.Fatalf("duplicate response = %#v", response)
+			}
+		}
+	}
+}
+
+func TestLobWebhookIgnoresUnsupportedSignedEvents(t *testing.T) {
+	secret := "lob_whsec"
+	now := time.Unix(1_700_000_000, 0)
+	payload := []byte(`{"id":"evt_lob_unsupported","event_type":{"id":"bank_account.verified"},"reference_id":"bank_123","object":"event","body":{"id":"bank_123"}}`)
+
+	req := httptest.NewRequest(http.MethodPost, "/webhooks/lob", strings.NewReader(string(payload)))
+	req.Header.Set("Lob-Signature-Timestamp", "1700000000")
+	req.Header.Set("Lob-Signature", app.NewLobSignature(secret, now, payload))
+	rec := httptest.NewRecorder()
+
+	NewHandler(memory.NewStore(), Options{
+		LobWebhookSecret: secret,
+		LobNow:           func() time.Time { return now },
+	}).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d, body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	var response fulfillmentWebhookResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if !response.Received || !response.Ignored || response.IgnoreReason != "unsupported_event" {
+		t.Fatalf("response = %#v", response)
+	}
+}
+
+func TestLobWebhookRejectsInvalidSignature(t *testing.T) {
+	store := memory.NewStore()
+	submission := createLobFulfillmentSubmission(t, store)
+	now := time.Unix(1_700_000_000, 0)
+	payload := []byte(`{"id":"evt_lob_000001","event_type":{"id":"letter.rendered_pdf"},"reference_id":"` + submission.ProviderSubmissionID + `","body":{"id":"` + submission.ProviderSubmissionID + `","status":"rendered"}}`)
+
+	req := httptest.NewRequest(http.MethodPost, "/webhooks/lob", strings.NewReader(string(payload)))
+	req.Header.Set("Lob-Signature-Timestamp", "1700000000")
+	req.Header.Set("Lob-Signature", app.NewLobSignature("wrong", now, payload))
+	rec := httptest.NewRecorder()
+
+	NewHandler(store, Options{
+		LobWebhookSecret: "lob_whsec",
+		LobNow:           func() time.Time { return now },
+	}).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+	}
+}
+
+func TestLobWebhookRequiresSecret(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/webhooks/lob", strings.NewReader(`{}`))
+	rec := httptest.NewRecorder()
+
+	NewHandler(memory.NewStore(), Options{}).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
+	}
+}
+
 func createStripeCheckout(t *testing.T, store *memory.Store) app.CheckoutReview {
 	t.Helper()
 	ctx := context.Background()
@@ -240,4 +460,106 @@ func createStripeCheckout(t *testing.T, store *memory.Store) app.CheckoutReview 
 		t.Fatalf("checkout: %v", err)
 	}
 	return review
+}
+
+func createLobFulfillmentSubmission(t *testing.T, store *memory.Store) domain.FulfillmentSubmission {
+	t.Helper()
+	ctx := context.Background()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	letter := domain.NewLetterDraft("Ada", "Grace", domain.NewAddress("123 Main St\nArlington, VA 22201"), "Hello from Lob webhook.")
+	letter.UserID = user.ID
+	letter.State = domain.StateSubmittedToProvider
+	letter, err = store.SaveLetter(ctx, letter)
+	if err != nil {
+		t.Fatalf("save letter: %v", err)
+	}
+	pdf := render.RenderPDFLetter(letter, render.PDFOptions{})
+	artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedArtifact(
+		letter,
+		pdf.Format,
+		pdf.ContentHash,
+		pdf.PageCount,
+		pdf.Content,
+		render.PreviewLines(pdf, 6),
+	))
+	if err != nil {
+		t.Fatalf("create artifact: %v", err)
+	}
+	intent := domain.NewPaymentIntent(user.ID, letter.ID, artifact.ID, "checkout-lob")
+	intent.Provider = "fake"
+	intent.ProviderIntentID = "pi_fake_lob"
+	intent.ProviderPaymentIntentID = "pi_fake_lob"
+	intent.Status = domain.PaymentIntentSucceeded
+	intent.Currency = "USD"
+	intent.AmountCents = 299
+	intent.ArtifactHash = artifact.ContentHash
+	intent.PageCount = artifact.PageCount
+	intent, err = store.CreatePaymentIntent(ctx, intent)
+	if err != nil {
+		t.Fatalf("create payment intent: %v", err)
+	}
+	submission := domain.NewFulfillmentSubmission(user.ID, letter.ID, artifact.ID, intent.ID, "fulfill-lob")
+	submission.Provider = app.FulfillmentProviderLob
+	submission.ProviderSubmissionID = "ltr_lob_123"
+	submission.Status = domain.FulfillmentStatusSubmitted
+	submission, err = store.CreateFulfillmentSubmission(ctx, submission)
+	if err != nil {
+		t.Fatalf("create fulfillment submission: %v", err)
+	}
+	return submission
+}
+
+func createLinkedCheckout(t *testing.T, store *memory.Store, checkoutSessionID string) (*app.CheckoutLinkService, string, string) {
+	t.Helper()
+	ctx := context.Background()
+	links := app.NewCheckoutLinkService(store, app.CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			return checkoutSessionID + "_nonce", nil
+		},
+	})
+	checkout := app.NewPersistentCheckoutService(
+		store,
+		app.DefaultPricingPolicy(),
+		apiCheckoutProvider{id: checkoutSessionID},
+	).WithCheckoutLinkService(links)
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	review, err := checkout.CreatePaymentIntentForUser(ctx, user.ID, "checkout-"+checkoutSessionID, app.DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 Main St",
+		Body:     "Hello from the web checkout bridge.",
+	})
+	if err != nil {
+		t.Fatalf("checkout: %v", err)
+	}
+	token := strings.TrimPrefix(review.Presentation.ShortCheckoutURL, "https://stamps.sh/pay/")
+	if token == "" || token == review.Presentation.ShortCheckoutURL {
+		t.Fatalf("short checkout url = %q", review.Presentation.ShortCheckoutURL)
+	}
+	return links, token, review.Presentation.RawProviderURL
+}
+
+type apiCheckoutProvider struct {
+	id string
+}
+
+func (p apiCheckoutProvider) CreatePaymentIntent(_ context.Context, request app.PaymentIntentRequest) (app.PaymentIntent, error) {
+	return app.PaymentIntent{
+		ID:                        p.id,
+		Provider:                  app.PaymentProviderStripe,
+		ProviderCheckoutSessionID: p.id,
+		CheckoutURL:               "https://checkout.stripe.test/pay/" + p.id,
+		Amount:                    request.Amount,
+		Status:                    app.PaymentIntentRequiresAction,
+		ArtifactHash:              request.ArtifactHash,
+		PageCount:                 request.PageCount,
+	}, nil
 }

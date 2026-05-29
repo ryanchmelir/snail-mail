@@ -403,7 +403,8 @@ Recommended approach:
 
 - Use Stripe behind a local `payments.Provider` interface.
 - Create payment intents server-side with stable idempotency keys.
-- Use a web checkout or terminal-displayed URL/QR for first-time card entry.
+- Use hosted web checkout for first-time card entry, but present it through a
+  first-party short URL instead of showing raw Stripe URLs in the TUI.
 - Save reusable billing only through Stripe-supported mechanisms.
 - Listen to webhooks in `snailmail-api`.
 - Do not mark a letter sendable until the payment state is confirmed by trusted
@@ -411,6 +412,9 @@ Recommended approach:
 - Capture only when the artifact and price are final.
 
 The TUI should show payment state, not own payment truth.
+
+See `docs/web-checkout-bridge-architecture.md` for the target short checkout
+URL, route, token, and website growth architecture.
 
 ## 11. Fulfillment Direction
 
@@ -441,6 +445,9 @@ Vendor selection criteria:
 
 Do not bake provider language into the domain model. The user is sending a
 letter; the provider is an implementation detail.
+
+See `docs/lob-fulfillment-slice-plan.md` for the next fulfillment slice and
+`docs/agent-welcome-and-role-handoff.md` for the downstream role split.
 
 ## 12. Security And Privacy Direction
 
@@ -652,7 +659,8 @@ Do not charge real users until these are true:
 ## 17. Strong Recommendations
 
 - Keep the terminal as the flagship experience. A web app can support account
-  and billing flows later, but the differentiated product is SSH.
+  and billing flows later, and the first web surface should be the checkout
+  bridge that makes SSH checkout feel first-party.
 - Do not build a generic document-mailing platform first. Build the best
   terminal-native letter sender first.
 - Preserve the command-line romance, but make the irreversible moments sober.

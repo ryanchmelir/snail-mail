@@ -932,6 +932,443 @@ func (s *Store) GetPaymentEventByProviderEventID(ctx context.Context, provider s
 	return event, nil
 }
 
+func (s *Store) CreateFulfillmentSubmission(ctx context.Context, submission domain.FulfillmentSubmission) (domain.FulfillmentSubmission, error) {
+	submission.IdempotencyKey = strings.TrimSpace(submission.IdempotencyKey)
+	submission.Provider = strings.TrimSpace(submission.Provider)
+	submission.ProviderSubmissionID = strings.TrimSpace(submission.ProviderSubmissionID)
+	submission.FailureCode = strings.TrimSpace(submission.FailureCode)
+	submission.FailureMessage = strings.TrimSpace(submission.FailureMessage)
+	if !submission.Valid() {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+
+	if _, err := s.GetUser(ctx, submission.UserID); err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	letter, err := s.GetLetter(ctx, submission.LetterID)
+	if err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	if letter.UserID != submission.UserID {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+	artifact, err := s.GetRenderedArtifact(ctx, submission.ArtifactID)
+	if err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	if artifact.UserID != submission.UserID || artifact.LetterID != submission.LetterID {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+	intent, err := s.GetPaymentIntent(ctx, submission.PaymentIntentID)
+	if err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	if intent.UserID != submission.UserID || intent.LetterID != submission.LetterID || intent.ArtifactID != submission.ArtifactID {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+
+	if submission.ID == "" {
+		submission.ID = domain.FulfillmentSubmissionID(newID("fulfill"))
+	}
+	now := s.now()
+	submission.CreatedAt = now
+	submission.UpdatedAt = now
+	stampFulfillmentStatus(&submission, now)
+
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO fulfillment_submissions (id, user_id, letter_id, rendered_artifact_id, payment_intent_id, idempotency_key, provider, provider_submission_id, status, failure_code, failure_message, created_at, updated_at, submitted_at, accepted_at, mailed_at, cancelled_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+	`, submission.ID, submission.UserID, submission.LetterID, submission.ArtifactID, submission.PaymentIntentID, submission.IdempotencyKey, submission.Provider, submission.ProviderSubmissionID, submission.Status, submission.FailureCode, submission.FailureMessage, submission.CreatedAt, submission.UpdatedAt, submission.SubmittedAt, submission.AcceptedAt, submission.MailedAt, submission.CancelledAt)
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.FulfillmentSubmission{}, storage.ErrConflict
+		}
+		return domain.FulfillmentSubmission{}, err
+	}
+	return submission, nil
+}
+
+func (s *Store) GetFulfillmentSubmission(ctx context.Context, id domain.FulfillmentSubmissionID) (domain.FulfillmentSubmission, error) {
+	if id == "" {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+	return s.getFulfillmentSubmission(ctx, `
+		SELECT id, user_id, letter_id, rendered_artifact_id, payment_intent_id, idempotency_key, provider, provider_submission_id, status, failure_code, failure_message, created_at, updated_at, submitted_at, accepted_at, mailed_at, cancelled_at
+		FROM fulfillment_submissions
+		WHERE id = $1
+	`, id)
+}
+
+func (s *Store) GetFulfillmentSubmissionByIdempotencyKey(ctx context.Context, userID domain.UserID, idempotencyKey string) (domain.FulfillmentSubmission, error) {
+	idempotencyKey = strings.TrimSpace(idempotencyKey)
+	if userID == "" || idempotencyKey == "" {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+	return s.getFulfillmentSubmission(ctx, `
+		SELECT id, user_id, letter_id, rendered_artifact_id, payment_intent_id, idempotency_key, provider, provider_submission_id, status, failure_code, failure_message, created_at, updated_at, submitted_at, accepted_at, mailed_at, cancelled_at
+		FROM fulfillment_submissions
+		WHERE user_id = $1
+		  AND idempotency_key = $2
+	`, userID, idempotencyKey)
+}
+
+func (s *Store) GetFulfillmentSubmissionByProviderID(ctx context.Context, provider string, providerSubmissionID string) (domain.FulfillmentSubmission, error) {
+	provider = strings.TrimSpace(provider)
+	providerSubmissionID = strings.TrimSpace(providerSubmissionID)
+	if provider == "" || providerSubmissionID == "" {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+	return s.getFulfillmentSubmission(ctx, `
+		SELECT id, user_id, letter_id, rendered_artifact_id, payment_intent_id, idempotency_key, provider, provider_submission_id, status, failure_code, failure_message, created_at, updated_at, submitted_at, accepted_at, mailed_at, cancelled_at
+		FROM fulfillment_submissions
+		WHERE provider = $1
+		  AND provider_submission_id = $2
+	`, provider, providerSubmissionID)
+}
+
+func (s *Store) GetFulfillmentSubmissionByLetter(ctx context.Context, letterID domain.LetterID) (domain.FulfillmentSubmission, error) {
+	if letterID == "" {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+	if _, err := s.GetLetter(ctx, letterID); err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	return s.getFulfillmentSubmission(ctx, `
+		SELECT id, user_id, letter_id, rendered_artifact_id, payment_intent_id, idempotency_key, provider, provider_submission_id, status, failure_code, failure_message, created_at, updated_at, submitted_at, accepted_at, mailed_at, cancelled_at
+		FROM fulfillment_submissions
+		WHERE letter_id = $1
+		ORDER BY
+			CASE WHEN status IN ('pending', 'submitted', 'accepted') THEN 0 ELSE 1 END,
+			updated_at DESC,
+			id DESC
+		LIMIT 1
+	`, letterID)
+}
+
+func (s *Store) ListFulfillmentSubmissionsByStatus(ctx context.Context, statuses []domain.FulfillmentSubmissionStatus, limit int) ([]domain.FulfillmentSubmission, error) {
+	if len(statuses) == 0 {
+		return nil, storage.ErrInvalidArgument
+	}
+	if limit <= 0 {
+		limit = 100
+	}
+	placeholders := make([]string, 0, len(statuses))
+	args := make([]any, 0, len(statuses)+1)
+	for i, status := range statuses {
+		if !status.Valid() {
+			return nil, storage.ErrInvalidArgument
+		}
+		placeholders = append(placeholders, fmt.Sprintf("$%d", i+1))
+		args = append(args, status)
+	}
+	args = append(args, limit)
+
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, user_id, letter_id, rendered_artifact_id, payment_intent_id, idempotency_key, provider, provider_submission_id, status, failure_code, failure_message, created_at, updated_at, submitted_at, accepted_at, mailed_at, cancelled_at
+		FROM fulfillment_submissions
+		WHERE status IN (`+strings.Join(placeholders, ", ")+`)
+		ORDER BY created_at ASC, id ASC
+		LIMIT $`+fmt.Sprint(len(args))+`
+	`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var submissions []domain.FulfillmentSubmission
+	for rows.Next() {
+		submission, err := scanFulfillmentSubmission(rows)
+		if err != nil {
+			return nil, err
+		}
+		submissions = append(submissions, submission)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return submissions, nil
+}
+
+func (s *Store) UpdateFulfillmentSubmissionStatus(ctx context.Context, id domain.FulfillmentSubmissionID, status domain.FulfillmentSubmissionStatus, providerSubmissionID string, failureCode string, failureMessage string) (domain.FulfillmentSubmission, error) {
+	providerSubmissionID = strings.TrimSpace(providerSubmissionID)
+	failureCode = strings.TrimSpace(failureCode)
+	failureMessage = strings.TrimSpace(failureMessage)
+	if id == "" || !status.Valid() {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+
+	submission, err := s.GetFulfillmentSubmission(ctx, id)
+	if err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	if providerSubmissionID != "" && submission.ProviderSubmissionID != "" && submission.ProviderSubmissionID != providerSubmissionID {
+		return domain.FulfillmentSubmission{}, storage.ErrConflict
+	}
+	now := s.now()
+	stamp := submission
+	stamp.Status = status
+	stampFulfillmentStatus(&stamp, now)
+
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE fulfillment_submissions
+		SET provider_submission_id = CASE WHEN $2 <> '' AND provider_submission_id = '' THEN $2 ELSE provider_submission_id END,
+			status = $3,
+			failure_code = $4,
+			failure_message = $5,
+			updated_at = $6,
+			submitted_at = COALESCE(submitted_at, $7),
+			accepted_at = COALESCE(accepted_at, $8),
+			mailed_at = COALESCE(mailed_at, $9),
+			cancelled_at = COALESCE(cancelled_at, $10)
+		WHERE id = $1
+		  AND ($2 = '' OR provider_submission_id = '' OR provider_submission_id = $2)
+	`, id, providerSubmissionID, status, failureCode, failureMessage, now, stamp.SubmittedAt, stamp.AcceptedAt, stamp.MailedAt, stamp.CancelledAt)
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.FulfillmentSubmission{}, storage.ErrConflict
+		}
+		return domain.FulfillmentSubmission{}, err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	if rows == 0 {
+		if _, getErr := s.GetFulfillmentSubmission(ctx, id); errors.Is(getErr, storage.ErrNotFound) {
+			return domain.FulfillmentSubmission{}, storage.ErrNotFound
+		} else if getErr != nil {
+			return domain.FulfillmentSubmission{}, getErr
+		}
+		return domain.FulfillmentSubmission{}, storage.ErrConflict
+	}
+	return s.GetFulfillmentSubmission(ctx, id)
+}
+
+func (s *Store) CreateFulfillmentEvent(ctx context.Context, event domain.FulfillmentEvent) (domain.FulfillmentEvent, error) {
+	event.Provider = strings.TrimSpace(event.Provider)
+	event.ProviderEventID = strings.TrimSpace(event.ProviderEventID)
+	event.ProviderSubmissionID = strings.TrimSpace(event.ProviderSubmissionID)
+	event.EventType = strings.TrimSpace(event.EventType)
+	event.Message = strings.TrimSpace(event.Message)
+	if !event.Valid() {
+		return domain.FulfillmentEvent{}, storage.ErrInvalidArgument
+	}
+
+	submission, err := s.GetFulfillmentSubmission(ctx, event.SubmissionID)
+	if err != nil {
+		return domain.FulfillmentEvent{}, err
+	}
+	if submission.UserID != event.UserID || submission.LetterID != event.LetterID || submission.Provider != event.Provider || submission.ProviderSubmissionID != event.ProviderSubmissionID {
+		return domain.FulfillmentEvent{}, storage.ErrInvalidArgument
+	}
+
+	if event.ID == "" {
+		event.ID = domain.FulfillmentEventID(newID("fullevent"))
+	}
+	event.CreatedAt = s.now()
+
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO fulfillment_events (id, submission_id, letter_id, user_id, provider, provider_event_id, provider_submission_id, event_type, from_status, to_status, message, raw_payload_redacted, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+	`, event.ID, event.SubmissionID, event.LetterID, event.UserID, event.Provider, event.ProviderEventID, event.ProviderSubmissionID, event.EventType, event.FromStatus, event.ToStatus, event.Message, event.RawPayloadRedacted, event.CreatedAt)
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.FulfillmentEvent{}, storage.ErrConflict
+		}
+		return domain.FulfillmentEvent{}, err
+	}
+	return event, nil
+}
+
+func (s *Store) GetFulfillmentEventByProviderEventID(ctx context.Context, provider string, providerEventID string) (domain.FulfillmentEvent, error) {
+	provider = strings.TrimSpace(provider)
+	providerEventID = strings.TrimSpace(providerEventID)
+	if provider == "" || providerEventID == "" {
+		return domain.FulfillmentEvent{}, storage.ErrInvalidArgument
+	}
+
+	var event domain.FulfillmentEvent
+	err := s.db.QueryRowContext(ctx, `
+		SELECT id, submission_id, letter_id, user_id, provider, provider_event_id, provider_submission_id, event_type, from_status, to_status, message, raw_payload_redacted, created_at
+		FROM fulfillment_events
+		WHERE provider = $1
+		  AND provider_event_id = $2
+	`, provider, providerEventID).Scan(
+		&event.ID,
+		&event.SubmissionID,
+		&event.LetterID,
+		&event.UserID,
+		&event.Provider,
+		&event.ProviderEventID,
+		&event.ProviderSubmissionID,
+		&event.EventType,
+		&event.FromStatus,
+		&event.ToStatus,
+		&event.Message,
+		&event.RawPayloadRedacted,
+		&event.CreatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.FulfillmentEvent{}, storage.ErrNotFound
+	}
+	if err != nil {
+		return domain.FulfillmentEvent{}, err
+	}
+	return event, nil
+}
+
+func (s *Store) CreateCheckoutLink(ctx context.Context, link domain.CheckoutLink) (domain.CheckoutLink, error) {
+	link.Provider = strings.TrimSpace(link.Provider)
+	link.ProviderCheckoutSessionID = strings.TrimSpace(link.ProviderCheckoutSessionID)
+	link.TokenHash = strings.TrimSpace(link.TokenHash)
+	link.TokenNonce = strings.TrimSpace(link.TokenNonce)
+	if !link.Valid() {
+		return domain.CheckoutLink{}, storage.ErrInvalidArgument
+	}
+
+	intent, err := s.GetPaymentIntent(ctx, link.PaymentIntentID)
+	if err != nil {
+		return domain.CheckoutLink{}, err
+	}
+	if intent.UserID != link.UserID || intent.Provider != link.Provider {
+		return domain.CheckoutLink{}, storage.ErrInvalidArgument
+	}
+	if _, err := s.GetUser(ctx, link.UserID); err != nil {
+		return domain.CheckoutLink{}, err
+	}
+
+	if link.ID == "" {
+		link.ID = domain.CheckoutLinkID(newID("checkout"))
+	}
+	now := s.now()
+	link.CreatedAt = now
+	link.UpdatedAt = now
+
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO checkout_links (id, user_id, payment_intent_id, provider, provider_checkout_session_id, token_hash, token_nonce, status, expires_at, created_at, updated_at, first_visited_at, last_visited_at, visit_count)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+	`, link.ID, link.UserID, link.PaymentIntentID, link.Provider, link.ProviderCheckoutSessionID, link.TokenHash, link.TokenNonce, link.Status, link.ExpiresAt, link.CreatedAt, link.UpdatedAt, nullableTime(link.FirstVisitedAt), nullableTime(link.LastVisitedAt), link.VisitCount)
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.CheckoutLink{}, storage.ErrConflict
+		}
+		return domain.CheckoutLink{}, err
+	}
+	return link, nil
+}
+
+func (s *Store) GetCheckoutLink(ctx context.Context, id domain.CheckoutLinkID) (domain.CheckoutLink, error) {
+	if id == "" {
+		return domain.CheckoutLink{}, storage.ErrInvalidArgument
+	}
+	return s.getCheckoutLink(ctx, `
+		SELECT id, user_id, payment_intent_id, provider, provider_checkout_session_id, token_hash, token_nonce, status, expires_at, created_at, updated_at, first_visited_at, last_visited_at, visit_count
+		FROM checkout_links
+		WHERE id = $1
+	`, id)
+}
+
+func (s *Store) GetCheckoutLinkByTokenHash(ctx context.Context, tokenHash string) (domain.CheckoutLink, error) {
+	tokenHash = strings.TrimSpace(tokenHash)
+	if tokenHash == "" {
+		return domain.CheckoutLink{}, storage.ErrInvalidArgument
+	}
+	return s.getCheckoutLink(ctx, `
+		SELECT id, user_id, payment_intent_id, provider, provider_checkout_session_id, token_hash, token_nonce, status, expires_at, created_at, updated_at, first_visited_at, last_visited_at, visit_count
+		FROM checkout_links
+		WHERE token_hash = $1
+	`, tokenHash)
+}
+
+func (s *Store) GetCheckoutLinkByPaymentIntent(ctx context.Context, paymentIntentID domain.PaymentIntentID) (domain.CheckoutLink, error) {
+	if paymentIntentID == "" {
+		return domain.CheckoutLink{}, storage.ErrInvalidArgument
+	}
+	return s.getCheckoutLink(ctx, `
+		SELECT id, user_id, payment_intent_id, provider, provider_checkout_session_id, token_hash, token_nonce, status, expires_at, created_at, updated_at, first_visited_at, last_visited_at, visit_count
+		FROM checkout_links
+		WHERE payment_intent_id = $1
+	`, paymentIntentID)
+}
+
+func (s *Store) MarkCheckoutLinkVisited(ctx context.Context, id domain.CheckoutLinkID) (domain.CheckoutLink, error) {
+	if id == "" {
+		return domain.CheckoutLink{}, storage.ErrInvalidArgument
+	}
+	now := s.now()
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE checkout_links
+		SET first_visited_at = COALESCE(first_visited_at, $2),
+			last_visited_at = $2,
+			visit_count = visit_count + 1,
+			updated_at = $2
+		WHERE id = $1
+	`, id, now)
+	if err != nil {
+		return domain.CheckoutLink{}, err
+	}
+	if err := notFoundOnZeroRows(result); err != nil {
+		return domain.CheckoutLink{}, err
+	}
+	return s.GetCheckoutLink(ctx, id)
+}
+
+func (s *Store) UpdateCheckoutLinkStatus(ctx context.Context, id domain.CheckoutLinkID, status domain.CheckoutLinkStatus) (domain.CheckoutLink, error) {
+	if id == "" || !status.Valid() {
+		return domain.CheckoutLink{}, storage.ErrInvalidArgument
+	}
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE checkout_links
+		SET status = $2,
+			updated_at = $3
+		WHERE id = $1
+	`, id, status, s.now())
+	if err != nil {
+		return domain.CheckoutLink{}, err
+	}
+	if err := notFoundOnZeroRows(result); err != nil {
+		return domain.CheckoutLink{}, err
+	}
+	return s.GetCheckoutLink(ctx, id)
+}
+
+func (s *Store) getCheckoutLink(ctx context.Context, query string, args ...any) (domain.CheckoutLink, error) {
+	var (
+		link         domain.CheckoutLink
+		firstVisited sql.NullTime
+		lastVisited  sql.NullTime
+	)
+	err := s.db.QueryRowContext(ctx, query, args...).Scan(
+		&link.ID,
+		&link.UserID,
+		&link.PaymentIntentID,
+		&link.Provider,
+		&link.ProviderCheckoutSessionID,
+		&link.TokenHash,
+		&link.TokenNonce,
+		&link.Status,
+		&link.ExpiresAt,
+		&link.CreatedAt,
+		&link.UpdatedAt,
+		&firstVisited,
+		&lastVisited,
+		&link.VisitCount,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.CheckoutLink{}, storage.ErrNotFound
+	}
+	if err != nil {
+		return domain.CheckoutLink{}, err
+	}
+	if firstVisited.Valid {
+		link.FirstVisitedAt = firstVisited.Time
+	}
+	if lastVisited.Valid {
+		link.LastVisitedAt = lastVisited.Time
+	}
+	return link, nil
+}
+
 func (s *Store) AppendMailEvent(ctx context.Context, event domain.MailEvent) (domain.MailEvent, error) {
 	if event.LetterID == "" || event.Type == "" {
 		return domain.MailEvent{}, storage.ErrInvalidArgument
@@ -1035,6 +1472,96 @@ func unmarshalStringSlice(raw []byte) ([]string, error) {
 	return lines, nil
 }
 
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func (s *Store) getFulfillmentSubmission(ctx context.Context, query string, args ...any) (domain.FulfillmentSubmission, error) {
+	submission, err := scanFulfillmentSubmission(s.db.QueryRowContext(ctx, query, args...))
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.FulfillmentSubmission{}, storage.ErrNotFound
+	}
+	if err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	return submission, nil
+}
+
+func scanFulfillmentSubmission(scanner rowScanner) (domain.FulfillmentSubmission, error) {
+	var (
+		submission domain.FulfillmentSubmission
+		submitted  sql.NullTime
+		accepted   sql.NullTime
+		mailed     sql.NullTime
+		cancelled  sql.NullTime
+	)
+	err := scanner.Scan(
+		&submission.ID,
+		&submission.UserID,
+		&submission.LetterID,
+		&submission.ArtifactID,
+		&submission.PaymentIntentID,
+		&submission.IdempotencyKey,
+		&submission.Provider,
+		&submission.ProviderSubmissionID,
+		&submission.Status,
+		&submission.FailureCode,
+		&submission.FailureMessage,
+		&submission.CreatedAt,
+		&submission.UpdatedAt,
+		&submitted,
+		&accepted,
+		&mailed,
+		&cancelled,
+	)
+	if err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	if submitted.Valid {
+		submission.SubmittedAt = &submitted.Time
+	}
+	if accepted.Valid {
+		submission.AcceptedAt = &accepted.Time
+	}
+	if mailed.Valid {
+		submission.MailedAt = &mailed.Time
+	}
+	if cancelled.Valid {
+		submission.CancelledAt = &cancelled.Time
+	}
+	return submission, nil
+}
+
+func stampFulfillmentStatus(submission *domain.FulfillmentSubmission, now time.Time) {
+	switch submission.Status {
+	case domain.FulfillmentStatusSubmitted:
+		if submission.SubmittedAt == nil {
+			submission.SubmittedAt = &now
+		}
+	case domain.FulfillmentStatusAccepted:
+		if submission.SubmittedAt == nil {
+			submission.SubmittedAt = &now
+		}
+		if submission.AcceptedAt == nil {
+			submission.AcceptedAt = &now
+		}
+	case domain.FulfillmentStatusMailed:
+		if submission.SubmittedAt == nil {
+			submission.SubmittedAt = &now
+		}
+		if submission.AcceptedAt == nil {
+			submission.AcceptedAt = &now
+		}
+		if submission.MailedAt == nil {
+			submission.MailedAt = &now
+		}
+	case domain.FulfillmentStatusCancelled:
+		if submission.CancelledAt == nil {
+			submission.CancelledAt = &now
+		}
+	}
+}
+
 func notFoundOnZeroRows(result sql.Result) error {
 	rows, err := result.RowsAffected()
 	if err != nil {
@@ -1065,6 +1592,13 @@ func nullableString[T ~string](v T) sql.NullString {
 		return sql.NullString{}
 	}
 	return sql.NullString{String: string(v), Valid: true}
+}
+
+func nullableTime(t time.Time) sql.NullTime {
+	if t.IsZero() {
+		return sql.NullTime{}
+	}
+	return sql.NullTime{Time: t, Valid: true}
 }
 
 func newID(prefix string) string {

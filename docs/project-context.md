@@ -215,9 +215,44 @@ Slice 5: payment completion and UI truth.
   `charge.succeeded` now return a 200 ignored response instead of polluting
   Stripe CLI/dashboard logs. The parser now gates on event type before mapping
   statuses so charge objects cannot masquerade as PaymentIntent webhooks.
+- Added `docs/web-checkout-bridge-architecture.md` to define the first-party
+  short checkout URL, web/API route shape, token policy, TUI contract, and
+  future website growth path. The key decision: Stripe's raw Checkout URL is a
+  transport detail; the TUI should present `https://stamps.sh/pay/{token}`.
+- Added `docs/lob-fulfillment-slice-plan.md` for the next backend slice:
+  fulfillment domain/storage, fake provider, Lob adapter, webhooks, worker,
+  idempotency, and live-send safety.
+- Added `docs/agent-welcome-and-role-handoff.md` to split the next work across
+  a Web Checkout Bridge Engineer and a Fulfillment Platform Engineer.
+- Added `docs/integration-review-2026-05-29.md` after reviewing the first
+  combined developer delivery. The review accepts the work as a development
+  milestone, records P1/P2 hardening items, and requires separate workstream
+  branches going forward.
 - Kept retry and fulfillment copy honest: failed/canceled retry is not wired,
   and paid letters are ready for the mailing queue, but Lob fulfillment remains
   the next backend slice.
+
+Slice 6: fulfillment foundation.
+
+- Added `domain.FulfillmentSubmission` and `domain.FulfillmentEvent` for
+  provider submission attempts and idempotent fulfillment lifecycle events.
+- Extended the shared storage boundary, memory store, Postgres store, reusable
+  storage contract tests, and `migrations/0009_fulfillment.sql` for durable
+  fulfillment submissions/events.
+- Added `app.FulfillmentService` to queue paid letters, submit queued
+  submissions, ingest provider events, expose a fulfillment status view, and
+  advance letters through `queued`, `submitted_to_provider`,
+  `accepted_by_provider`, `mailed`, `failed`, and `cancelled`.
+- Added a deterministic fake fulfillment provider so tests and local
+  development can exercise the same service/storage path without sending mail.
+- Added a Lob fulfillment adapter that sends the persisted rendered PDF
+  artifact through a provider boundary with Basic Auth, `Idempotency-Key`,
+  configured return-address data, and an explicit live-send guard.
+- Added Lob webhook signature verification and `POST /webhooks/lob`, including
+  duplicate event handling, invalid signature rejection, and signed unsupported
+  event ignores.
+- Added `cmd/snailmail-worker` to submit pending fulfillment submissions when
+  `SNAILMAIL_FULFILLMENT_ENABLED=true`.
 
 ## UI/Backend Gaps
 
@@ -242,18 +277,41 @@ false promises:
   supports one active letter/payment intent, not a multi-item cart.
 - Payment retry: failed/canceled payments are displayed honestly, but creating
   a fresh retry payment for the same letter is not wired yet.
-- Final send: payment authorization can advance a letter to
-  `payment_authorized`, but Lob fulfillment and final send submission are still
-  stubbed.
+- Checkout URL UX: the TUI still displays raw Stripe Checkout URLs. The target
+  architecture is a first-party short URL through `snailmail-api`; see
+  `docs/web-checkout-bridge-architecture.md`.
+- Final send UX: fulfillment can now be queued/submitted through app services,
+  the fake provider, Lob adapter, worker, and webhooks, but the TUI final-send
+  and detailed status surfaces are not wired to those services yet.
 
 ## Next Slice
 
-Continue with fulfillment readiness and remaining UI truth gaps.
+Continue with checkout bridge polish, TUI fulfillment wiring, and address
+validation. The short checkout URL is now the cleanest bridge between TUI
+polish, the future website, and Stripe reliability.
 
-- Add Lob fulfillment provider boundary, fake provider, provider IDs, and final
-  send submission idempotency.
-- Add a worker or app service that turns `payment_authorized` letters into
-  queued/submitted mail without doing provider work inside the TUI.
+New downstream role split:
+
+- Web Checkout Bridge Engineer: owns `CheckoutLink`, `/pay/{token}`, short
+  checkout URL read models, and branded payment return pages.
+- Fulfillment Platform Engineer: next owns TUI/service integration, address
+  validation sequencing, retry/recovery semantics, and controlled Lob
+  test-mode smoke testing.
+- Future work should use separate branches: `codex/web-checkout-bridge-*`,
+  `codex/fulfillment-platform-*`, `codex/tui-ux-*`, and
+  `codex/integration-*` for deliberate integration/review work.
+
+- Harden checkout-link production config: require an explicit
+  `SNAILMAIL_CHECKOUT_LINK_SECRET` outside local development and decide when
+  token-specific Stripe return URLs move into checkout orchestration.
+- Harden fulfillment submission semantics: separate deterministic provider
+  rejections from transient/unknown provider submission errors before live Lob
+  mail can be enabled.
+- Validate Lob return-name/address config before worker submission can mark a
+  paid letter failed due to local configuration.
+- Wire the TUI final-send/status surfaces to `FulfillmentService` without
+  provider logic in the TUI.
+- Add address validation/correction before payment or fulfillment.
 - Wire saved-contact selection into compose.
 - Add retry semantics for failed/canceled payments.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment

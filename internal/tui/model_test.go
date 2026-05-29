@@ -274,7 +274,15 @@ func TestCheckoutTabResumesOpenHostedPayment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create user: %v", err)
 	}
-	checkout := app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), tuiCheckoutProvider{id: "cs_test_resume"})
+	checkoutLinks := app.NewCheckoutLinkService(store, app.CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			return "resume-nonce", nil
+		},
+	})
+	checkout := app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), tuiCheckoutProvider{id: "cs_test_resume"}).
+		WithCheckoutLinkService(checkoutLinks)
 	created, err := checkout.CreatePaymentIntentForUser(context.Background(), user.ID, "checkout-resume", app.DraftInput{
 		FromName: "Ada",
 		ToName:   "Grace Hopper",
@@ -288,7 +296,7 @@ func TestCheckoutTabResumesOpenHostedPayment(t *testing.T) {
 	m := newModel(
 		lipgloss.DefaultRenderer(),
 		WithSessionIdentity(app.SessionIdentity{User: user}),
-		WithPaymentStatusService(app.NewPaymentStatusService(store)),
+		WithPaymentStatusService(app.NewPaymentStatusServiceWithCheckoutLinks(store, checkoutLinks)),
 	)
 	m.step = stepWelcome
 
@@ -302,7 +310,7 @@ func TestCheckoutTabResumesOpenHostedPayment(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("resume should request a payment status refresh")
 	}
-	if view := m.View(); !strings.Contains(view, "Waiting for payment") || !strings.Contains(view, "https://checkout.stripe.test/pay/cs_test_resume") {
+	if view := m.View(); !strings.Contains(view, "Waiting for payment") || !strings.Contains(view, created.Presentation.ShortCheckoutURL) || strings.Contains(view, "https://checkout.stripe.test/pay/cs_test_resume") {
 		t.Fatalf("resumed checkout view missing payment details: %q", view)
 	}
 }

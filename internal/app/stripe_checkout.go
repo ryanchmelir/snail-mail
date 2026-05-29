@@ -99,6 +99,10 @@ func (p *StripeCheckoutProvider) CreatePaymentIntent(ctx context.Context, reques
 	if amount == 0 {
 		amount = request.Amount.Cents
 	}
+	var expiresAt time.Time
+	if out.ExpiresAt > 0 {
+		expiresAt = time.Unix(out.ExpiresAt, 0).UTC()
+	}
 
 	return PaymentIntent{
 		ID:                        out.ID,
@@ -106,6 +110,7 @@ func (p *StripeCheckoutProvider) CreatePaymentIntent(ctx context.Context, reques
 		ProviderCheckoutSessionID: out.ID,
 		ProviderPaymentIntentID:   out.PaymentIntent,
 		CheckoutURL:               out.URL,
+		CheckoutExpiresAt:         expiresAt,
 		Amount:                    Money{Currency: currency, Cents: amount},
 		Status:                    status,
 		ArtifactHash:              request.ArtifactHash,
@@ -189,4 +194,5 @@ type stripeCheckoutSessionResponse struct {
 	Currency      string `json:"currency"`
 	AmountTotal   int    `json:"amount_total"`
 	URL           string `json:"url"`
+	ExpiresAt     int64  `json:"expires_at"`
 }

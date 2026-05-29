@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/ryanchmelir/snail-mail/internal/domain"
 )
@@ -35,6 +36,8 @@ type PaymentIntent struct {
 	ProviderCheckoutSessionID string
 	ProviderPaymentIntentID   string
 	CheckoutURL               string
+	ShortCheckoutURL          string
+	CheckoutExpiresAt         time.Time
 	Amount                    Money
 	Status                    PaymentIntentStatus
 	ArtifactHash              string

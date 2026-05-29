@@ -16,32 +16,44 @@ type Store struct {
 	mu  sync.RWMutex
 	now func() time.Time
 
-	nextUserID     int
-	nextDraftID    int
-	nextLetterID   int
-	nextEventID    int
-	nextInviteID   int
-	nextArtifactID int
-	nextPaymentID  int
-	nextPayEventID int
-	nextContactID  int
+	nextUserID      int
+	nextDraftID     int
+	nextLetterID    int
+	nextEventID     int
+	nextInviteID    int
+	nextArtifactID  int
+	nextPaymentID   int
+	nextPayEventID  int
+	nextContactID   int
+	nextCheckoutID  int
+	nextFulfillID   int
+	nextFullEventID int
 
-	users                    map[domain.UserID]domain.User
-	identities               map[string]domain.SSHIdentity
-	invites                  map[string]domain.Invite
-	drafts                   map[domain.DraftID]domain.Draft
-	contacts                 map[domain.ContactID]domain.Contact
-	letters                  map[domain.LetterID]domain.Letter
-	artifacts                map[domain.RenderedArtifactID]domain.RenderedArtifact
-	artifactByLetterHash     map[string]domain.RenderedArtifactID
-	paymentIntents           map[domain.PaymentIntentID]domain.PaymentIntent
-	paymentByUserKey         map[string]domain.PaymentIntentID
-	paymentByProviderID      map[string]domain.PaymentIntentID
-	paymentByCheckoutID      map[string]domain.PaymentIntentID
-	paymentByPaymentIntentID map[string]domain.PaymentIntentID
-	paymentEvents            map[domain.PaymentEventID]domain.PaymentEvent
-	payEventByProviderID     map[string]domain.PaymentEventID
-	events                   map[domain.LetterID][]domain.MailEvent
+	users                     map[domain.UserID]domain.User
+	identities                map[string]domain.SSHIdentity
+	invites                   map[string]domain.Invite
+	drafts                    map[domain.DraftID]domain.Draft
+	contacts                  map[domain.ContactID]domain.Contact
+	letters                   map[domain.LetterID]domain.Letter
+	artifacts                 map[domain.RenderedArtifactID]domain.RenderedArtifact
+	artifactByLetterHash      map[string]domain.RenderedArtifactID
+	paymentIntents            map[domain.PaymentIntentID]domain.PaymentIntent
+	paymentByUserKey          map[string]domain.PaymentIntentID
+	paymentByProviderID       map[string]domain.PaymentIntentID
+	paymentByCheckoutID       map[string]domain.PaymentIntentID
+	paymentByPaymentIntentID  map[string]domain.PaymentIntentID
+	paymentEvents             map[domain.PaymentEventID]domain.PaymentEvent
+	payEventByProviderID      map[string]domain.PaymentEventID
+	checkoutLinks             map[domain.CheckoutLinkID]domain.CheckoutLink
+	checkoutByTokenHash       map[string]domain.CheckoutLinkID
+	checkoutByPaymentIntent   map[domain.PaymentIntentID]domain.CheckoutLinkID
+	fulfillmentSubmissions    map[domain.FulfillmentSubmissionID]domain.FulfillmentSubmission
+	fulfillmentByUserKey      map[string]domain.FulfillmentSubmissionID
+	fulfillmentByProviderID   map[string]domain.FulfillmentSubmissionID
+	fulfillmentActiveByLetter map[domain.LetterID]domain.FulfillmentSubmissionID
+	fulfillmentEvents         map[domain.FulfillmentEventID]domain.FulfillmentEvent
+	fullEventByProviderID     map[string]domain.FulfillmentEventID
+	events                    map[domain.LetterID][]domain.MailEvent
 }
 
 var _ storage.Store = (*Store)(nil)
@@ -58,23 +70,32 @@ func NewStoreWithClock(now func() time.Time) *Store {
 	}
 
 	return &Store{
-		now:                      now,
-		users:                    make(map[domain.UserID]domain.User),
-		identities:               make(map[string]domain.SSHIdentity),
-		invites:                  make(map[string]domain.Invite),
-		drafts:                   make(map[domain.DraftID]domain.Draft),
-		contacts:                 make(map[domain.ContactID]domain.Contact),
-		letters:                  make(map[domain.LetterID]domain.Letter),
-		artifacts:                make(map[domain.RenderedArtifactID]domain.RenderedArtifact),
-		artifactByLetterHash:     make(map[string]domain.RenderedArtifactID),
-		paymentIntents:           make(map[domain.PaymentIntentID]domain.PaymentIntent),
-		paymentByUserKey:         make(map[string]domain.PaymentIntentID),
-		paymentByProviderID:      make(map[string]domain.PaymentIntentID),
-		paymentByCheckoutID:      make(map[string]domain.PaymentIntentID),
-		paymentByPaymentIntentID: make(map[string]domain.PaymentIntentID),
-		paymentEvents:            make(map[domain.PaymentEventID]domain.PaymentEvent),
-		payEventByProviderID:     make(map[string]domain.PaymentEventID),
-		events:                   make(map[domain.LetterID][]domain.MailEvent),
+		now:                       now,
+		users:                     make(map[domain.UserID]domain.User),
+		identities:                make(map[string]domain.SSHIdentity),
+		invites:                   make(map[string]domain.Invite),
+		drafts:                    make(map[domain.DraftID]domain.Draft),
+		contacts:                  make(map[domain.ContactID]domain.Contact),
+		letters:                   make(map[domain.LetterID]domain.Letter),
+		artifacts:                 make(map[domain.RenderedArtifactID]domain.RenderedArtifact),
+		artifactByLetterHash:      make(map[string]domain.RenderedArtifactID),
+		paymentIntents:            make(map[domain.PaymentIntentID]domain.PaymentIntent),
+		paymentByUserKey:          make(map[string]domain.PaymentIntentID),
+		paymentByProviderID:       make(map[string]domain.PaymentIntentID),
+		paymentByCheckoutID:       make(map[string]domain.PaymentIntentID),
+		paymentByPaymentIntentID:  make(map[string]domain.PaymentIntentID),
+		paymentEvents:             make(map[domain.PaymentEventID]domain.PaymentEvent),
+		payEventByProviderID:      make(map[string]domain.PaymentEventID),
+		checkoutLinks:             make(map[domain.CheckoutLinkID]domain.CheckoutLink),
+		checkoutByTokenHash:       make(map[string]domain.CheckoutLinkID),
+		checkoutByPaymentIntent:   make(map[domain.PaymentIntentID]domain.CheckoutLinkID),
+		fulfillmentSubmissions:    make(map[domain.FulfillmentSubmissionID]domain.FulfillmentSubmission),
+		fulfillmentByUserKey:      make(map[string]domain.FulfillmentSubmissionID),
+		fulfillmentByProviderID:   make(map[string]domain.FulfillmentSubmissionID),
+		fulfillmentActiveByLetter: make(map[domain.LetterID]domain.FulfillmentSubmissionID),
+		fulfillmentEvents:         make(map[domain.FulfillmentEventID]domain.FulfillmentEvent),
+		fullEventByProviderID:     make(map[string]domain.FulfillmentEventID),
+		events:                    make(map[domain.LetterID][]domain.MailEvent),
 	}
 }
 
@@ -810,6 +831,486 @@ func (s *Store) GetPaymentEventByProviderEventID(ctx context.Context, provider s
 	return s.paymentEvents[id], nil
 }
 
+func (s *Store) CreateCheckoutLink(ctx context.Context, link domain.CheckoutLink) (domain.CheckoutLink, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.CheckoutLink{}, err
+	}
+	link.Provider = strings.TrimSpace(link.Provider)
+	link.ProviderCheckoutSessionID = strings.TrimSpace(link.ProviderCheckoutSessionID)
+	link.TokenHash = strings.TrimSpace(link.TokenHash)
+	link.TokenNonce = strings.TrimSpace(link.TokenNonce)
+	if !link.Valid() {
+		return domain.CheckoutLink{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	intent, ok := s.paymentIntents[link.PaymentIntentID]
+	if !ok {
+		return domain.CheckoutLink{}, storage.ErrNotFound
+	}
+	if intent.UserID != link.UserID || intent.Provider != link.Provider {
+		return domain.CheckoutLink{}, storage.ErrInvalidArgument
+	}
+	if _, ok := s.users[link.UserID]; !ok {
+		return domain.CheckoutLink{}, storage.ErrNotFound
+	}
+	if _, ok := s.checkoutByTokenHash[link.TokenHash]; ok {
+		return domain.CheckoutLink{}, storage.ErrConflict
+	}
+	if _, ok := s.checkoutByPaymentIntent[link.PaymentIntentID]; ok {
+		return domain.CheckoutLink{}, storage.ErrConflict
+	}
+	if link.ID != "" {
+		if _, ok := s.checkoutLinks[link.ID]; ok {
+			return domain.CheckoutLink{}, storage.ErrConflict
+		}
+	} else {
+		s.nextCheckoutID++
+		link.ID = domain.CheckoutLinkID(formatID("checkout", s.nextCheckoutID))
+	}
+
+	now := s.now()
+	link.CreatedAt = now
+	link.UpdatedAt = now
+
+	s.checkoutLinks[link.ID] = link
+	s.checkoutByTokenHash[link.TokenHash] = link.ID
+	s.checkoutByPaymentIntent[link.PaymentIntentID] = link.ID
+	return link, nil
+}
+
+func (s *Store) GetCheckoutLink(ctx context.Context, id domain.CheckoutLinkID) (domain.CheckoutLink, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.CheckoutLink{}, err
+	}
+	if id == "" {
+		return domain.CheckoutLink{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	link, ok := s.checkoutLinks[id]
+	if !ok {
+		return domain.CheckoutLink{}, storage.ErrNotFound
+	}
+	return link, nil
+}
+
+func (s *Store) GetCheckoutLinkByTokenHash(ctx context.Context, tokenHash string) (domain.CheckoutLink, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.CheckoutLink{}, err
+	}
+	tokenHash = strings.TrimSpace(tokenHash)
+	if tokenHash == "" {
+		return domain.CheckoutLink{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	id, ok := s.checkoutByTokenHash[tokenHash]
+	if !ok {
+		return domain.CheckoutLink{}, storage.ErrNotFound
+	}
+	return s.checkoutLinks[id], nil
+}
+
+func (s *Store) GetCheckoutLinkByPaymentIntent(ctx context.Context, paymentIntentID domain.PaymentIntentID) (domain.CheckoutLink, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.CheckoutLink{}, err
+	}
+	if paymentIntentID == "" {
+		return domain.CheckoutLink{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	id, ok := s.checkoutByPaymentIntent[paymentIntentID]
+	if !ok {
+		return domain.CheckoutLink{}, storage.ErrNotFound
+	}
+	return s.checkoutLinks[id], nil
+}
+
+func (s *Store) MarkCheckoutLinkVisited(ctx context.Context, id domain.CheckoutLinkID) (domain.CheckoutLink, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.CheckoutLink{}, err
+	}
+	if id == "" {
+		return domain.CheckoutLink{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	link, ok := s.checkoutLinks[id]
+	if !ok {
+		return domain.CheckoutLink{}, storage.ErrNotFound
+	}
+	now := s.now()
+	if link.FirstVisitedAt.IsZero() {
+		link.FirstVisitedAt = now
+	}
+	link.LastVisitedAt = now
+	link.VisitCount++
+	link.UpdatedAt = now
+	s.checkoutLinks[id] = link
+	return link, nil
+}
+
+func (s *Store) UpdateCheckoutLinkStatus(ctx context.Context, id domain.CheckoutLinkID, status domain.CheckoutLinkStatus) (domain.CheckoutLink, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.CheckoutLink{}, err
+	}
+	if id == "" || !status.Valid() {
+		return domain.CheckoutLink{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	link, ok := s.checkoutLinks[id]
+	if !ok {
+		return domain.CheckoutLink{}, storage.ErrNotFound
+	}
+	link.Status = status
+	link.UpdatedAt = s.now()
+	s.checkoutLinks[id] = link
+	return link, nil
+}
+
+func (s *Store) CreateFulfillmentSubmission(ctx context.Context, submission domain.FulfillmentSubmission) (domain.FulfillmentSubmission, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	submission.IdempotencyKey = strings.TrimSpace(submission.IdempotencyKey)
+	submission.Provider = strings.TrimSpace(submission.Provider)
+	submission.ProviderSubmissionID = strings.TrimSpace(submission.ProviderSubmissionID)
+	submission.FailureCode = strings.TrimSpace(submission.FailureCode)
+	submission.FailureMessage = strings.TrimSpace(submission.FailureMessage)
+	if !submission.Valid() {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.users[submission.UserID]; !ok {
+		return domain.FulfillmentSubmission{}, storage.ErrNotFound
+	}
+	letter, ok := s.letters[submission.LetterID]
+	if !ok {
+		return domain.FulfillmentSubmission{}, storage.ErrNotFound
+	}
+	if letter.UserID != submission.UserID {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+	artifact, ok := s.artifacts[submission.ArtifactID]
+	if !ok {
+		return domain.FulfillmentSubmission{}, storage.ErrNotFound
+	}
+	if artifact.UserID != submission.UserID || artifact.LetterID != submission.LetterID {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+	intent, ok := s.paymentIntents[submission.PaymentIntentID]
+	if !ok {
+		return domain.FulfillmentSubmission{}, storage.ErrNotFound
+	}
+	if intent.UserID != submission.UserID || intent.LetterID != submission.LetterID || intent.ArtifactID != submission.ArtifactID {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+
+	userKey := fulfillmentUserKey(submission.UserID, submission.IdempotencyKey)
+	if _, ok := s.fulfillmentByUserKey[userKey]; ok {
+		return domain.FulfillmentSubmission{}, storage.ErrConflict
+	}
+	if submission.ProviderSubmissionID != "" {
+		providerKey := fulfillmentProviderKey(submission.Provider, submission.ProviderSubmissionID)
+		if _, ok := s.fulfillmentByProviderID[providerKey]; ok {
+			return domain.FulfillmentSubmission{}, storage.ErrConflict
+		}
+	}
+	if !submission.Status.Terminal() {
+		if _, ok := s.fulfillmentActiveByLetter[submission.LetterID]; ok {
+			return domain.FulfillmentSubmission{}, storage.ErrConflict
+		}
+	}
+	if submission.ID != "" {
+		if _, ok := s.fulfillmentSubmissions[submission.ID]; ok {
+			return domain.FulfillmentSubmission{}, storage.ErrConflict
+		}
+	} else {
+		s.nextFulfillID++
+		submission.ID = domain.FulfillmentSubmissionID(formatID("fulfill", s.nextFulfillID))
+	}
+
+	now := s.now()
+	submission.CreatedAt = now
+	submission.UpdatedAt = now
+	stampFulfillmentStatus(&submission, now)
+
+	s.fulfillmentSubmissions[submission.ID] = submission
+	s.fulfillmentByUserKey[userKey] = submission.ID
+	if submission.ProviderSubmissionID != "" {
+		s.fulfillmentByProviderID[fulfillmentProviderKey(submission.Provider, submission.ProviderSubmissionID)] = submission.ID
+	}
+	if !submission.Status.Terminal() {
+		s.fulfillmentActiveByLetter[submission.LetterID] = submission.ID
+	}
+	return submission, nil
+}
+
+func (s *Store) GetFulfillmentSubmission(ctx context.Context, id domain.FulfillmentSubmissionID) (domain.FulfillmentSubmission, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	if id == "" {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	submission, ok := s.fulfillmentSubmissions[id]
+	if !ok {
+		return domain.FulfillmentSubmission{}, storage.ErrNotFound
+	}
+	return submission, nil
+}
+
+func (s *Store) GetFulfillmentSubmissionByIdempotencyKey(ctx context.Context, userID domain.UserID, idempotencyKey string) (domain.FulfillmentSubmission, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	idempotencyKey = strings.TrimSpace(idempotencyKey)
+	if userID == "" || idempotencyKey == "" {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	id, ok := s.fulfillmentByUserKey[fulfillmentUserKey(userID, idempotencyKey)]
+	if !ok {
+		return domain.FulfillmentSubmission{}, storage.ErrNotFound
+	}
+	return s.fulfillmentSubmissions[id], nil
+}
+
+func (s *Store) GetFulfillmentSubmissionByProviderID(ctx context.Context, provider string, providerSubmissionID string) (domain.FulfillmentSubmission, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	provider = strings.TrimSpace(provider)
+	providerSubmissionID = strings.TrimSpace(providerSubmissionID)
+	if provider == "" || providerSubmissionID == "" {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	id, ok := s.fulfillmentByProviderID[fulfillmentProviderKey(provider, providerSubmissionID)]
+	if !ok {
+		return domain.FulfillmentSubmission{}, storage.ErrNotFound
+	}
+	return s.fulfillmentSubmissions[id], nil
+}
+
+func (s *Store) GetFulfillmentSubmissionByLetter(ctx context.Context, letterID domain.LetterID) (domain.FulfillmentSubmission, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	if letterID == "" {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if _, ok := s.letters[letterID]; !ok {
+		return domain.FulfillmentSubmission{}, storage.ErrNotFound
+	}
+	if id, ok := s.fulfillmentActiveByLetter[letterID]; ok {
+		return s.fulfillmentSubmissions[id], nil
+	}
+
+	var (
+		latest domain.FulfillmentSubmission
+		found  bool
+	)
+	for _, submission := range s.fulfillmentSubmissions {
+		if submission.LetterID != letterID {
+			continue
+		}
+		if !found || submission.UpdatedAt.After(latest.UpdatedAt) || (submission.UpdatedAt.Equal(latest.UpdatedAt) && submission.ID > latest.ID) {
+			latest = submission
+			found = true
+		}
+	}
+	if !found {
+		return domain.FulfillmentSubmission{}, storage.ErrNotFound
+	}
+	return latest, nil
+}
+
+func (s *Store) ListFulfillmentSubmissionsByStatus(ctx context.Context, statuses []domain.FulfillmentSubmissionStatus, limit int) ([]domain.FulfillmentSubmission, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if len(statuses) == 0 {
+		return nil, storage.ErrInvalidArgument
+	}
+	statusSet := make(map[domain.FulfillmentSubmissionStatus]struct{}, len(statuses))
+	for _, status := range statuses {
+		if !status.Valid() {
+			return nil, storage.ErrInvalidArgument
+		}
+		statusSet[status] = struct{}{}
+	}
+	if limit <= 0 {
+		limit = 100
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var submissions []domain.FulfillmentSubmission
+	for _, submission := range s.fulfillmentSubmissions {
+		if _, ok := statusSet[submission.Status]; ok {
+			submissions = append(submissions, submission)
+		}
+	}
+	sort.Slice(submissions, func(i, j int) bool {
+		if submissions[i].CreatedAt.Equal(submissions[j].CreatedAt) {
+			return submissions[i].ID < submissions[j].ID
+		}
+		return submissions[i].CreatedAt.Before(submissions[j].CreatedAt)
+	})
+	if len(submissions) > limit {
+		submissions = submissions[:limit]
+	}
+	return submissions, nil
+}
+
+func (s *Store) UpdateFulfillmentSubmissionStatus(ctx context.Context, id domain.FulfillmentSubmissionID, status domain.FulfillmentSubmissionStatus, providerSubmissionID string, failureCode string, failureMessage string) (domain.FulfillmentSubmission, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	providerSubmissionID = strings.TrimSpace(providerSubmissionID)
+	failureCode = strings.TrimSpace(failureCode)
+	failureMessage = strings.TrimSpace(failureMessage)
+	if id == "" || !status.Valid() {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	submission, ok := s.fulfillmentSubmissions[id]
+	if !ok {
+		return domain.FulfillmentSubmission{}, storage.ErrNotFound
+	}
+	if providerSubmissionID != "" && submission.ProviderSubmissionID != "" && submission.ProviderSubmissionID != providerSubmissionID {
+		return domain.FulfillmentSubmission{}, storage.ErrConflict
+	}
+	if providerSubmissionID != "" && submission.ProviderSubmissionID == "" {
+		key := fulfillmentProviderKey(submission.Provider, providerSubmissionID)
+		if existingID, ok := s.fulfillmentByProviderID[key]; ok && existingID != submission.ID {
+			return domain.FulfillmentSubmission{}, storage.ErrConflict
+		}
+		submission.ProviderSubmissionID = providerSubmissionID
+		s.fulfillmentByProviderID[key] = submission.ID
+	}
+
+	wasActive := !submission.Status.Terminal()
+	submission.Status = status
+	submission.FailureCode = failureCode
+	submission.FailureMessage = failureMessage
+	now := s.now()
+	submission.UpdatedAt = now
+	stampFulfillmentStatus(&submission, now)
+
+	s.fulfillmentSubmissions[id] = submission
+	if wasActive && submission.Status.Terminal() {
+		delete(s.fulfillmentActiveByLetter, submission.LetterID)
+	}
+	if !submission.Status.Terminal() {
+		s.fulfillmentActiveByLetter[submission.LetterID] = submission.ID
+	}
+	return submission, nil
+}
+
+func (s *Store) CreateFulfillmentEvent(ctx context.Context, event domain.FulfillmentEvent) (domain.FulfillmentEvent, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.FulfillmentEvent{}, err
+	}
+	event.Provider = strings.TrimSpace(event.Provider)
+	event.ProviderEventID = strings.TrimSpace(event.ProviderEventID)
+	event.ProviderSubmissionID = strings.TrimSpace(event.ProviderSubmissionID)
+	event.EventType = strings.TrimSpace(event.EventType)
+	event.Message = strings.TrimSpace(event.Message)
+	if !event.Valid() {
+		return domain.FulfillmentEvent{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	submission, ok := s.fulfillmentSubmissions[event.SubmissionID]
+	if !ok {
+		return domain.FulfillmentEvent{}, storage.ErrNotFound
+	}
+	if submission.UserID != event.UserID || submission.LetterID != event.LetterID || submission.Provider != event.Provider || submission.ProviderSubmissionID != event.ProviderSubmissionID {
+		return domain.FulfillmentEvent{}, storage.ErrInvalidArgument
+	}
+	if event.ProviderEventID != "" {
+		key := fulfillmentProviderKey(event.Provider, event.ProviderEventID)
+		if _, ok := s.fullEventByProviderID[key]; ok {
+			return domain.FulfillmentEvent{}, storage.ErrConflict
+		}
+	}
+	if event.ID != "" {
+		if _, ok := s.fulfillmentEvents[event.ID]; ok {
+			return domain.FulfillmentEvent{}, storage.ErrConflict
+		}
+	} else {
+		s.nextFullEventID++
+		event.ID = domain.FulfillmentEventID(formatID("fullevent", s.nextFullEventID))
+	}
+	event.CreatedAt = s.now()
+
+	s.fulfillmentEvents[event.ID] = event
+	if event.ProviderEventID != "" {
+		s.fullEventByProviderID[fulfillmentProviderKey(event.Provider, event.ProviderEventID)] = event.ID
+	}
+	return event, nil
+}
+
+func (s *Store) GetFulfillmentEventByProviderEventID(ctx context.Context, provider string, providerEventID string) (domain.FulfillmentEvent, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.FulfillmentEvent{}, err
+	}
+	provider = strings.TrimSpace(provider)
+	providerEventID = strings.TrimSpace(providerEventID)
+	if provider == "" || providerEventID == "" {
+		return domain.FulfillmentEvent{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	id, ok := s.fullEventByProviderID[fulfillmentProviderKey(provider, providerEventID)]
+	if !ok {
+		return domain.FulfillmentEvent{}, storage.ErrNotFound
+	}
+	return s.fulfillmentEvents[id], nil
+}
+
 func (s *Store) AppendMailEvent(ctx context.Context, event domain.MailEvent) (domain.MailEvent, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.MailEvent{}, err
@@ -876,4 +1377,42 @@ func paymentUserKey(userID domain.UserID, idempotencyKey string) string {
 
 func paymentProviderKey(provider, providerIntentID string) string {
 	return strings.TrimSpace(provider) + "\x00" + strings.TrimSpace(providerIntentID)
+}
+
+func fulfillmentUserKey(userID domain.UserID, idempotencyKey string) string {
+	return string(userID) + "\x00" + strings.TrimSpace(idempotencyKey)
+}
+
+func fulfillmentProviderKey(provider, providerSubmissionID string) string {
+	return strings.TrimSpace(provider) + "\x00" + strings.TrimSpace(providerSubmissionID)
+}
+
+func stampFulfillmentStatus(submission *domain.FulfillmentSubmission, now time.Time) {
+	switch submission.Status {
+	case domain.FulfillmentStatusSubmitted:
+		if submission.SubmittedAt == nil {
+			submission.SubmittedAt = &now
+		}
+	case domain.FulfillmentStatusAccepted:
+		if submission.SubmittedAt == nil {
+			submission.SubmittedAt = &now
+		}
+		if submission.AcceptedAt == nil {
+			submission.AcceptedAt = &now
+		}
+	case domain.FulfillmentStatusMailed:
+		if submission.SubmittedAt == nil {
+			submission.SubmittedAt = &now
+		}
+		if submission.AcceptedAt == nil {
+			submission.AcceptedAt = &now
+		}
+		if submission.MailedAt == nil {
+			submission.MailedAt = &now
+		}
+	case domain.FulfillmentStatusCancelled:
+		if submission.CancelledAt == nil {
+			submission.CancelledAt = &now
+		}
+	}
 }

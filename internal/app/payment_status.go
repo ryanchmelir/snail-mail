@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"time"
 
 	"github.com/ryanchmelir/snail-mail/internal/domain"
 	"github.com/ryanchmelir/snail-mail/internal/storage"
@@ -18,21 +19,30 @@ const (
 )
 
 type PaymentStatusView struct {
-	PaymentIntent domain.PaymentIntent
-	Letter        domain.Letter
-	State         PaymentStatusState
-	CheckoutURL   string
-	Paid          bool
-	Retryable     bool
-	Refreshable   bool
+	PaymentIntent    domain.PaymentIntent
+	Letter           domain.Letter
+	State            PaymentStatusState
+	CheckoutURL      string
+	ShortCheckoutURL string
+	RawProviderURL   string
+	ExpiresAt        time.Time
+	Presentation     CheckoutPresentation
+	Paid             bool
+	Retryable        bool
+	Refreshable      bool
 }
 
 type PaymentStatusService struct {
 	store storage.Store
+	links *CheckoutLinkService
 }
 
 func NewPaymentStatusService(store storage.Store) *PaymentStatusService {
 	return &PaymentStatusService{store: store}
+}
+
+func NewPaymentStatusServiceWithCheckoutLinks(store storage.Store, links *CheckoutLinkService) *PaymentStatusService {
+	return &PaymentStatusService{store: store, links: links}
 }
 
 func (s *PaymentStatusService) GetPayment(ctx context.Context, id domain.PaymentIntentID) (PaymentStatusView, error) {
@@ -47,7 +57,9 @@ func (s *PaymentStatusService) GetPayment(ctx context.Context, id domain.Payment
 	if err != nil {
 		return PaymentStatusView{}, err
 	}
-	return BuildPaymentStatusView(intent, letter), nil
+	view := BuildPaymentStatusView(intent, letter)
+	s.attachCheckoutPresentation(ctx, &view)
+	return view, nil
 }
 
 func (s *PaymentStatusService) ListPayments(ctx context.Context, userID domain.UserID) ([]PaymentStatusView, error) {
@@ -65,7 +77,9 @@ func (s *PaymentStatusService) ListPayments(ctx context.Context, userID domain.U
 		if err != nil {
 			return nil, err
 		}
-		views = append(views, BuildPaymentStatusView(intent, letter))
+		view := BuildPaymentStatusView(intent, letter)
+		s.attachCheckoutPresentation(ctx, &view)
+		views = append(views, view)
 	}
 	return views, nil
 }
@@ -86,14 +100,30 @@ func (s *PaymentStatusService) GetLatestOpenPayment(ctx context.Context, userID 
 func BuildPaymentStatusView(intent domain.PaymentIntent, letter domain.Letter) PaymentStatusView {
 	state := paymentStatusState(intent.Status)
 	return PaymentStatusView{
-		PaymentIntent: intent,
-		Letter:        letter,
-		State:         state,
-		CheckoutURL:   intent.CheckoutURL,
-		Paid:          state == PaymentStatusPaid,
-		Retryable:     state == PaymentStatusFailed || state == PaymentStatusCanceled,
-		Refreshable:   state == PaymentStatusWaiting || state == PaymentStatusProcessing,
+		PaymentIntent:  intent,
+		Letter:         letter,
+		State:          state,
+		CheckoutURL:    intent.CheckoutURL,
+		RawProviderURL: intent.CheckoutURL,
+		Presentation:   checkoutPresentationFromIntent(intent),
+		Paid:           state == PaymentStatusPaid,
+		Retryable:      state == PaymentStatusFailed || state == PaymentStatusCanceled,
+		Refreshable:    state == PaymentStatusWaiting || state == PaymentStatusProcessing,
 	}
+}
+
+func (s *PaymentStatusService) attachCheckoutPresentation(ctx context.Context, view *PaymentStatusView) {
+	if s == nil || s.links == nil || view == nil || !view.Refreshable || view.PaymentIntent.CheckoutURL == "" {
+		return
+	}
+	presentation, err := s.links.PresentationForPaymentIntent(ctx, view.PaymentIntent, time.Time{})
+	if err != nil {
+		return
+	}
+	view.Presentation = presentation
+	view.ShortCheckoutURL = presentation.ShortCheckoutURL
+	view.RawProviderURL = presentation.RawProviderURL
+	view.ExpiresAt = presentation.ExpiresAt
 }
 
 func paymentStatusState(status domain.PaymentIntentStatus) PaymentStatusState {

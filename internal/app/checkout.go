@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/ryanchmelir/snail-mail/internal/domain"
 	"github.com/ryanchmelir/snail-mail/internal/storage"
@@ -22,6 +23,7 @@ type CheckoutReview struct {
 	Artifact            domain.RenderedArtifact
 	PaymentIntent       PaymentIntent
 	StoredPaymentIntent domain.PaymentIntent
+	Presentation        CheckoutPresentation
 }
 
 func BuildSendReview(input DraftInput, pricing PricingPolicy) SendReview {
@@ -37,6 +39,7 @@ type CheckoutService struct {
 	payments PaymentProvider
 	store    storage.Store
 	renderer *RenderService
+	links    *CheckoutLinkService
 }
 
 func NewCheckoutService(pricing PricingPolicy, payments PaymentProvider) *CheckoutService {
@@ -59,6 +62,11 @@ func NewPersistentCheckoutService(store storage.Store, pricing PricingPolicy, pa
 		service.renderer = NewRenderService(store)
 	}
 	return service
+}
+
+func (s *CheckoutService) WithCheckoutLinkService(links *CheckoutLinkService) *CheckoutService {
+	s.links = links
+	return s
 }
 
 func (s *CheckoutService) BuildReview(input DraftInput) SendReview {
@@ -106,7 +114,9 @@ func (s *CheckoutService) CreatePaymentIntentForUser(ctx context.Context, userID
 		if existing.ArtifactHash != review.Preview.Artifact.ContentHash || existing.AmountCents != review.Quote.Total.Cents {
 			return CheckoutReview{}, storage.ErrConflict
 		}
-		return checkoutReviewFromStored(review, existing), nil
+		checkoutReview := checkoutReviewFromStored(review, existing)
+		s.attachCheckoutPresentation(ctx, &checkoutReview, existing, time.Time{})
+		return checkoutReview, nil
 	}
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return CheckoutReview{}, err
@@ -153,19 +163,23 @@ func (s *CheckoutService) CreatePaymentIntentForUser(ctx context.Context, userID
 		if errors.Is(err, storage.ErrConflict) {
 			existing, getErr := s.store.GetPaymentIntentByIdempotencyKey(ctx, userID, idempotencyKey)
 			if getErr == nil && existing.ArtifactHash == artifact.ContentHash && existing.AmountCents == review.Quote.Total.Cents {
-				return checkoutReviewFromStored(review, existing), nil
+				checkoutReview := checkoutReviewFromStored(review, existing)
+				s.attachCheckoutPresentation(ctx, &checkoutReview, existing, time.Time{})
+				return checkoutReview, nil
 			}
 		}
 		return CheckoutReview{}, err
 	}
 
-	return CheckoutReview{
+	checkoutReview := CheckoutReview{
 		SendReview:          review,
 		Letter:              letter,
 		Artifact:            artifact,
 		PaymentIntent:       providerIntent,
 		StoredPaymentIntent: stored,
-	}, nil
+	}
+	s.attachCheckoutPresentation(ctx, &checkoutReview, stored, providerIntent.CheckoutExpiresAt)
+	return checkoutReview, nil
 }
 
 func DefaultCheckoutIdempotencyKey(userID domain.UserID, artifactHash string) string {
@@ -177,5 +191,20 @@ func checkoutReviewFromStored(review SendReview, stored domain.PaymentIntent) Ch
 		SendReview:          review,
 		PaymentIntent:       PaymentIntentFromDomain(stored),
 		StoredPaymentIntent: stored,
+		Presentation:        checkoutPresentationFromIntent(stored),
 	}
+}
+
+func (s *CheckoutService) attachCheckoutPresentation(ctx context.Context, review *CheckoutReview, stored domain.PaymentIntent, expiresAt time.Time) {
+	if review == nil || stored.ID == "" {
+		return
+	}
+	presentation := checkoutPresentationFromIntent(stored)
+	if s.links != nil {
+		if linked, err := s.links.PresentationForPaymentIntent(ctx, stored, expiresAt); err == nil {
+			presentation = linked
+			review.PaymentIntent.ShortCheckoutURL = linked.ShortCheckoutURL
+		}
+	}
+	review.Presentation = presentation
 }

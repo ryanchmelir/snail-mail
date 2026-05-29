@@ -3,8 +3,12 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"html"
 	"io"
+	"net"
 	"net/http"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/ryanchmelir/snail-mail/internal/app"
@@ -12,33 +16,62 @@ import (
 )
 
 const defaultMaxWebhookBodyBytes int64 = 1 << 20
+const defaultCheckoutRateLimit = 60
 
 type Options struct {
 	StripeWebhookSecret string
 	StripeNow           func() time.Time
+	LobWebhookSecret    string
+	LobNow              func() time.Time
 	MaxWebhookBodyBytes int64
+	PublicBaseURL       string
+	CheckoutLinkSecret  string
+	CheckoutLinks       *app.CheckoutLinkService
+	CheckoutRateLimit   int
+	CheckoutRateWindow  time.Duration
 }
 
 func NewHandler(store storage.Store, opts Options) http.Handler {
+	checkoutLinks := opts.CheckoutLinks
+	if checkoutLinks == nil && store != nil && opts.CheckoutLinkSecret != "" && opts.PublicBaseURL != "" {
+		checkoutLinks = app.NewCheckoutLinkService(store, app.CheckoutLinkConfig{
+			Secret:        opts.CheckoutLinkSecret,
+			PublicBaseURL: opts.PublicBaseURL,
+		})
+	}
 	server := &server{
-		store: store,
-		opts:  opts,
+		store:         store,
+		opts:          opts,
+		checkoutLinks: checkoutLinks,
 	}
 	if server.opts.MaxWebhookBodyBytes == 0 {
 		server.opts.MaxWebhookBodyBytes = defaultMaxWebhookBodyBytes
 	}
+	if server.opts.CheckoutRateLimit == 0 {
+		server.opts.CheckoutRateLimit = defaultCheckoutRateLimit
+	}
+	if server.opts.CheckoutRateWindow == 0 {
+		server.opts.CheckoutRateWindow = time.Minute
+	}
+	server.checkoutRate = newCheckoutRateLimiter(server.opts.CheckoutRateLimit, server.opts.CheckoutRateWindow)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", server.healthz)
+	mux.HandleFunc("GET /pay/{token}", server.checkoutRedirect)
+	mux.HandleFunc("GET /pay/{token}/success", server.checkoutSuccess)
+	mux.HandleFunc("GET /pay/{token}/cancel", server.checkoutCancel)
 	mux.HandleFunc("GET /payments/stripe/success", server.stripePaymentSuccess)
 	mux.HandleFunc("GET /payments/stripe/cancel", server.stripePaymentCancel)
 	mux.HandleFunc("POST /webhooks/stripe", server.stripeWebhook)
+	mux.HandleFunc("POST /webhooks/lob", server.lobWebhook)
 	return mux
 }
 
 type server struct {
-	store storage.Store
-	opts  Options
+	store         storage.Store
+	opts          Options
+	checkoutLinks *app.CheckoutLinkService
+	checkoutRate  *checkoutRateLimiter
 }
 
 func (s *server) healthz(w http.ResponseWriter, _ *http.Request) {
@@ -47,13 +80,88 @@ func (s *server) healthz(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *server) stripePaymentSuccess(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	_, _ = w.Write([]byte("Payment received. You can return to the terminal.\n"))
+	setCheckoutNoStore(w)
+	writeCheckoutPage(w, http.StatusOK, "Payment Received", "Your payment was received. You can return to the terminal.")
 }
 
 func (s *server) stripePaymentCancel(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	_, _ = w.Write([]byte("Payment canceled. You can return to the terminal.\n"))
+	setCheckoutNoStore(w)
+	writeCheckoutPage(w, http.StatusOK, "Payment Canceled", "Your letter was not sent. You can return to the terminal.")
+}
+
+func (s *server) checkoutRedirect(w http.ResponseWriter, r *http.Request) {
+	setCheckoutNoStore(w)
+	token := strings.TrimSpace(r.PathValue("token"))
+	if !s.allowCheckoutRequest(r, token) {
+		writeCheckoutPage(w, http.StatusTooManyRequests, "Try Again Soon", "This checkout link is receiving too many requests. Wait a moment and try again.")
+		return
+	}
+	if s.checkoutLinks == nil {
+		writeCheckoutPage(w, http.StatusServiceUnavailable, "Checkout Unavailable", "Checkout links are temporarily unavailable. Return to the terminal to continue.")
+		return
+	}
+
+	resolution, err := s.checkoutLinks.Resolve(r.Context(), token)
+	if err != nil {
+		s.writeCheckoutResolutionError(w, err)
+		return
+	}
+	switch resolution.State {
+	case app.CheckoutLinkResolutionRedirect:
+		w.Header().Set("Location", resolution.RedirectURL)
+		w.WriteHeader(http.StatusSeeOther)
+	case app.CheckoutLinkResolutionPaid:
+		writeCheckoutPage(w, http.StatusOK, "Payment Received", "This checkout is already paid. You can return to the terminal.")
+	case app.CheckoutLinkResolutionRevoked, app.CheckoutLinkResolutionExpired:
+		writeCheckoutPage(w, http.StatusGone, "Checkout Link Expired", "This checkout link is expired or unavailable. Return to the terminal to continue.")
+	default:
+		writeCheckoutPage(w, http.StatusGone, "Checkout Link Unavailable", "This checkout link is expired or unavailable. Return to the terminal to continue.")
+	}
+}
+
+func (s *server) checkoutSuccess(w http.ResponseWriter, r *http.Request) {
+	setCheckoutNoStore(w)
+	resolution, err := s.lookupCheckoutReturn(r)
+	if err == nil && resolution.State == app.CheckoutLinkResolutionPaid {
+		writeCheckoutPage(w, http.StatusOK, "Payment Received", "Your payment was received. You can return to the terminal.")
+		return
+	}
+	writeCheckoutPage(w, http.StatusOK, "Checking Payment", "Payment is being verified. Return to the terminal and press r to refresh.")
+}
+
+func (s *server) checkoutCancel(w http.ResponseWriter, r *http.Request) {
+	setCheckoutNoStore(w)
+	resolution, err := s.lookupCheckoutReturn(r)
+	if err == nil && resolution.State == app.CheckoutLinkResolutionPaid {
+		writeCheckoutPage(w, http.StatusOK, "Payment Received", "Your payment was received. You can return to the terminal.")
+		return
+	}
+	writeCheckoutPage(w, http.StatusOK, "Payment Canceled", "Your letter was not sent. Return to the terminal to continue.")
+}
+
+func (s *server) lookupCheckoutReturn(r *http.Request) (app.CheckoutLinkResolution, error) {
+	if s.checkoutLinks == nil {
+		return app.CheckoutLinkResolution{}, storage.ErrInvalidArgument
+	}
+	return s.checkoutLinks.Lookup(r.Context(), r.PathValue("token"))
+}
+
+func (s *server) writeCheckoutResolutionError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, storage.ErrInvalidArgument), errors.Is(err, storage.ErrNotFound):
+		writeCheckoutPage(w, http.StatusGone, "Checkout Link Expired", "This checkout link is expired or unavailable. Return to the terminal to continue.")
+	case errors.Is(err, app.ErrCheckoutLinkUnavailable):
+		writeCheckoutPage(w, http.StatusBadGateway, "Checkout Unavailable", "Checkout is temporarily unavailable. Return to the terminal to continue.")
+	default:
+		writeCheckoutPage(w, http.StatusInternalServerError, "Checkout Unavailable", "Checkout is temporarily unavailable. Return to the terminal to continue.")
+	}
+}
+
+func (s *server) allowCheckoutRequest(r *http.Request, token string) bool {
+	if s.checkoutRate == nil {
+		return true
+	}
+	return s.checkoutRate.allow(checkoutRateKey(r, token))
 }
 
 func (s *server) stripeWebhook(w http.ResponseWriter, r *http.Request) {
@@ -101,6 +209,55 @@ func (s *server) stripeWebhook(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *server) lobWebhook(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		writeError(w, http.StatusInternalServerError, "storage unavailable")
+		return
+	}
+	if s.opts.LobWebhookSecret == "" {
+		writeError(w, http.StatusServiceUnavailable, "lob webhook secret not configured")
+		return
+	}
+
+	body, err := readLimitedBody(w, r, s.opts.MaxWebhookBodyBytes)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid webhook body")
+		return
+	}
+
+	provider := app.NewLobFulfillmentProvider(app.LobConfig{
+		WebhookSecret: s.opts.LobWebhookSecret,
+		Now:           s.opts.LobNow,
+	})
+	event, err := provider.ParseWebhook(r.Context(), body, r.Header)
+	if err != nil {
+		if errors.Is(err, app.ErrWebhookEventUnsupported) {
+			writeJSON(w, http.StatusOK, fulfillmentWebhookResponse{
+				Received:     true,
+				Ignored:      true,
+				IgnoreReason: "unsupported_event",
+			})
+			return
+		}
+		writeError(w, webhookStatus(err), err.Error())
+		return
+	}
+
+	result, err := app.NewFulfillmentService(s.store, provider).IngestProviderEvent(r.Context(), event)
+	if err != nil {
+		writeError(w, webhookStatus(err), err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, fulfillmentWebhookResponse{
+		Received:             true,
+		Duplicate:            result.Duplicate,
+		SubmissionID:         string(result.Submission.ID),
+		LetterID:             string(result.Submission.LetterID),
+		ProviderSubmissionID: result.Submission.ProviderSubmissionID,
+		Status:               string(result.Submission.Status),
+	})
+}
+
 func readLimitedBody(w http.ResponseWriter, r *http.Request, maxBytes int64) ([]byte, error) {
 	defer r.Body.Close()
 	return io.ReadAll(http.MaxBytesReader(w, r.Body, maxBytes))
@@ -129,6 +286,97 @@ func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, errorResponse{Error: message})
 }
 
+func setCheckoutNoStore(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+}
+
+func writeCheckoutPage(w http.ResponseWriter, status int, title string, message string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = w.Write([]byte(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>` + html.EscapeString(title) + ` - stamps.sh</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #0f1412; color: #f4f0e8; }
+    main { width: min(34rem, calc(100vw - 2rem)); }
+    .brand { color: #7dd3c7; font-weight: 700; letter-spacing: 0; margin-bottom: 1.5rem; }
+    h1 { font-size: 1.5rem; line-height: 1.2; margin: 0 0 0.75rem; }
+    p { color: #c9c2b8; line-height: 1.6; margin: 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand">stamps.sh</div>
+    <h1>` + html.EscapeString(title) + `</h1>
+    <p>` + html.EscapeString(message) + `</p>
+  </main>
+</body>
+</html>
+`))
+}
+
+type checkoutRateLimiter struct {
+	mu     sync.Mutex
+	now    func() time.Time
+	limit  int
+	window time.Duration
+	hits   map[string]checkoutRateBucket
+}
+
+type checkoutRateBucket struct {
+	ResetAt time.Time
+	Count   int
+}
+
+func newCheckoutRateLimiter(limit int, window time.Duration) *checkoutRateLimiter {
+	if window <= 0 {
+		window = time.Minute
+	}
+	return &checkoutRateLimiter{
+		now:    func() time.Time { return time.Now().UTC() },
+		limit:  limit,
+		window: window,
+		hits:   make(map[string]checkoutRateBucket),
+	}
+}
+
+func (l *checkoutRateLimiter) allow(key string) bool {
+	if l == nil || l.limit <= 0 {
+		return true
+	}
+	now := l.now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	bucket, ok := l.hits[key]
+	if !ok || !now.Before(bucket.ResetAt) {
+		l.hits[key] = checkoutRateBucket{ResetAt: now.Add(l.window), Count: 1}
+		return true
+	}
+	if bucket.Count >= l.limit {
+		return false
+	}
+	bucket.Count++
+	l.hits[key] = bucket
+	return true
+}
+
+func checkoutRateKey(r *http.Request, token string) string {
+	host := strings.TrimSpace(r.RemoteAddr)
+	if parsedHost, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		host = parsedHost
+	}
+	prefix := strings.TrimSpace(token)
+	if len(prefix) > 8 {
+		prefix = prefix[:8]
+	}
+	return host + "\x00" + prefix
+}
+
 type stripeWebhookResponse struct {
 	Received        bool   `json:"received"`
 	Duplicate       bool   `json:"duplicate"`
@@ -137,6 +385,17 @@ type stripeWebhookResponse struct {
 	PaymentIntentID string `json:"payment_intent_id"`
 	LetterID        string `json:"letter_id"`
 	Status          string `json:"status"`
+}
+
+type fulfillmentWebhookResponse struct {
+	Received             bool   `json:"received"`
+	Duplicate            bool   `json:"duplicate"`
+	Ignored              bool   `json:"ignored,omitempty"`
+	IgnoreReason         string `json:"ignore_reason,omitempty"`
+	SubmissionID         string `json:"submission_id"`
+	LetterID             string `json:"letter_id"`
+	ProviderSubmissionID string `json:"provider_submission_id"`
+	Status               string `json:"status"`
 }
 
 type errorResponse struct {

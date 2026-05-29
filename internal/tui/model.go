@@ -828,9 +828,9 @@ func (m *Model) sentText() string {
 	} else if m.checkoutReview.StoredPaymentIntent.ID != "" {
 		lines = append(lines, "", m.kv("Stored", string(m.checkoutReview.StoredPaymentIntent.ID)))
 	}
-	if intent.CheckoutURL != "" {
+	if checkoutURL := m.displayCheckoutURL(); checkoutURL != "" {
 		lines = append(lines, "", "Pay:")
-		lines = append(lines, m.wrapHard(intent.CheckoutURL, m.appWidth()-4)...)
+		lines = append(lines, m.wrapHard(checkoutURL, m.appWidth()-4)...)
 	}
 	if m.checkoutStatus != "" {
 		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.checkoutStatus))
@@ -860,6 +860,19 @@ func (m *Model) currentPaymentIntent() app.PaymentIntent {
 		return app.PaymentIntentFromDomain(m.paymentStatus.PaymentIntent)
 	}
 	return m.checkoutReview.PaymentIntent
+}
+
+func (m *Model) displayCheckoutURL() string {
+	if m.paymentStatus.ShortCheckoutURL != "" {
+		return m.paymentStatus.ShortCheckoutURL
+	}
+	if m.checkoutReview.Presentation.ShortCheckoutURL != "" {
+		return m.checkoutReview.Presentation.ShortCheckoutURL
+	}
+	if m.checkoutReview.PaymentIntent.ShortCheckoutURL != "" {
+		return m.checkoutReview.PaymentIntent.ShortCheckoutURL
+	}
+	return m.currentPaymentIntent().CheckoutURL
 }
 
 func (m *Model) paymentHeadline() string {
@@ -892,7 +905,7 @@ func (m *Model) paymentNextStep() string {
 	case app.PaymentStatusCanceled:
 		return "Retry is not wired yet. Start a fresh draft or wait for retry support."
 	default:
-		if m.currentPaymentIntent().CheckoutURL != "" {
+		if m.displayCheckoutURL() != "" {
 			return "Open the Checkout URL, then press r here to refresh."
 		}
 		return "Payment is waiting for provider confirmation."
@@ -1265,6 +1278,7 @@ func (m *Model) applyPaymentStatus(view app.PaymentStatusView) {
 	m.paymentStatus = view
 	m.checkoutReview.StoredPaymentIntent = view.PaymentIntent
 	m.checkoutReview.PaymentIntent = app.PaymentIntentFromDomain(view.PaymentIntent)
+	m.checkoutReview.Presentation = view.Presentation
 	m.checkoutStatus = ""
 }
 

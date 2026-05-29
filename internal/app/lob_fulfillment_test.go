@@ -1,0 +1,175 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ryanchmelir/snail-mail/internal/domain"
+	"github.com/ryanchmelir/snail-mail/internal/render"
+)
+
+func TestLobFulfillmentProviderSubmitsLetterWithIdempotencyAndAuth(t *testing.T) {
+	var sawRequest bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawRequest = true
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/letters" {
+			t.Fatalf("request = %s %s", r.Method, r.URL.Path)
+		}
+		username, password, ok := r.BasicAuth()
+		if !ok || username != "test_lob_key" || password != "" {
+			t.Fatalf("basic auth = %q/%q/%v", username, password, ok)
+		}
+		if got := r.Header.Get("Idempotency-Key"); got != "fulfill-key" {
+			t.Fatalf("idempotency key = %q", got)
+		}
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Fatalf("parse multipart: %v", err)
+		}
+		if got := r.FormValue("to[name]"); got != "Grace Hopper" {
+			t.Fatalf("to name = %q", got)
+		}
+		if got := r.FormValue("to[address_city]"); got != "Arlington" {
+			t.Fatalf("to city = %q", got)
+		}
+		if got := r.FormValue("from[address_zip]"); got != "10001" {
+			t.Fatalf("from zip = %q", got)
+		}
+		if got := r.FormValue("metadata[rendered_artifact_id]"); got != "artifact_1" {
+			t.Fatalf("artifact metadata = %q", got)
+		}
+		files := r.MultipartForm.File["file"]
+		if len(files) != 1 || files[0].Filename != "letter.pdf" {
+			t.Fatalf("file uploads = %#v", files)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"ltr_lob_123","status":"rendered"}`))
+	}))
+	defer server.Close()
+
+	provider := NewLobFulfillmentProvider(LobConfig{
+		APIKey:        "test_lob_key",
+		BaseURL:       server.URL,
+		ReturnName:    "Snail Mail",
+		ReturnAddress: domain.NewAddress("1 Return Way\nNew York, NY 10001"),
+	})
+	submission, err := provider.SubmitLetter(context.Background(), lobFulfillmentRequest())
+	if err != nil {
+		t.Fatalf("submit letter: %v", err)
+	}
+	if !sawRequest {
+		t.Fatal("test server did not see request")
+	}
+	if submission.ProviderSubmissionID != "ltr_lob_123" || submission.Status != domain.FulfillmentStatusAccepted {
+		t.Fatalf("submission = %#v", submission)
+	}
+}
+
+func TestLobFulfillmentProviderBlocksLiveSendsWithoutGuard(t *testing.T) {
+	provider := NewLobFulfillmentProvider(LobConfig{
+		APIKey:        "live_lob_key",
+		ReturnAddress: domain.NewAddress("1 Return Way\nNew York, NY 10001"),
+	})
+
+	_, err := provider.SubmitLetter(context.Background(), lobFulfillmentRequest())
+	if !errors.Is(err, ErrLiveFulfillmentDisabled) {
+		t.Fatalf("error = %v, want ErrLiveFulfillmentDisabled", err)
+	}
+}
+
+func TestLobFulfillmentProviderParsesSignedWebhook(t *testing.T) {
+	secret := "lob_whsec"
+	now := time.Unix(1_700_000_000, 0)
+	payload := []byte(`{"id":"evt_lob_1","event_type":{"id":"letter.rendered_pdf"},"reference_id":"ltr_lob_123","object":"event","body":{"id":"ltr_lob_123","status":"rendered"}}`)
+	headers := http.Header{}
+	headers.Set("Lob-Signature-Timestamp", "1700000000")
+	headers.Set("Lob-Signature", NewLobSignature(secret, now, payload))
+
+	provider := NewLobFulfillmentProvider(LobConfig{
+		WebhookSecret: secret,
+		Now:           func() time.Time { return now },
+	})
+	event, err := provider.ParseWebhook(context.Background(), payload, headers)
+	if err != nil {
+		t.Fatalf("parse webhook: %v", err)
+	}
+	if event.Provider != FulfillmentProviderLob || event.ProviderEventID != "evt_lob_1" || event.ProviderSubmissionID != "ltr_lob_123" {
+		t.Fatalf("event ids = %#v", event)
+	}
+	if event.Status != domain.FulfillmentStatusAccepted {
+		t.Fatalf("status = %s, want accepted", event.Status)
+	}
+	if strings.Contains(event.RawPayloadRedacted, "Grace") {
+		t.Fatal("redacted payload should not include PII")
+	}
+}
+
+func TestLobFulfillmentProviderRejectsInvalidSignature(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	payload := []byte(`{"id":"evt_lob_1","event_type":{"id":"letter.rendered_pdf"},"reference_id":"ltr_lob_123","body":{"id":"ltr_lob_123"}}`)
+	headers := http.Header{}
+	headers.Set("Lob-Signature-Timestamp", "1700000000")
+	headers.Set("Lob-Signature", "bad")
+
+	provider := NewLobFulfillmentProvider(LobConfig{
+		WebhookSecret: "lob_whsec",
+		Now:           func() time.Time { return now },
+	})
+	_, err := provider.ParseWebhook(context.Background(), payload, headers)
+	if !errors.Is(err, ErrWebhookSignatureInvalid) {
+		t.Fatalf("error = %v, want ErrWebhookSignatureInvalid", err)
+	}
+}
+
+func TestLobFulfillmentProviderIgnoresUnsupportedSignedWebhook(t *testing.T) {
+	secret := "lob_whsec"
+	now := time.Unix(1_700_000_000, 0)
+	payload := []byte(`{"id":"evt_lob_1","event_type":{"id":"bank_account.verified"},"reference_id":"bank_123","body":{"id":"bank_123"}}`)
+	headers := http.Header{}
+	headers.Set("Lob-Signature-Timestamp", "1700000000")
+	headers.Set("Lob-Signature", NewLobSignature(secret, now, payload))
+
+	provider := NewLobFulfillmentProvider(LobConfig{
+		WebhookSecret: secret,
+		Now:           func() time.Time { return now },
+	})
+	_, err := provider.ParseWebhook(context.Background(), payload, headers)
+	if !errors.Is(err, ErrWebhookEventUnsupported) {
+		t.Fatalf("error = %v, want ErrWebhookEventUnsupported", err)
+	}
+}
+
+func lobFulfillmentRequest() FulfillmentRequest {
+	letter := domain.Letter{
+		ID:        "letter_1",
+		UserID:    "user_1",
+		FromName:  "Ada Lovelace",
+		ToName:    "Grace Hopper",
+		ToAddress: domain.NewAddress("123 Main St\nArlington, VA 22201"),
+		Body:      "Hello from Lob.",
+	}
+	pdf := render.RenderPDFLetter(letter, render.PDFOptions{})
+	return FulfillmentRequest{
+		IdempotencyKey: "fulfill-key",
+		LetterID:       letter.ID,
+		UserID:         letter.UserID,
+		FromName:       letter.FromName,
+		ToName:         letter.ToName,
+		ToAddress:      letter.ToAddress,
+		Artifact: domain.RenderedArtifact{
+			ID:           "artifact_1",
+			LetterID:     letter.ID,
+			UserID:       letter.UserID,
+			Format:       pdf.Format,
+			ContentHash:  pdf.ContentHash,
+			PageCount:    pdf.PageCount,
+			ByteCount:    len(pdf.Content),
+			Content:      pdf.Content,
+			PreviewLines: render.PreviewLines(pdf, 6),
+		},
+	}
+}

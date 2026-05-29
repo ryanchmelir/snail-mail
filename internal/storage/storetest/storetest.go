@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/ryanchmelir/snail-mail/internal/domain"
 	"github.com/ryanchmelir/snail-mail/internal/render"
@@ -454,6 +455,71 @@ func Run(t *testing.T, factory Factory) {
 			t.Fatalf("duplicate payment event error = %v, want ErrConflict", err)
 		}
 
+		checkoutLink := domain.NewCheckoutLink(
+			user.ID,
+			intent.ID,
+			intent.Provider,
+			intent.ProviderCheckoutSessionID,
+			"hash_contract",
+			"nonce_contract",
+			time.Now().UTC().Add(time.Hour),
+		)
+		checkoutLink, err = store.CreateCheckoutLink(ctx, checkoutLink)
+		if err != nil {
+			t.Fatalf("create checkout link: %v", err)
+		}
+		if checkoutLink.ID == "" {
+			t.Fatal("checkout link id should be assigned")
+		}
+		gotLink, err := store.GetCheckoutLink(ctx, checkoutLink.ID)
+		if err != nil {
+			t.Fatalf("get checkout link: %v", err)
+		}
+		if gotLink.TokenHash != "hash_contract" {
+			t.Fatalf("checkout token hash = %q", gotLink.TokenHash)
+		}
+		gotLink, err = store.GetCheckoutLinkByTokenHash(ctx, "hash_contract")
+		if err != nil {
+			t.Fatalf("get checkout link by token hash: %v", err)
+		}
+		if gotLink.ID != checkoutLink.ID {
+			t.Fatalf("token lookup checkout id = %s, want %s", gotLink.ID, checkoutLink.ID)
+		}
+		gotLink, err = store.GetCheckoutLinkByPaymentIntent(ctx, intent.ID)
+		if err != nil {
+			t.Fatalf("get checkout link by payment intent: %v", err)
+		}
+		if gotLink.ID != checkoutLink.ID {
+			t.Fatalf("payment lookup checkout id = %s, want %s", gotLink.ID, checkoutLink.ID)
+		}
+		visited, err := store.MarkCheckoutLinkVisited(ctx, checkoutLink.ID)
+		if err != nil {
+			t.Fatalf("mark checkout link visited: %v", err)
+		}
+		if visited.VisitCount != 1 || visited.FirstVisitedAt.IsZero() || visited.LastVisitedAt.IsZero() {
+			t.Fatalf("visited checkout link = %#v", visited)
+		}
+		expired, err := store.UpdateCheckoutLinkStatus(ctx, checkoutLink.ID, domain.CheckoutLinkExpired)
+		if err != nil {
+			t.Fatalf("update checkout link status: %v", err)
+		}
+		if expired.Status != domain.CheckoutLinkExpired {
+			t.Fatalf("checkout link status = %s, want %s", expired.Status, domain.CheckoutLinkExpired)
+		}
+		duplicateLink := domain.NewCheckoutLink(
+			user.ID,
+			intent.ID,
+			intent.Provider,
+			intent.ProviderCheckoutSessionID,
+			"hash_contract_retry",
+			"nonce_contract_retry",
+			time.Now().UTC().Add(time.Hour),
+		)
+		_, err = store.CreateCheckoutLink(ctx, duplicateLink)
+		if !errors.Is(err, storage.ErrConflict) {
+			t.Fatalf("duplicate checkout link error = %v, want ErrConflict", err)
+		}
+
 		duplicate := intent
 		duplicate.ID = ""
 		duplicate.ProviderIntentID = "pi_fake_contract_retry"
@@ -462,6 +528,147 @@ func Run(t *testing.T, factory Factory) {
 		_, err = store.CreatePaymentIntent(ctx, duplicate)
 		if !errors.Is(err, storage.ErrConflict) {
 			t.Fatalf("duplicate idempotency error = %v, want ErrConflict", err)
+		}
+	})
+
+	t.Run("fulfillment submission lifecycle", func(t *testing.T) {
+		store := factory(t)
+		ctx := context.Background()
+
+		user, err := store.CreateUser(ctx)
+		if err != nil {
+			t.Fatalf("create user: %v", err)
+		}
+
+		letter := domain.NewLetterDraft("Ada", "Grace", domain.NewAddress("123 Main St"), "Hello from fulfillment")
+		letter.UserID = user.ID
+		letter.State = domain.StatePaymentAuthorized
+		letter, err = store.SaveLetter(ctx, letter)
+		if err != nil {
+			t.Fatalf("save letter: %v", err)
+		}
+
+		pdf := render.RenderPDFLetter(letter, render.PDFOptions{})
+		artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedArtifact(
+			letter,
+			pdf.Format,
+			pdf.ContentHash,
+			pdf.PageCount,
+			pdf.Content,
+			render.PreviewLines(pdf, 6),
+		))
+		if err != nil {
+			t.Fatalf("create artifact: %v", err)
+		}
+
+		intent := domain.NewPaymentIntent(user.ID, letter.ID, artifact.ID, "checkout-fulfillment")
+		intent.Provider = "fake"
+		intent.ProviderIntentID = "pi_fake_fulfillment"
+		intent.ProviderPaymentIntentID = "pi_fake_fulfillment"
+		intent.Status = domain.PaymentIntentAuthorized
+		intent.Currency = "USD"
+		intent.AmountCents = 299
+		intent.ArtifactHash = artifact.ContentHash
+		intent.PageCount = artifact.PageCount
+		intent, err = store.CreatePaymentIntent(ctx, intent)
+		if err != nil {
+			t.Fatalf("create payment intent: %v", err)
+		}
+
+		submission := domain.NewFulfillmentSubmission(user.ID, letter.ID, artifact.ID, intent.ID, "fulfill-"+artifact.ContentHash)
+		submission.Provider = "fake"
+		submission, err = store.CreateFulfillmentSubmission(ctx, submission)
+		if err != nil {
+			t.Fatalf("create fulfillment submission: %v", err)
+		}
+		if submission.ID == "" {
+			t.Fatal("fulfillment submission id should be assigned")
+		}
+		if submission.Status != domain.FulfillmentStatusPending {
+			t.Fatalf("status = %s, want pending", submission.Status)
+		}
+
+		got, err := store.GetFulfillmentSubmission(ctx, submission.ID)
+		if err != nil {
+			t.Fatalf("get fulfillment submission: %v", err)
+		}
+		if got.ID != submission.ID {
+			t.Fatalf("submission id = %s, want %s", got.ID, submission.ID)
+		}
+		got, err = store.GetFulfillmentSubmissionByIdempotencyKey(ctx, user.ID, submission.IdempotencyKey)
+		if err != nil {
+			t.Fatalf("get fulfillment by idempotency key: %v", err)
+		}
+		if got.ID != submission.ID {
+			t.Fatalf("idempotency lookup id = %s, want %s", got.ID, submission.ID)
+		}
+		got, err = store.GetFulfillmentSubmissionByLetter(ctx, letter.ID)
+		if err != nil {
+			t.Fatalf("get fulfillment by letter: %v", err)
+		}
+		if got.ID != submission.ID {
+			t.Fatalf("letter lookup id = %s, want %s", got.ID, submission.ID)
+		}
+		listed, err := store.ListFulfillmentSubmissionsByStatus(ctx, []domain.FulfillmentSubmissionStatus{domain.FulfillmentStatusPending}, 10)
+		if err != nil {
+			t.Fatalf("list fulfillment submissions: %v", err)
+		}
+		if len(listed) != 1 || listed[0].ID != submission.ID {
+			t.Fatalf("listed submissions = %#v, want %s", listed, submission.ID)
+		}
+
+		duplicateActive := domain.NewFulfillmentSubmission(user.ID, letter.ID, artifact.ID, intent.ID, "fulfill-retry")
+		duplicateActive.Provider = "fake"
+		_, err = store.CreateFulfillmentSubmission(ctx, duplicateActive)
+		if !errors.Is(err, storage.ErrConflict) {
+			t.Fatalf("duplicate active submission error = %v, want ErrConflict", err)
+		}
+
+		updated, err := store.UpdateFulfillmentSubmissionStatus(ctx, submission.ID, domain.FulfillmentStatusSubmitted, "ltr_fake_contract", "", "")
+		if err != nil {
+			t.Fatalf("update fulfillment status: %v", err)
+		}
+		if updated.ProviderSubmissionID != "ltr_fake_contract" {
+			t.Fatalf("provider submission id = %q", updated.ProviderSubmissionID)
+		}
+		if updated.SubmittedAt == nil {
+			t.Fatal("submitted timestamp should be set")
+		}
+		got, err = store.GetFulfillmentSubmissionByProviderID(ctx, "fake", "ltr_fake_contract")
+		if err != nil {
+			t.Fatalf("get fulfillment by provider id: %v", err)
+		}
+		if got.ID != submission.ID {
+			t.Fatalf("provider lookup id = %s, want %s", got.ID, submission.ID)
+		}
+
+		event := domain.NewFulfillmentEvent(updated, "evt_fulfill_contract", "letter.created", domain.FulfillmentStatusSubmitted)
+		event.Message = "letter created"
+		createdEvent, err := store.CreateFulfillmentEvent(ctx, event)
+		if err != nil {
+			t.Fatalf("create fulfillment event: %v", err)
+		}
+		if createdEvent.ID == "" {
+			t.Fatal("fulfillment event id should be assigned")
+		}
+		gotEvent, err := store.GetFulfillmentEventByProviderEventID(ctx, "fake", "evt_fulfill_contract")
+		if err != nil {
+			t.Fatalf("get fulfillment event: %v", err)
+		}
+		if gotEvent.ID != createdEvent.ID {
+			t.Fatalf("event id = %s, want %s", gotEvent.ID, createdEvent.ID)
+		}
+		_, err = store.CreateFulfillmentEvent(ctx, event)
+		if !errors.Is(err, storage.ErrConflict) {
+			t.Fatalf("duplicate fulfillment event error = %v, want ErrConflict", err)
+		}
+
+		failed, err := store.UpdateFulfillmentSubmissionStatus(ctx, submission.ID, domain.FulfillmentStatusFailed, "ltr_fake_contract", "provider_error", "provider rejected letter")
+		if err != nil {
+			t.Fatalf("mark fulfillment failed: %v", err)
+		}
+		if failed.FailureCode != "provider_error" {
+			t.Fatalf("failure code = %q", failed.FailureCode)
 		}
 	})
 

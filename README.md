@@ -24,10 +24,12 @@ An SSH-only terminal UI that turns keystrokes into **real USPS mail**.
   boundary
 - HTTP API entrypoint with `POST /webhooks/stripe` for Stripe CLI/dashboard
   webhook delivery
-- Backend payment completion is wired through Stripe webhooks; final mail
-  submission is currently **stubbed**. The TUI can refresh/resume hosted
-  Checkout and show basic account history, but receipt email, return address,
-  address validation, payment retry, and fulfillment are not fully wired yet.
+- Fulfillment foundation with durable submissions/events, fake provider, Lob
+  adapter, `POST /webhooks/lob`, and a gated worker entrypoint
+- Backend payment completion is wired through Stripe webhooks, and fulfillment
+  can be queued/submitted through app services. The TUI final-send path is not
+  fully wired yet; receipt email, return address UI, address validation, and
+  payment retry are still backend/product gaps.
 
 ## Run locally
 
@@ -80,6 +82,17 @@ Use the `whsec_...` value printed by that command as `STRIPE_WEBHOOK_SECRET`.
 The API and SSH app must use the same durable store for a webhook to find the
 payment intent created by the TUI.
 
+To run one fulfillment worker pass locally:
+
+```bash
+SNAILMAIL_FULFILLMENT_ENABLED=true go run ./cmd/snailmail-worker
+```
+
+Fulfillment defaults to the fake provider. Lob test-mode submission requires
+`SNAILMAIL_FULFILLMENT_PROVIDER=lob`, `LOB_API_KEY`, `SNAILMAIL_RETURN_NAME`,
+and `SNAILMAIL_RETURN_ADDRESS`. Live Lob keys are blocked unless
+`SNAILMAIL_FULFILLMENT_LIVE_SENDS=true` is also set.
+
 To verify Stripe credentials against the real test-mode API without charging a
 card, run the opt-in Checkout smoke test:
 
@@ -122,15 +135,27 @@ Optional environment variables:
 - `STRIPE_WEBHOOK_SECRET` (required for Stripe webhook verification)
 - `STRIPE_CHECKOUT_SUCCESS_URL` and `STRIPE_CHECKOUT_CANCEL_URL` (optional
   overrides for hosted Checkout return pages)
+- `SNAILMAIL_CHECKOUT_LINK_SECRET` (used to derive first-party checkout-link
+  tokens; set a unique value outside local dev)
+- `SNAILMAIL_FULFILLMENT_PROVIDER` (`fake` or `lob`; default `fake`)
+- `SNAILMAIL_FULFILLMENT_ENABLED` (default `false`; required before the worker
+  submits pending fulfillment records)
+- `SNAILMAIL_FULFILLMENT_LIVE_SENDS` (default `false`; required before live Lob
+  keys can submit physical mail)
+- `SNAILMAIL_FULFILLMENT_WORKER_LIMIT` (default `25`)
+- `LOB_API_KEY` (required when `SNAILMAIL_FULFILLMENT_PROVIDER=lob`)
+- `LOB_WEBHOOK_SECRET` (required for Lob webhook verification)
+- `SNAILMAIL_RETURN_NAME` and `SNAILMAIL_RETURN_ADDRESS` (required for Lob
+  submission)
 
 The server stores an SSH host key at `.ssh/snailmail_ed25519` (created by Wish on first run).
 
 ## Next slices (suggested)
 
 - Hosted browser payment completion flow from the TUI
-- Address validation and correction UX
-- Idempotent final send submission
-- Integrate a mail provider, likely Lob first
+- First-party short checkout URLs through `snailmail-api`
+- Wire the TUI final-send/status path to fulfillment services
+- Address validation and correction before fulfillment
 - Invite creation and mailed invite fulfillment
 
 ## Product and architecture direction
@@ -138,6 +163,18 @@ The server stores an SSH host key at `.ssh/snailmail_ed25519` (created by Wish o
 See [`docs/product-architecture-direction.md`](docs/product-architecture-direction.md)
 for the production thesis, UX principles, current prototype assessment, and
 recommended architecture path.
+
+See [`docs/web-checkout-bridge-architecture.md`](docs/web-checkout-bridge-architecture.md)
+for the short checkout URL and future web/API checkout bridge direction.
+
+See [`docs/lob-fulfillment-slice-plan.md`](docs/lob-fulfillment-slice-plan.md)
+for the fulfillment/Lob integration slice plan.
+
+See [`docs/agent-welcome-and-role-handoff.md`](docs/agent-welcome-and-role-handoff.md)
+for the two-agent role split and onboarding assignments.
+
+See [`docs/integration-review-2026-05-29.md`](docs/integration-review-2026-05-29.md)
+for the combined checkout-bridge/fulfillment review and future branch policy.
 
 See [`docs/project-context.md`](docs/project-context.md) for current product
 decisions, principal defaults, deployment direction, and next-slice context.

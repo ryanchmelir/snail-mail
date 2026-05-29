@@ -13,6 +13,7 @@ import (
 	"github.com/joho/godotenv"
 
 	"github.com/ryanchmelir/snail-mail/internal/app"
+	"github.com/ryanchmelir/snail-mail/internal/domain"
 	"github.com/ryanchmelir/snail-mail/internal/storage"
 	"github.com/ryanchmelir/snail-mail/internal/storage/memory"
 	pgstore "github.com/ryanchmelir/snail-mail/internal/storage/postgres"
@@ -22,6 +23,13 @@ type StoreHandle struct {
 	Store storage.Store
 	Name  string
 	Close func() error
+}
+
+func CheckoutLinkConfigFromEnv() app.CheckoutLinkConfig {
+	return app.CheckoutLinkConfig{
+		Secret:        String("SNAILMAIL_CHECKOUT_LINK_SECRET", "snail-mail-dev-checkout-link-secret"),
+		PublicBaseURL: strings.TrimRight(String("SNAILMAIL_PUBLIC_BASE_URL", "http://127.0.0.1:23235"), "/"),
+	}
 }
 
 func LoadEnv() error {
@@ -108,6 +116,30 @@ func PaymentProviderFromEnv() (app.PaymentProvider, string, error) {
 		}), "stripe", nil
 	default:
 		return nil, "", fmt.Errorf("unknown SNAILMAIL_PAYMENT_PROVIDER %q", provider)
+	}
+}
+
+func FulfillmentProviderFromEnv() (app.FulfillmentProvider, string, error) {
+	provider := strings.ToLower(String("SNAILMAIL_FULFILLMENT_PROVIDER", "fake"))
+	switch provider {
+	case "", "fake":
+		return app.NewFakeFulfillmentProvider(), "fake", nil
+	case "lob":
+		apiKey := String("LOB_API_KEY", "")
+		if apiKey == "" {
+			return nil, "", errors.New("lob fulfillment requires LOB_API_KEY")
+		}
+		returnName := String("SNAILMAIL_RETURN_NAME", "")
+		returnAddress := String("SNAILMAIL_RETURN_ADDRESS", "")
+		return app.NewLobFulfillmentProvider(app.LobConfig{
+			APIKey:         apiKey,
+			WebhookSecret:  String("LOB_WEBHOOK_SECRET", ""),
+			AllowLiveSends: Bool("SNAILMAIL_FULFILLMENT_LIVE_SENDS", false),
+			ReturnName:     returnName,
+			ReturnAddress:  domain.NewAddress(returnAddress),
+		}), "lob", nil
+	default:
+		return nil, "", fmt.Errorf("unknown SNAILMAIL_FULFILLMENT_PROVIDER %q", provider)
 	}
 }
 

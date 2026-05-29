@@ -76,6 +76,19 @@ func TestPaymentProviderFromEnvDefaultsToFake(t *testing.T) {
 	}
 }
 
+func TestCheckoutLinkConfigFromEnv(t *testing.T) {
+	t.Setenv("SNAILMAIL_PUBLIC_BASE_URL", "https://stamps.sh/")
+	t.Setenv("SNAILMAIL_CHECKOUT_LINK_SECRET", "secret")
+
+	config := CheckoutLinkConfigFromEnv()
+	if config.PublicBaseURL != "https://stamps.sh" {
+		t.Fatalf("public base url = %q", config.PublicBaseURL)
+	}
+	if config.Secret != "secret" {
+		t.Fatalf("secret not passed through")
+	}
+}
+
 func TestPaymentProviderFromEnvBuildsStripeProvider(t *testing.T) {
 	t.Setenv("SNAILMAIL_PAYMENT_PROVIDER", "stripe")
 	t.Setenv("STRIPE_SECRET_KEY", "sk_test_secret")
@@ -108,6 +121,62 @@ func TestPaymentProviderFromEnvRequiresStripeSecret(t *testing.T) {
 		t.Fatal("expected error")
 	}
 	if err.Error() != "stripe payments require STRIPE_SECRET_KEY" {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestFulfillmentProviderFromEnvDefaultsToFake(t *testing.T) {
+	t.Setenv("SNAILMAIL_FULFILLMENT_PROVIDER", "")
+	t.Setenv("LOB_API_KEY", "")
+
+	provider, name, err := FulfillmentProviderFromEnv()
+	if err != nil {
+		t.Fatalf("fulfillment provider: %v", err)
+	}
+	if name != "fake" {
+		t.Fatalf("name = %q, want fake", name)
+	}
+	if _, ok := provider.(*app.FakeFulfillmentProvider); !ok {
+		t.Fatalf("provider = %T, want *app.FakeFulfillmentProvider", provider)
+	}
+}
+
+func TestFulfillmentProviderFromEnvBuildsLobProvider(t *testing.T) {
+	t.Setenv("SNAILMAIL_FULFILLMENT_PROVIDER", "lob")
+	t.Setenv("LOB_API_KEY", "test_lob_key")
+	t.Setenv("LOB_WEBHOOK_SECRET", "lob_whsec")
+	t.Setenv("SNAILMAIL_RETURN_NAME", "Snail Mail")
+	t.Setenv("SNAILMAIL_RETURN_ADDRESS", "1 Return Way\nNew York, NY 10001")
+	t.Setenv("SNAILMAIL_FULFILLMENT_LIVE_SENDS", "false")
+
+	provider, name, err := FulfillmentProviderFromEnv()
+	if err != nil {
+		t.Fatalf("fulfillment provider: %v", err)
+	}
+	if name != "lob" {
+		t.Fatalf("name = %q, want lob", name)
+	}
+	lobProvider, ok := provider.(*app.LobFulfillmentProvider)
+	if !ok {
+		t.Fatalf("provider = %T, want *app.LobFulfillmentProvider", provider)
+	}
+	if lobProvider.APIKey != "test_lob_key" || lobProvider.WebhookSecret != "lob_whsec" {
+		t.Fatalf("lob provider config not passed through")
+	}
+	if lobProvider.AllowLiveSends {
+		t.Fatal("live sends should default false")
+	}
+}
+
+func TestFulfillmentProviderFromEnvRequiresLobAPIKey(t *testing.T) {
+	t.Setenv("SNAILMAIL_FULFILLMENT_PROVIDER", "lob")
+	t.Setenv("LOB_API_KEY", "")
+
+	_, _, err := FulfillmentProviderFromEnv()
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if err.Error() != "lob fulfillment requires LOB_API_KEY" {
 		t.Fatalf("error = %v", err)
 	}
 }

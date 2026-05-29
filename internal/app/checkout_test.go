@@ -101,6 +101,43 @@ func TestCheckoutServicePersistsPaymentIntentIdempotently(t *testing.T) {
 	}
 }
 
+func TestCheckoutServiceAddsShortCheckoutPresentation(t *testing.T) {
+	store := memory.NewStore()
+	links := NewCheckoutLinkService(store, CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			return "33333333445566778899aabbccddeeff", nil
+		},
+	})
+	service := NewPersistentCheckoutService(store, DefaultPricingPolicy(), staticCheckoutSessionProvider{checkoutSessionID: "cs_test_short"}).
+		WithCheckoutLinkService(links)
+	ctx := context.Background()
+
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	review, err := service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 Main St",
+		Body:     "Hello from a short checkout presentation.",
+	})
+	if err != nil {
+		t.Fatalf("create checkout: %v", err)
+	}
+	if !strings.HasPrefix(review.Presentation.ShortCheckoutURL, "https://stamps.sh/pay/") {
+		t.Fatalf("short checkout url = %q", review.Presentation.ShortCheckoutURL)
+	}
+	if review.Presentation.RawProviderURL != "https://checkout.stripe.com/c/pay/cs_test_short" {
+		t.Fatalf("raw provider url = %q", review.Presentation.RawProviderURL)
+	}
+	if review.PaymentIntent.ShortCheckoutURL != review.Presentation.ShortCheckoutURL {
+		t.Fatalf("payment intent short url = %q, want %q", review.PaymentIntent.ShortCheckoutURL, review.Presentation.ShortCheckoutURL)
+	}
+}
+
 func TestCheckoutServiceRejectsIdempotencyKeyReuseWithDifferentArtifact(t *testing.T) {
 	store := memory.NewStore()
 	service := NewPersistentCheckoutService(store, DefaultPricingPolicy(), NewFakePaymentProvider())

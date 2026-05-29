@@ -138,3 +138,43 @@ func TestPaymentStatusServiceListsPaymentsAndFindsLatestOpenCheckout(t *testing.
 		t.Fatal("open payment should include checkout url")
 	}
 }
+
+func TestPaymentStatusServiceAddsShortCheckoutURL(t *testing.T) {
+	store := memory.NewStore()
+	checkoutLinks := NewCheckoutLinkService(store, CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			return "44444433445566778899aabbccddeeff", nil
+		},
+	})
+	checkout := NewPersistentCheckoutService(store, DefaultPricingPolicy(), staticCheckoutSessionProvider{checkoutSessionID: "cs_test_status"}).
+		WithCheckoutLinkService(checkoutLinks)
+	statuses := NewPaymentStatusServiceWithCheckoutLinks(store, checkoutLinks)
+	ctx := context.Background()
+
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	review, err := checkout.CreatePaymentIntentForUser(ctx, user.ID, "checkout-short", DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 Main St",
+		Body:     "Status read model should include the short link.",
+	})
+	if err != nil {
+		t.Fatalf("create checkout: %v", err)
+	}
+
+	view, err := statuses.GetPayment(ctx, review.StoredPaymentIntent.ID)
+	if err != nil {
+		t.Fatalf("get payment status: %v", err)
+	}
+	if view.ShortCheckoutURL == "" || view.ShortCheckoutURL != review.Presentation.ShortCheckoutURL {
+		t.Fatalf("short checkout url = %q, want %q", view.ShortCheckoutURL, review.Presentation.ShortCheckoutURL)
+	}
+	if view.RawProviderURL != "https://checkout.stripe.com/c/pay/cs_test_status" {
+		t.Fatalf("raw provider url = %q", view.RawProviderURL)
+	}
+}

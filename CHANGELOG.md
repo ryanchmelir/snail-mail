@@ -9,6 +9,18 @@
   slices.
 - Added `docs/project-context.md` to capture current product decisions,
   principal defaults, deployment recommendation, data posture, and next slice.
+- Added `docs/web-checkout-bridge-architecture.md` to define the first-party
+  short checkout URL, web/API checkout bridge, token model, TUI contract, and
+  future website growth path.
+- Added `docs/lob-fulfillment-slice-plan.md` to define the fulfillment/Lob
+  integration slice plan, provider boundary, worker path, webhook posture, and
+  live-send safety requirements.
+- Added `docs/agent-welcome-and-role-handoff.md` to define the Web Checkout
+  Bridge Engineer and Fulfillment Platform Engineer roles, onboarding reading,
+  assignments, and quality expectations.
+- Added `docs/integration-review-2026-05-29.md` to capture the combined
+  checkout-bridge/fulfillment review, follow-up critiques, and future
+  workstream branch policy.
 - Added `internal/domain` with postal address normalization, letter drafts, and
   validated lifecycle state transitions.
 - Added user, SSH identity, draft, and mail event domain primitives.
@@ -93,6 +105,22 @@
   coverage.
 - Added payment-status list and latest-open-checkout read methods so account
   history and checkout resume can share the same application model.
+- Added fulfillment submission and fulfillment event domain/storage primitives,
+  memory/Postgres implementations, `migrations/0009_fulfillment.sql`, and
+  shared storage contract coverage.
+- Added `app.FulfillmentService` with idempotent paid-letter queueing,
+  queued-submission provider submission, provider-event ingestion, fulfillment
+  status reads, and letter lifecycle transitions.
+- Added a deterministic fake fulfillment provider for non-mailing tests and
+  local development.
+- Added a Lob fulfillment adapter that submits persisted rendered PDFs with
+  provider idempotency, Basic Auth, return-address config, and a live-key guard.
+- Added Lob webhook signature verification, signed webhook parsing, duplicate
+  event handling, and `POST /webhooks/lob` in `snailmail-api`.
+- Added `cmd/snailmail-worker` to submit pending fulfillment submissions when
+  `SNAILMAIL_FULFILLMENT_ENABLED=true`.
+- Added first-party checkout-link and fulfillment variables to `.env.example`
+  so local setup matches the new runtime surfaces.
 - Added TUI payment status refresh/polling after checkout creation, including
   paid, processing, failed, canceled, and waiting copy.
 - Added TUI resume behavior for the latest open hosted Checkout when a known
@@ -191,6 +219,8 @@
   Postgres.
 - Postgres provider-reference migration and storage contract against local
   Docker Postgres.
+- Fulfillment domain, service, storage, runtime, Lob adapter, worker, and API
+  webhook tests with `go test ./...`.
 - Stripe live test-mode Checkout smoke test using local `.env.local`
   credentials.
 - `go test ./internal/app ./internal/api`
