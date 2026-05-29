@@ -84,6 +84,32 @@ Core interaction ideals:
 - Vim-style and non-Vim-friendly shortcuts where possible.
 - Terminal-safe copy: receipts and status lines that are useful in logs or chat.
 
+### Borrow From Terminal-Native Commerce
+
+The strongest reference pattern from `terminal.shop` is not its exact visual
+skin. It is the way the TUI behaves like a durable application:
+
+- A top-level tab bar makes the terminal feel like a place, not a survey.
+- Account, checkout, and primary-workflow surfaces are always visible.
+- Forms use sparse labels, prompt markers, generous spacing, and direct
+  keyboard flow instead of stacked web-form chrome.
+- Checkout is staged with breadcrumbs: shipping / payment / confirmation.
+- Saved account state matters: addresses, order history, payment state, and
+  identity are surfaces the user can return to.
+- Footer shortcuts make the app self-teaching without long instructions.
+- The UI keeps the novelty, but the persistence makes it trustworthy.
+
+For snail-mail, the equivalent shape should be:
+
+- `w write`: compose, recipient, preview, review, payment, receipt.
+- `a account`: mail history, saved addresses, SSH keys, invites, settings.
+- `c checkout`: current letter, price, payment URL/status, confirmation.
+- Future command palette: jump quickly without forcing a linear wizard.
+
+This does not mean terminal card entry should be our default. Hosted Stripe
+Checkout is the right beta path because it preserves trust and keeps card data
+out of SSH while still letting the TUI own the product experience around it.
+
 ### Make Physicality Visible
 
 The preview must not be a text echo. It should show the artifact:
@@ -446,9 +472,10 @@ Useful privacy posture:
 The production TUI should graduate from a linear wizard to an operator console:
 
 ```text
-snail-mail                                           acct: ryan
-----------------------------------------------------------------
-compose    drafts    contacts    sent    billing    help
++----------------+----------------+----------------+----------------+
+|   snail-mail   |    w write     |   a account    | c checkout [1] |
++----------------+----------------+----------------+----------------+
+write / recipient / letter / preview / payment
 
 Draft: thank-you-note                 status: autosaved 14:32:08
 ----------------------------------------------------------------
@@ -466,16 +493,25 @@ ctrl+p command palette   ctrl+s save   ctrl+r review   esc back
 
 Important screens:
 
-- Home: recent drafts, recent sends, quick compose.
+- Write home: recent drafts, recent sends, quick compose.
 - Compose: body editor and metadata side panel.
 - Recipient: contact search, address validation, suggested corrections.
 - Preview: page/page-break view and physical metadata.
 - Review: deploy-style confirmation.
-- Payment: saved billing or checkout URL.
+- Checkout: current letter, price, payment URL/status, confirmation.
 - Sent: timeline, receipt, copyable mail ID.
-- Contacts: searchable CRUD.
-- Billing: payment state, receipts, limits.
+- Account: order history, saved addresses, SSH keys, invites, payment state,
+  receipts, limits.
 - Help: compact, terminal-native command reference.
+
+Current implementation note:
+
+- The live TUI intentionally remains on the last stable compose wizard. A first
+  app-shell spike was rolled back because it degraded layout and keyboard
+  behavior.
+- Saved contacts now have domain, app-service, memory, and Postgres foundations.
+  The next UI attempt should wire account/address selection into that service
+  only after the layout is designed and regression-tested.
 
 ## 14. Testing Strategy
 

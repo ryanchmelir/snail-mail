@@ -72,6 +72,10 @@
   invalid signatures, and missing webhook secret behavior.
 - Added `migrations/0006_payment_checkout_url.sql` so hosted Checkout URLs are
   durable across idempotent checkout retries.
+- Added saved contact/address-book domain and app service primitives.
+- Added contact storage to the shared store interface, memory store, Postgres
+  store, and reusable storage contract tests.
+- Added `migrations/0007_contacts.sql` for durable saved recipient addresses.
 - Added domain and app unit tests.
 - Added storage tests for identity lookup, identity revocation, draft updates,
   rendered artifacts, payment intents, payment events, letter events, and

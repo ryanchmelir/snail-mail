@@ -3,6 +3,7 @@ package memory
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -23,11 +24,13 @@ type Store struct {
 	nextArtifactID int
 	nextPaymentID  int
 	nextPayEventID int
+	nextContactID  int
 
 	users                map[domain.UserID]domain.User
 	identities           map[string]domain.SSHIdentity
 	invites              map[string]domain.Invite
 	drafts               map[domain.DraftID]domain.Draft
+	contacts             map[domain.ContactID]domain.Contact
 	letters              map[domain.LetterID]domain.Letter
 	artifacts            map[domain.RenderedArtifactID]domain.RenderedArtifact
 	artifactByLetterHash map[string]domain.RenderedArtifactID
@@ -58,6 +61,7 @@ func NewStoreWithClock(now func() time.Time) *Store {
 		identities:           make(map[string]domain.SSHIdentity),
 		invites:              make(map[string]domain.Invite),
 		drafts:               make(map[domain.DraftID]domain.Draft),
+		contacts:             make(map[domain.ContactID]domain.Contact),
 		letters:              make(map[domain.LetterID]domain.Letter),
 		artifacts:            make(map[domain.RenderedArtifactID]domain.RenderedArtifact),
 		artifactByLetterHash: make(map[string]domain.RenderedArtifactID),
@@ -309,6 +313,87 @@ func (s *Store) GetDraft(ctx context.Context, id domain.DraftID) (domain.Draft, 
 		return domain.Draft{}, storage.ErrNotFound
 	}
 	return draft, nil
+}
+
+func (s *Store) SaveContact(ctx context.Context, contact domain.Contact) (domain.Contact, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.Contact{}, err
+	}
+	if !contact.Valid() {
+		return domain.Contact{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.users[contact.UserID]; !ok {
+		return domain.Contact{}, storage.ErrNotFound
+	}
+
+	now := s.now()
+	if contact.ID == "" {
+		s.nextContactID++
+		contact.ID = domain.ContactID(formatID("contact", s.nextContactID))
+		contact.CreatedAt = now
+	} else if existing, ok := s.contacts[contact.ID]; ok {
+		if existing.UserID != contact.UserID {
+			return domain.Contact{}, storage.ErrConflict
+		}
+		contact.CreatedAt = existing.CreatedAt
+	} else {
+		contact.CreatedAt = now
+	}
+	contact.UpdatedAt = now
+
+	s.contacts[contact.ID] = contact
+	return contact, nil
+}
+
+func (s *Store) GetContact(ctx context.Context, id domain.ContactID) (domain.Contact, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.Contact{}, err
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	contact, ok := s.contacts[id]
+	if !ok {
+		return domain.Contact{}, storage.ErrNotFound
+	}
+	return contact, nil
+}
+
+func (s *Store) ListContacts(ctx context.Context, userID domain.UserID) ([]domain.Contact, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if userID == "" {
+		return nil, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if _, ok := s.users[userID]; !ok {
+		return nil, storage.ErrNotFound
+	}
+
+	var contacts []domain.Contact
+	for _, contact := range s.contacts {
+		if contact.UserID == userID {
+			contacts = append(contacts, contact)
+		}
+	}
+	sort.Slice(contacts, func(i, j int) bool {
+		left := strings.ToLower(contacts[i].Name)
+		right := strings.ToLower(contacts[j].Name)
+		if left == right {
+			return contacts[i].ID < contacts[j].ID
+		}
+		return left < right
+	})
+	return contacts, nil
 }
 
 func (s *Store) SaveLetter(ctx context.Context, letter domain.Letter) (domain.Letter, error) {

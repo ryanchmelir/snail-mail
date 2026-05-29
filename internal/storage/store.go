@@ -28,6 +28,10 @@ type Store interface {
 	SaveDraft(ctx context.Context, draft domain.Draft) (domain.Draft, error)
 	GetDraft(ctx context.Context, id domain.DraftID) (domain.Draft, error)
 
+	SaveContact(ctx context.Context, contact domain.Contact) (domain.Contact, error)
+	GetContact(ctx context.Context, id domain.ContactID) (domain.Contact, error)
+	ListContacts(ctx context.Context, userID domain.UserID) ([]domain.Contact, error)
+
 	SaveLetter(ctx context.Context, letter domain.Letter) (domain.Letter, error)
 	GetLetter(ctx context.Context, id domain.LetterID) (domain.Letter, error)
 

@@ -145,6 +145,62 @@ func Run(t *testing.T, factory Factory) {
 		}
 	})
 
+	t.Run("contact lifecycle", func(t *testing.T) {
+		store := factory(t)
+		ctx := context.Background()
+
+		user, err := store.CreateUser(ctx)
+		if err != nil {
+			t.Fatalf("create user: %v", err)
+		}
+
+		contact, err := store.SaveContact(ctx, domain.NewContact(user.ID, "Grace Hopper", domain.NewAddress("123 Main St\nArlington, VA 22201")))
+		if err != nil {
+			t.Fatalf("save contact: %v", err)
+		}
+		if contact.ID == "" {
+			t.Fatal("contact id should be assigned")
+		}
+		if contact.CreatedAt.IsZero() || contact.UpdatedAt.IsZero() {
+			t.Fatal("contact timestamps should be assigned")
+		}
+
+		got, err := store.GetContact(ctx, contact.ID)
+		if err != nil {
+			t.Fatalf("get contact: %v", err)
+		}
+		if got.Name != "Grace Hopper" || got.Address.String() != "123 Main St\nArlington, VA 22201" {
+			t.Fatalf("contact = %#v", got)
+		}
+
+		contact.Address = domain.NewAddress("456 State St\nArlington, VA 22202")
+		updated, err := store.SaveContact(ctx, contact)
+		if err != nil {
+			t.Fatalf("update contact: %v", err)
+		}
+		if !updated.CreatedAt.Equal(contact.CreatedAt) {
+			t.Fatalf("created at changed from %s to %s", contact.CreatedAt, updated.CreatedAt)
+		}
+		if updated.Address.String() != "456 State St\nArlington, VA 22202" {
+			t.Fatalf("updated address = %q", updated.Address.String())
+		}
+
+		_, err = store.SaveContact(ctx, domain.NewContact(user.ID, "Ada Lovelace", domain.NewAddress("789 Code Ave")))
+		if err != nil {
+			t.Fatalf("save second contact: %v", err)
+		}
+		contacts, err := store.ListContacts(ctx, user.ID)
+		if err != nil {
+			t.Fatalf("list contacts: %v", err)
+		}
+		if len(contacts) != 2 {
+			t.Fatalf("contact count = %d, want 2", len(contacts))
+		}
+		if contacts[0].Name != "Ada Lovelace" || contacts[1].Name != "Grace Hopper" {
+			t.Fatalf("contacts sorted by name = %#v", contacts)
+		}
+	})
+
 	t.Run("letter events", func(t *testing.T) {
 		store := factory(t)
 		ctx := context.Background()

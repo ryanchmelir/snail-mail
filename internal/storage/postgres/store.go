@@ -336,6 +336,131 @@ func (s *Store) GetDraft(ctx context.Context, id domain.DraftID) (domain.Draft, 
 	return draft, nil
 }
 
+func (s *Store) SaveContact(ctx context.Context, contact domain.Contact) (domain.Contact, error) {
+	if !contact.Valid() {
+		return domain.Contact{}, storage.ErrInvalidArgument
+	}
+	if _, err := s.GetUser(ctx, contact.UserID); err != nil {
+		return domain.Contact{}, err
+	}
+
+	addressLines, err := marshalAddressLines(contact.Address)
+	if err != nil {
+		return domain.Contact{}, err
+	}
+
+	now := s.now()
+	if contact.ID == "" {
+		contact.ID = domain.ContactID(newID("contact"))
+		contact.CreatedAt = now
+	} else {
+		existing, err := s.GetContact(ctx, contact.ID)
+		if err != nil && !errors.Is(err, storage.ErrNotFound) {
+			return domain.Contact{}, err
+		}
+		if err == nil {
+			if existing.UserID != contact.UserID {
+				return domain.Contact{}, storage.ErrConflict
+			}
+			contact.CreatedAt = existing.CreatedAt
+		} else {
+			contact.CreatedAt = now
+		}
+	}
+	contact.UpdatedAt = now
+
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO contacts (id, user_id, name, address, created_at, updated_at)
+		VALUES ($1, $2, $3, $4::jsonb, $5, $6)
+		ON CONFLICT (id) DO UPDATE SET
+			name = EXCLUDED.name,
+			address = EXCLUDED.address,
+			updated_at = EXCLUDED.updated_at
+	`, contact.ID, contact.UserID, contact.Name, addressLines, contact.CreatedAt, contact.UpdatedAt)
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.Contact{}, storage.ErrConflict
+		}
+		return domain.Contact{}, err
+	}
+	return contact, nil
+}
+
+func (s *Store) GetContact(ctx context.Context, id domain.ContactID) (domain.Contact, error) {
+	var (
+		contact     domain.Contact
+		addressJSON []byte
+	)
+	err := s.db.QueryRowContext(ctx, `
+		SELECT id, user_id, name, address, created_at, updated_at
+		FROM contacts
+		WHERE id = $1
+	`, id).Scan(
+		&contact.ID,
+		&contact.UserID,
+		&contact.Name,
+		&addressJSON,
+		&contact.CreatedAt,
+		&contact.UpdatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Contact{}, storage.ErrNotFound
+	}
+	if err != nil {
+		return domain.Contact{}, err
+	}
+	contact.Address, err = unmarshalAddress(addressJSON)
+	if err != nil {
+		return domain.Contact{}, err
+	}
+	return contact, nil
+}
+
+func (s *Store) ListContacts(ctx context.Context, userID domain.UserID) ([]domain.Contact, error) {
+	if userID == "" {
+		return nil, storage.ErrInvalidArgument
+	}
+	if _, err := s.GetUser(ctx, userID); err != nil {
+		return nil, err
+	}
+
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, user_id, name, address, created_at, updated_at
+		FROM contacts
+		WHERE user_id = $1
+		ORDER BY lower(name) ASC, id ASC
+	`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var contacts []domain.Contact
+	for rows.Next() {
+		var contact domain.Contact
+		var addressJSON []byte
+		if err := rows.Scan(
+			&contact.ID,
+			&contact.UserID,
+			&contact.Name,
+			&addressJSON,
+			&contact.CreatedAt,
+			&contact.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		contact.Address, err = unmarshalAddress(addressJSON)
+		if err != nil {
+			return nil, err
+		}
+		contacts = append(contacts, contact)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return contacts, nil
+}
+
 func (s *Store) SaveLetter(ctx context.Context, letter domain.Letter) (domain.Letter, error) {
 	if letter.UserID == "" || !letter.State.Valid() {
 		return domain.Letter{}, storage.ErrInvalidArgument

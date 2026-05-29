@@ -171,14 +171,23 @@ Slice 4: pricing, payment, and review foundation.
   domain can represent real Stripe PaymentIntent lifecycle states.
 - Added durable checkout URL storage on payment intents so an idempotent retry
   can continue to show the same hosted payment link.
+- Documented Terminal.shop-inspired UX direction, but kept the live TUI on the
+  last stable wizard layout after the first app-shell spike proved too buggy.
+- Added saved contact/address-book primitives: `domain.Contact`,
+  `app.ContactService`, store methods, memory/Postgres implementations, and
+  `migrations/0007_contacts.sql`.
 
 ## Next Slice
 
-Finish Slice 4: browser payment completion and checkout reconciliation.
+Continue Slice 4/UX hardening: payment completion and durable account surfaces.
 
 - Improve the TUI payment-completion state after hosted Checkout creation:
   clearer copy, a "waiting for payment" refresh/poll loop, and a clean resume
   path if the SSH session disconnects.
+- Re-approach Terminal.shop-style UI as a designed slice with screenshots and
+  regression tests before making it the default shell.
+- Wire saved-contact selection into compose once the UI direction is stable.
+- Add order/mail history listing from persisted letters and mail events.
 - Add idempotency keys for eventual final send submission.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment
   boundary.
