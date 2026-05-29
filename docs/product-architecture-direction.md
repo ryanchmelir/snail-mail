@@ -572,9 +572,11 @@ Production readiness checks:
   ingestion.
 - Completed: advance paid letters to `payment_authorized` from payment webhook
   events.
+- Completed: add Stripe-shaped webhook decoding and signature verification
+  boundary.
 - Remaining: add idempotency keys around final send.
-- Remaining: add Stripe-shaped provider implementation and signature
-  verification.
+- Remaining: add real Stripe payment-intent creation behind the provider
+  interface.
 
 ### Slice 5: Fulfillment
 

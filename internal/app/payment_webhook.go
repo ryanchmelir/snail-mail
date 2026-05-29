@@ -32,6 +32,21 @@ func NewPaymentWebhookService(store storage.Store) *PaymentWebhookService {
 	return &PaymentWebhookService{store: store}
 }
 
+type PaymentWebhookDecoder interface {
+	Decode(payload []byte, signatureHeader string) (PaymentWebhookEvent, error)
+}
+
+func (s *PaymentWebhookService) IngestPayload(ctx context.Context, payload []byte, signatureHeader string, decoder PaymentWebhookDecoder) (PaymentWebhookResult, error) {
+	if decoder == nil {
+		return PaymentWebhookResult{}, storage.ErrInvalidArgument
+	}
+	event, err := decoder.Decode(payload, signatureHeader)
+	if err != nil {
+		return PaymentWebhookResult{}, err
+	}
+	return s.Ingest(ctx, event)
+}
+
 func (s *PaymentWebhookService) Ingest(ctx context.Context, event PaymentWebhookEvent) (PaymentWebhookResult, error) {
 	event.Provider = strings.TrimSpace(event.Provider)
 	event.ProviderEventID = strings.TrimSpace(event.ProviderEventID)

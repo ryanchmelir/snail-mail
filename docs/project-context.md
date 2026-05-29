@@ -155,12 +155,15 @@ Slice 4: pricing, payment, and review foundation.
 - Added durable payment event storage and `migrations/0005_payment_events.sql`.
 - Added `PaymentWebhookService` to ingest provider events idempotently, update
   payment intent status, and advance paid letters to `payment_authorized`.
+- Added Stripe-shaped webhook decoding and HMAC signature verification boundary
+  with deterministic signed-payload tests.
 
 ## Next Slice
 
 Continue Slice 4: payment hardening and real-provider readiness.
 
-- Add Stripe-shaped provider adapter and signature-verification boundary.
+- Add real Stripe payment-intent creation behind the existing provider
+  interface.
 - Add idempotency keys for eventual final send submission.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment
   boundary.

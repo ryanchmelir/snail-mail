@@ -39,12 +39,27 @@ type PaymentProvider interface {
 }
 
 type FakePaymentProvider struct {
-	mu   sync.Mutex
-	next int
+	mu       sync.Mutex
+	next     int
+	provider string
+	idPrefix string
 }
 
 func NewFakePaymentProvider() *FakePaymentProvider {
-	return &FakePaymentProvider{}
+	return NewFakePaymentProviderFor("fake", "pi_fake")
+}
+
+func NewFakePaymentProviderFor(provider, idPrefix string) *FakePaymentProvider {
+	if provider == "" {
+		provider = "fake"
+	}
+	if idPrefix == "" {
+		idPrefix = "pi_fake"
+	}
+	return &FakePaymentProvider{
+		provider: provider,
+		idPrefix: idPrefix,
+	}
 }
 
 func (p *FakePaymentProvider) CreatePaymentIntent(ctx context.Context, request PaymentIntentRequest) (PaymentIntent, error) {
@@ -57,8 +72,8 @@ func (p *FakePaymentProvider) CreatePaymentIntent(ctx context.Context, request P
 
 	p.next++
 	return PaymentIntent{
-		ID:           fmt.Sprintf("pi_fake_%06d", p.next),
-		Provider:     "fake",
+		ID:           fmt.Sprintf("%s_%06d", p.idPrefix, p.next),
+		Provider:     p.provider,
 		Amount:       request.Amount,
 		Status:       PaymentIntentRequiresConfirmation,
 		ArtifactHash: request.ArtifactHash,

@@ -58,6 +58,10 @@
   and `migrations/0005_payment_events.sql`.
 - Added payment webhook handling that records provider events, updates payment
   status, and advances paid letters to `payment_authorized`.
+- Added Stripe-shaped webhook decoding and HMAC signature verification boundary
+  with signed local tests.
+- Added configurable fake payment providers so tests can exercise
+  Stripe-shaped provider names without live Stripe calls.
 - Added domain and app unit tests.
 - Added storage tests for identity lookup, identity revocation, draft updates,
   rendered artifacts, payment intents, payment events, letter events, and

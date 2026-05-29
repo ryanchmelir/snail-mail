@@ -76,7 +76,7 @@ The server stores an SSH host key at `.ssh/snailmail_ed25519` (created by Wish o
 
 ## Next slices (suggested)
 
-- Stripe-shaped provider adapter behind the existing payment boundary
+- Real Stripe payment-intent creation behind the existing provider boundary
 - Address validation and correction UX
 - Idempotent final send submission
 - Integrate a mail provider, likely Lob first
