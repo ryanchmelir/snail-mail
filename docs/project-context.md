@@ -267,6 +267,29 @@ Slice 6: fulfillment foundation.
   active-submission uniqueness rule for dev databases that already applied the
   original fulfillment migration before `submission_unknown` existed.
 
+Slice 7: fulfillment worker operations.
+
+- Added attempt count, last/next attempt timestamps, lease owner, and lease
+  expiry fields to fulfillment submissions with
+  `migrations/0012_fulfillment_worker_ops.sql`.
+- Added storage-backed fulfillment claiming so workers atomically lease due
+  pending submissions before provider submission. Memory uses its process lock;
+  Postgres uses `FOR UPDATE SKIP LOCKED`.
+- Added worker-level provider submit-config validation before claims, so local
+  Lob config errors and live-send guard failures do not lease rows or schedule
+  retries.
+- Added retry scheduling for still-pending recoverable worker/preflight errors
+  with shared exponential backoff configuration.
+- Defined `attempt_count` as claimed worker submission attempts. Retry
+  scheduling and provider webhooks do not increment it separately.
+- Defined `submission_unknown` as provider-reconciliation-first. The worker
+  does not automatically retry unknown outcomes because the provider request may
+  have succeeded even if our process did not observe the result.
+- Added `FulfillmentService.RecoverUnknownSubmission` as the first app-layer
+  boundary for post-reconciliation retry release or manual failure.
+- Changed `cmd/snailmail-worker` to use the app worker orchestration instead of
+  directly listing and submitting pending rows.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
@@ -295,9 +318,11 @@ false promises:
 - Final send UX: fulfillment can now be queued/submitted through app services,
   the fake provider, Lob adapter, worker, and webhooks, but the TUI final-send
   and detailed status surfaces are not wired to those services yet.
-- Worker operations: `cmd/snailmail-worker` is currently a one-shot
-  pending-submission runner. Multiple workers or always-on deployment still
-  need leases/locking, retry scheduling, and backoff policy.
+- Worker operations: `cmd/snailmail-worker` now has storage-backed leases,
+  pre-claim provider config validation, retry scheduling for due pending
+  submissions, and an app-layer recovery boundary for reconciled
+  `submission_unknown` rows. It still needs an operator-facing command or admin
+  surface before unknown submissions can be retried safely outside tests.
 - Address parsing: Lob address splitting is intentionally temporary and should
   be replaced by a dedicated address validation/correction slice.
 
@@ -325,12 +350,12 @@ New downstream role split:
 - Decide whether token-specific Stripe success/cancel URLs require a new
   `CheckoutCoordinator`, then implement or document that boundary before
   exposing branded checkout return pages as the default path.
-- Decide the operational recovery policy for `submission_unknown`: automatic
-  retry, manual review, or provider reconciliation before retry.
+- Add an operator-facing provider reconciliation/admin surface for
+  `submission_unknown` on top of the app recovery boundary, so an operator can
+  prove whether provider mail exists before retrying.
 - Wire the TUI final-send/status surfaces to `FulfillmentService` without
   provider logic in the TUI.
-- Define fulfillment worker leases, retry schedule, and backoff before
-  deploying multiple or always-on workers.
+- Add worker loop cadence and observability before always-on deployment.
 - Add address validation/correction before payment or fulfillment.
 - Wire saved-contact selection into compose.
 - Add retry semantics for failed/canceled payments.

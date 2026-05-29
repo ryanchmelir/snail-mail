@@ -28,8 +28,13 @@ type FulfillmentSubmission struct {
 	Status               FulfillmentSubmissionStatus
 	FailureCode          string
 	FailureMessage       string
+	AttemptCount         int
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
+	LastAttemptAt        *time.Time
+	NextAttemptAt        *time.Time
+	LeaseOwner           string
+	LeaseExpiresAt       *time.Time
 	SubmittedAt          *time.Time
 	AcceptedAt           *time.Time
 	MailedAt             *time.Time

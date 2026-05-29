@@ -72,6 +72,19 @@ type FulfillmentStatusView struct {
 	UpdatedAt            string
 }
 
+type FulfillmentUnknownRecoveryAction string
+
+const (
+	FulfillmentUnknownRecoveryRetry      FulfillmentUnknownRecoveryAction = "retry"
+	FulfillmentUnknownRecoveryMarkFailed FulfillmentUnknownRecoveryAction = "mark_failed"
+)
+
+type FulfillmentUnknownRecoveryRequest struct {
+	SubmissionID domain.FulfillmentSubmissionID
+	Action       FulfillmentUnknownRecoveryAction
+	Message      string
+}
+
 type FulfillmentService struct {
 	store    storage.Store
 	provider FulfillmentProvider
@@ -331,6 +344,53 @@ func (s *FulfillmentService) GetFulfillmentStatus(ctx context.Context, letterID 
 	view.FailureMessage = submission.FailureMessage
 	view.UpdatedAt = submission.UpdatedAt.Format("2006-01-02T15:04:05Z07:00")
 	return view, nil
+}
+
+func (s *FulfillmentService) RecoverUnknownSubmission(ctx context.Context, request FulfillmentUnknownRecoveryRequest) (domain.FulfillmentSubmission, error) {
+	if s.store == nil || request.SubmissionID == "" {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+	submission, err := s.store.GetFulfillmentSubmission(ctx, request.SubmissionID)
+	if err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	if submission.Status != domain.FulfillmentStatusSubmissionUnknown {
+		return submission, storage.ErrConflict
+	}
+	letter, err := s.store.GetLetter(ctx, submission.LetterID)
+	if err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+
+	switch request.Action {
+	case FulfillmentUnknownRecoveryRetry:
+		if submission.ProviderSubmissionID != "" {
+			return submission, storage.ErrConflict
+		}
+		updated, err := s.store.UpdateFulfillmentSubmissionStatus(ctx, submission.ID, domain.FulfillmentStatusPending, "", "", "")
+		if err != nil {
+			return domain.FulfillmentSubmission{}, err
+		}
+		if _, err := s.advanceLetter(ctx, letter, domain.StateQueued, "fulfillment unknown released for retry"); err != nil {
+			return domain.FulfillmentSubmission{}, err
+		}
+		return updated, nil
+	case FulfillmentUnknownRecoveryMarkFailed:
+		message := strings.TrimSpace(request.Message)
+		if message == "" {
+			message = "provider reconciliation marked submission failed"
+		}
+		updated, err := s.store.UpdateFulfillmentSubmissionStatus(ctx, submission.ID, domain.FulfillmentStatusFailed, submission.ProviderSubmissionID, "submission_unknown_reconciled", message)
+		if err != nil {
+			return domain.FulfillmentSubmission{}, err
+		}
+		if _, err := s.advanceLetter(ctx, letter, domain.StateFailed, message); err != nil {
+			return domain.FulfillmentSubmission{}, err
+		}
+		return updated, nil
+	default:
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
 }
 
 func (s *FulfillmentService) latestPaidPaymentIntent(ctx context.Context, letter domain.Letter) (domain.PaymentIntent, error) {

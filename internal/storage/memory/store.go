@@ -1197,6 +1197,128 @@ func (s *Store) ListFulfillmentSubmissionsByStatus(ctx context.Context, statuses
 	return submissions, nil
 }
 
+func (s *Store) ClaimFulfillmentSubmissions(ctx context.Context, statuses []domain.FulfillmentSubmissionStatus, owner string, leaseDuration time.Duration, limit int) ([]domain.FulfillmentSubmission, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	statusSet, err := fulfillmentStatusSet(statuses)
+	if err != nil {
+		return nil, err
+	}
+	owner = strings.TrimSpace(owner)
+	if owner == "" || leaseDuration <= 0 {
+		return nil, storage.ErrInvalidArgument
+	}
+	if limit <= 0 {
+		limit = 100
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	now := s.now()
+	var candidates []domain.FulfillmentSubmission
+	for _, submission := range s.fulfillmentSubmissions {
+		if _, ok := statusSet[submission.Status]; !ok {
+			continue
+		}
+		if submission.NextAttemptAt != nil && submission.NextAttemptAt.After(now) {
+			continue
+		}
+		if submission.LeaseExpiresAt != nil && submission.LeaseExpiresAt.After(now) {
+			continue
+		}
+		candidates = append(candidates, submission)
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		if candidates[i].CreatedAt.Equal(candidates[j].CreatedAt) {
+			return candidates[i].ID < candidates[j].ID
+		}
+		return candidates[i].CreatedAt.Before(candidates[j].CreatedAt)
+	})
+	if len(candidates) > limit {
+		candidates = candidates[:limit]
+	}
+
+	leaseExpiresAt := now.Add(leaseDuration)
+	claimed := make([]domain.FulfillmentSubmission, 0, len(candidates))
+	for _, submission := range candidates {
+		submission.LeaseOwner = owner
+		submission.LeaseExpiresAt = &leaseExpiresAt
+		submission.UpdatedAt = now
+		s.fulfillmentSubmissions[submission.ID] = submission
+		claimed = append(claimed, submission)
+	}
+	return claimed, nil
+}
+
+func (s *Store) MarkFulfillmentSubmissionAttempted(ctx context.Context, id domain.FulfillmentSubmissionID, owner string) (domain.FulfillmentSubmission, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	owner = strings.TrimSpace(owner)
+	if id == "" || owner == "" {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	submission, ok := s.fulfillmentSubmissions[id]
+	if !ok {
+		return domain.FulfillmentSubmission{}, storage.ErrNotFound
+	}
+	now := s.now()
+	if submission.Status != domain.FulfillmentStatusPending ||
+		submission.LeaseOwner != owner ||
+		submission.LeaseExpiresAt == nil ||
+		!submission.LeaseExpiresAt.After(now) {
+		return domain.FulfillmentSubmission{}, storage.ErrConflict
+	}
+	submission.AttemptCount++
+	submission.LastAttemptAt = &now
+	submission.UpdatedAt = now
+
+	s.fulfillmentSubmissions[id] = submission
+	return submission, nil
+}
+
+func (s *Store) ScheduleFulfillmentSubmissionRetry(ctx context.Context, id domain.FulfillmentSubmissionID, owner string, nextAttemptAt time.Time, failureCode string, failureMessage string) (domain.FulfillmentSubmission, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	owner = strings.TrimSpace(owner)
+	failureCode = strings.TrimSpace(failureCode)
+	failureMessage = strings.TrimSpace(failureMessage)
+	if id == "" || owner == "" || nextAttemptAt.IsZero() {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	submission, ok := s.fulfillmentSubmissions[id]
+	if !ok {
+		return domain.FulfillmentSubmission{}, storage.ErrNotFound
+	}
+	now := s.now()
+	if submission.Status != domain.FulfillmentStatusPending ||
+		submission.LeaseOwner != owner ||
+		submission.LeaseExpiresAt == nil ||
+		!submission.LeaseExpiresAt.After(now) {
+		return domain.FulfillmentSubmission{}, storage.ErrConflict
+	}
+	submission.NextAttemptAt = &nextAttemptAt
+	submission.LeaseOwner = ""
+	submission.LeaseExpiresAt = nil
+	submission.FailureCode = failureCode
+	submission.FailureMessage = failureMessage
+	submission.UpdatedAt = now
+
+	s.fulfillmentSubmissions[id] = submission
+	return submission, nil
+}
+
 func (s *Store) UpdateFulfillmentSubmissionStatus(ctx context.Context, id domain.FulfillmentSubmissionID, status domain.FulfillmentSubmissionStatus, providerSubmissionID string, failureCode string, failureMessage string) (domain.FulfillmentSubmission, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.FulfillmentSubmission{}, err
@@ -1232,6 +1354,9 @@ func (s *Store) UpdateFulfillmentSubmissionStatus(ctx context.Context, id domain
 	submission.FailureCode = failureCode
 	submission.FailureMessage = failureMessage
 	now := s.now()
+	submission.NextAttemptAt = nil
+	submission.LeaseOwner = ""
+	submission.LeaseExpiresAt = nil
 	submission.UpdatedAt = now
 	stampFulfillmentStatus(&submission, now)
 
@@ -1377,6 +1502,20 @@ func paymentUserKey(userID domain.UserID, idempotencyKey string) string {
 
 func paymentProviderKey(provider, providerIntentID string) string {
 	return strings.TrimSpace(provider) + "\x00" + strings.TrimSpace(providerIntentID)
+}
+
+func fulfillmentStatusSet(statuses []domain.FulfillmentSubmissionStatus) (map[domain.FulfillmentSubmissionStatus]struct{}, error) {
+	if len(statuses) == 0 {
+		return nil, storage.ErrInvalidArgument
+	}
+	statusSet := make(map[domain.FulfillmentSubmissionStatus]struct{}, len(statuses))
+	for _, status := range statuses {
+		if !status.Valid() {
+			return nil, storage.ErrInvalidArgument
+		}
+		statusSet[status] = struct{}{}
+	}
+	return statusSet, nil
 }
 
 func fulfillmentUserKey(userID domain.UserID, idempotencyKey string) string {
