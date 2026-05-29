@@ -148,6 +148,9 @@ The prototype is intentionally small:
 
 - `main.go` starts a Wish SSH server.
 - `internal/tui/model.go` owns the entire Bubble Tea user flow.
+- `internal/domain` defines the first letter, address, and lifecycle state
+  primitives.
+- `internal/app` owns the first compose preview use case consumed by the TUI.
 - The TUI is an in-memory paged wizard: welcome, from, to, address, body,
   preview, sent.
 - There is no database, auth, payment, rendering pipeline, address validation,
@@ -187,12 +190,14 @@ Resolved in Slice 0:
 - `View` no longer mutates model state.
 - The unused stored SSH session was removed from the TUI model; the session is
   still used to create the terminal renderer.
+- Preview now shows required missing fields, and the stub send action will not
+  advance while required fields are missing.
 
 Still open:
 
-- `ctrl+s` marks the letter "queued" without validation, payment, persistence,
-  or idempotency. It is clearly stubbed, but this must not survive into any
-  paid flow.
+- `ctrl+s` still marks a complete draft "queued" without payment, persistence,
+  fulfillment, or idempotency. It is clearly stubbed, but this must not survive
+  into any paid flow.
 - The body preview can overflow the viewport and is not scrollable.
 - There is no identity or authorization behavior attached to the SSH connection
   yet.
@@ -202,7 +207,8 @@ Still open:
 - No authenticated user model.
 - No SSH key enrollment or account linking.
 - No persistence for drafts, rendered artifacts, payments, or sent letters.
-- No state machine for letter lifecycle.
+- Lifecycle state transitions exist in the domain package, but are not yet
+  persisted or enforced across workers/jobs.
 - No job queue for fulfillment.
 - No deterministic renderer.
 - No external fulfillment abstraction.
@@ -213,8 +219,8 @@ Still open:
 - No rate limiting, abuse prevention, or account holds.
 - No audit log for sensitive operations.
 - No structured logs, metrics, traces, or operational dashboards.
-- Only focused TUI interaction tests so far; no domain, persistence,
-  integration, rendering, payment, or fulfillment tests yet.
+- Focused TUI, app, and domain tests exist; no persistence, integration,
+  rendering, payment, or fulfillment tests yet.
 
 ## 7. Principal Architecture Direction
 
@@ -465,10 +471,12 @@ Production readiness checks:
 
 ### Slice 1: Add A Domain Core
 
-- Introduce `domain.Letter`, `domain.Address`, `domain.LetterState`.
-- Add validated state transitions.
-- Move preview data out of the Bubble Tea model and into application services.
-- Add unit tests.
+- Completed: introduce `domain.Letter`, `domain.Address`, `domain.LetterState`.
+- Completed: add validated state transitions.
+- Completed: move preview data out of the Bubble Tea model and into
+  application services.
+- Completed: add unit tests for domain, app, and TUI integration behavior.
+- Remaining: lifecycle is not yet persisted or connected to background work.
 
 ### Slice 2: Persistence And Identity
 

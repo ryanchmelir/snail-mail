@@ -9,6 +9,11 @@
   slices.
 - Added `docs/project-context.md` to capture current product decisions,
   principal defaults, deployment recommendation, data posture, and next slice.
+- Added `internal/domain` with postal address normalization, letter drafts, and
+  validated lifecycle state transitions.
+- Added `internal/app` with a compose preview use case for turning raw TUI input
+  into domain-backed preview data.
+- Added domain and app unit tests.
 - Added focused TUI interaction tests for key handling, status rendering, send
   transition behavior, and render purity.
 
@@ -18,6 +23,8 @@
 - Linked the README to the production direction and context documents.
 - Made TUI status text derived from the active step instead of mutating model
   state during render.
+- Wired the TUI preview through the app layer instead of local ad hoc trimming
+  and placeholder logic.
 
 ### Fixed
 
@@ -26,6 +33,8 @@
 - Kept `q` as a quit shortcut on non-editing screens.
 - Made Enter on the sent screen actually close the app.
 - Removed the unused stored SSH session from the TUI model.
+- Prevented the stub send action from advancing when required draft fields are
+  missing.
 
 ### Verified
 

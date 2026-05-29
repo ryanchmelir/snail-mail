@@ -6,6 +6,7 @@ An SSH-only terminal UI that turns keystrokes into **real USPS mail**.
 
 - SSH server powered by `charmbracelet/wish`
 - Bubble Tea TUI that lets you compose a letter and preview it
+- Initial domain/app layers for draft preview data and letter lifecycle state
 - “Send” is currently **stubbed** (no Stripe + no mail API yet)
 
 ## Run locally

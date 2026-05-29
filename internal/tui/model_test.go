@@ -142,6 +142,7 @@ func TestViewDoesNotChangeStep(t *testing.T) {
 func TestCtrlSFromPreviewTransitionsToSent(t *testing.T) {
 	m := newTestModel()
 	m.step = stepPreview
+	fillCompleteDraft(m)
 
 	cmd := updateForTest(t, m, controlKey(tea.KeyCtrlS))
 	if isQuitCmd(cmd) {
@@ -152,8 +153,34 @@ func TestCtrlSFromPreviewTransitionsToSent(t *testing.T) {
 	}
 }
 
+func TestCtrlSFromPreviewRequiresCompleteDraft(t *testing.T) {
+	m := newTestModel()
+	m.step = stepPreview
+
+	cmd := updateForTest(t, m, controlKey(tea.KeyCtrlS))
+	if isQuitCmd(cmd) {
+		t.Fatal("ctrl+s with missing fields should not quit")
+	}
+	if m.step != stepPreview {
+		t.Fatalf("step after ctrl+s = %v, want %v", m.step, stepPreview)
+	}
+	if view := m.View(); !strings.Contains(view, "Missing: from name, recipient name, recipient address, letter body") {
+		t.Fatalf("preview missing required field summary: %q", view)
+	}
+	if view := m.View(); !strings.Contains(view, "complete missing fields") {
+		t.Fatalf("preview missing incomplete status: %q", view)
+	}
+}
+
 func newTestModel() *Model {
 	return newModel(lipgloss.DefaultRenderer())
+}
+
+func fillCompleteDraft(m *Model) {
+	m.fromName.SetValue("Ada Lovelace")
+	m.toName.SetValue("Grace Hopper")
+	m.address.SetValue("123 Main St\nArlington, VA 22201")
+	m.body.SetValue("Hello from the terminal.")
 }
 
 func updateForTest(t *testing.T, m *Model, msg tea.Msg) tea.Cmd {

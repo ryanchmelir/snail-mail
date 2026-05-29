@@ -1,0 +1,33 @@
+package storage
+
+import (
+	"context"
+	"errors"
+
+	"github.com/ryanchmelir/snail-mail/internal/domain"
+)
+
+var (
+	ErrNotFound        = errors.New("not found")
+	ErrConflict        = errors.New("conflict")
+	ErrInvalidArgument = errors.New("invalid argument")
+)
+
+type Store interface {
+	CreateUser(ctx context.Context) (domain.User, error)
+	GetUser(ctx context.Context, id domain.UserID) (domain.User, error)
+
+	LinkSSHIdentity(ctx context.Context, identity domain.SSHIdentity) (domain.SSHIdentity, error)
+	RevokeSSHIdentity(ctx context.Context, fingerprint string) error
+	GetUserBySSHFingerprint(ctx context.Context, fingerprint string) (domain.User, error)
+
+	SaveDraft(ctx context.Context, draft domain.Draft) (domain.Draft, error)
+	GetDraft(ctx context.Context, id domain.DraftID) (domain.Draft, error)
+
+	SaveLetter(ctx context.Context, letter domain.Letter) (domain.Letter, error)
+	GetLetter(ctx context.Context, id domain.LetterID) (domain.Letter, error)
+
+	AppendMailEvent(ctx context.Context, event domain.MailEvent) (domain.MailEvent, error)
+	ListMailEvents(ctx context.Context, letterID domain.LetterID) ([]domain.MailEvent, error)
+}
+

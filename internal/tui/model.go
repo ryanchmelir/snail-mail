@@ -10,6 +10,8 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/ssh"
 	wishtea "github.com/charmbracelet/wish/bubbletea"
+
+	"github.com/ryanchmelir/snail-mail/internal/app"
 )
 
 type step int
@@ -126,6 +128,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case "ctrl+s":
 			if m.step == stepPreview {
+				if !m.draftPreview().Complete() {
+					return m, nil
+				}
 				m.step = stepSent
 				return m, nil
 			}
@@ -198,6 +203,9 @@ func (m *Model) statusText() string {
 	case stepAddress, stepBody:
 		return "ctrl+n next • esc back • ctrl+c quit"
 	case stepPreview:
+		if !m.draftPreview().Complete() {
+			return "esc edit • complete missing fields • q quit"
+		}
 		return "ctrl+s send • esc edit • q quit"
 	case stepSent:
 		return "enter close • q quit"
@@ -238,25 +246,27 @@ func (m *Model) next() {
 }
 
 func (m *Model) previewText() string {
-	from := strings.TrimSpace(m.fromName.Value())
-	to := strings.TrimSpace(m.toName.Value())
-	addr := strings.TrimSpace(m.address.Value())
-	body := strings.TrimSpace(m.body.Value())
+	preview := m.draftPreview()
+	text := fmt.Sprintf(
+		"From: %s\nTo:   %s\nAddr:\n%s\n\n%s",
+		preview.DisplayFromName(),
+		preview.DisplayToName(),
+		preview.DisplayAddressBlock(),
+		preview.DisplayBody(),
+	)
+	if !preview.Complete() {
+		text += "\n\nMissing: " + preview.MissingSummary()
+	}
+	return text
+}
 
-	if from == "" {
-		from = "(missing)"
-	}
-	if to == "" {
-		to = "(missing)"
-	}
-	if addr == "" {
-		addr = "(missing)"
-	}
-	if body == "" {
-		body = "(empty)"
-	}
-
-	return fmt.Sprintf("From: %s\nTo:   %s\nAddr:\n%s\n\n%s", from, to, addr, body)
+func (m *Model) draftPreview() app.DraftPreview {
+	return app.BuildDraftPreview(app.DraftInput{
+		FromName: m.fromName.Value(),
+		ToName:   m.toName.Value(),
+		Address:  m.address.Value(),
+		Body:     m.body.Value(),
+	})
 }
 
 func clamp(v, lo, hi int) int {

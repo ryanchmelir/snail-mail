@@ -71,18 +71,29 @@ Recommended default:
 - Payment data stays with Stripe.
 - Future retention controls can be a user setting, not a launch blocker.
 
-## Current Slice
+## Completed Slices
 
-Slice 0 is prototype stabilization:
+Slice 0: prototype stabilization.
 
-- Fix obvious TUI behavior bugs.
-- Add focused interaction tests.
-- Keep documentation current.
+- Fixed obvious TUI behavior bugs.
+- Added focused interaction tests.
+- Started durable repo context docs and changelog.
 
-Next slice is a small domain core:
+Slice 1: small domain core.
 
-- Introduce letter, address, and lifecycle state types.
-- Add state transition validation.
-- Move preview/review data toward application services instead of keeping all
-  truth inside the Bubble Tea model.
+- Added `internal/domain` with address normalization, letter drafts, and
+  lifecycle state transition validation.
+- Added `internal/app` with the compose preview use case.
+- Wired the TUI preview to application data instead of local string trimming.
+- Added a required-fields gate before the stub send action.
 
+## Next Slice
+
+Slice 2 is persistence and identity foundation:
+
+- Add a storage boundary for users, SSH identities, drafts, letters, and events.
+- Start with interfaces and a local implementation that keeps tests fast.
+- Choose the first durable database path for production; current default is
+  Postgres on Fly.io.
+- Use SSH key fingerprints as the primary terminal-native identity primitive,
+  with account linking to follow.
