@@ -1,0 +1,309 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/charmbracelet/bubbles/textarea"
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/ssh"
+	wishtea "github.com/charmbracelet/wish/bubbletea"
+)
+
+type step int
+
+const (
+	stepWelcome step = iota
+	stepFrom
+	stepTo
+	stepAddress
+	stepBody
+	stepPreview
+	stepSent
+)
+
+type Model struct {
+	session ssh.Session
+	r       *lipgloss.Renderer
+
+	width  int
+	height int
+
+	step step
+
+	fromName textinput.Model
+	toName   textinput.Model
+	address  textarea.Model
+	body     textarea.Model
+
+	status string
+}
+
+func NewModel(s ssh.Session) *Model {
+	r := wishtea.MakeRenderer(s)
+
+	inp := func(ph string) textinput.Model {
+		ti := textinput.New()
+		ti.Placeholder = ph
+		ti.Prompt = ""
+		ti.TextStyle = r.NewStyle()
+		ti.PlaceholderStyle = r.NewStyle().Foreground(lipgloss.Color("241"))
+		ti.Cursor.Style = r.NewStyle().Foreground(lipgloss.Color("229"))
+		return ti
+	}
+
+	addr := textarea.New()
+	addr.Placeholder = "123 Main St\nCity, ST 12345"
+	addr.Prompt = ""
+	addr.ShowLineNumbers = false
+	addr.Cursor.Style = r.NewStyle().Foreground(lipgloss.Color("229"))
+	addr.FocusedStyle.CursorLine = r.NewStyle().Background(lipgloss.Color("236"))
+	addr.KeyMap.InsertNewline.SetEnabled(true)
+
+	body := textarea.New()
+	body.Placeholder = "Write your letter…"
+	body.Prompt = ""
+	body.ShowLineNumbers = false
+	body.Cursor.Style = r.NewStyle().Foreground(lipgloss.Color("229"))
+	body.FocusedStyle.CursorLine = r.NewStyle().Background(lipgloss.Color("236"))
+	body.KeyMap.InsertNewline.SetEnabled(true)
+
+	return &Model{
+		session:  s,
+		r:        r,
+		step:     stepWelcome,
+		fromName: inp("Ada Lovelace"),
+		toName:   inp("Grace Hopper"),
+		address:  addr,
+		body:     body,
+		status:   "enter next • esc back • q quit",
+	}
+}
+
+func (m *Model) Init() tea.Cmd {
+	return nil
+}
+
+func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
+
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		m.resize()
+		return m, nil
+	case tea.KeyMsg:
+		switch msg.String() {
+		case "ctrl+c", "q":
+			return m, tea.Quit
+		}
+
+		// Global navigation (paged wizard).
+		switch msg.String() {
+		case "esc":
+			m.back()
+			return m, nil
+		case "enter":
+			// Enter on text inputs moves forward; for textareas, Enter inserts newline.
+			if m.step == stepFrom || m.step == stepTo || m.step == stepWelcome || m.step == stepPreview || m.step == stepSent {
+				m.next()
+				return m, nil
+			}
+		case "ctrl+n":
+			m.next()
+			return m, nil
+		case "ctrl+p":
+			m.back()
+			return m, nil
+		case "ctrl+s":
+			if m.step == stepPreview {
+				m.step = stepSent
+				m.status = "queued (stub). press enter to close"
+				return m, nil
+			}
+		}
+	}
+
+	// Delegate input to the active control only (keeps rendering stable).
+	switch m.step {
+	case stepFrom:
+		m.fromName, cmd = m.fromName.Update(msg)
+	case stepTo:
+		m.toName, cmd = m.toName.Update(msg)
+	case stepAddress:
+		m.address, cmd = m.address.Update(msg)
+	case stepBody:
+		m.body, cmd = m.body.Update(msg)
+	}
+	return m, cmd
+}
+
+func (m *Model) View() string {
+	title := m.r.NewStyle().Bold(true).Render("snail-mail")
+	sub := m.r.NewStyle().Foreground(lipgloss.Color("241")).Render("ssh → physical mail (prototype)")
+
+	muted := m.r.NewStyle().Foreground(lipgloss.Color("244"))
+	box := m.r.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		Padding(0, 1).
+		BorderForeground(lipgloss.Color("238"))
+
+	header := lipgloss.JoinVertical(lipgloss.Left, title, sub, m.stepper())
+	footer := muted.Render(m.status)
+
+	var body string
+	switch m.step {
+	case stepWelcome:
+		m.status = "enter start • q quit"
+		body = box.Render("Welcome.\n\nCompose and send real mail from an SSH session.\n\nPress Enter to start.")
+	case stepFrom:
+		m.status = "enter next • q quit"
+		body = box.Render(m.fromName.View())
+	case stepTo:
+		m.status = "enter next • esc back • q quit"
+		body = box.Render(m.toName.View())
+	case stepAddress:
+		m.status = "ctrl+n next • esc back • q quit"
+		body = box.Render(m.address.View())
+	case stepBody:
+		m.status = "ctrl+n next • esc back • q quit"
+		body = box.Render(m.body.View())
+	case stepPreview:
+		m.status = "ctrl+s send • esc edit • q quit"
+		body = box.Render(m.previewText())
+	case stepSent:
+		m.status = "enter close • q quit"
+		body = box.Render("Queued (stub).\n\nNext: Stripe + Lob/PostGrid.")
+	}
+
+	page := lipgloss.JoinVertical(lipgloss.Left, header, "", body, "", footer)
+	if m.height > 0 {
+		page = m.r.NewStyle().Height(m.height).MaxHeight(m.height).Render(page)
+	}
+	return page + "\n"
+}
+
+func (m *Model) next() {
+	switch m.step {
+	case stepWelcome:
+		m.step = stepFrom
+		m.fromName.Focus()
+	case stepFrom:
+		m.step = stepTo
+		m.fromName.Blur()
+		m.toName.Focus()
+	case stepTo:
+		m.step = stepAddress
+		m.toName.Blur()
+		m.address.Focus()
+	case stepAddress:
+		m.step = stepBody
+		m.address.Blur()
+		m.body.Focus()
+	case stepBody:
+		m.step = stepPreview
+		m.body.Blur()
+	case stepPreview:
+		// require explicit send
+	case stepSent:
+		// handled by enter -> next -> quit
+	}
+}
+
+func (m *Model) previewText() string {
+	from := strings.TrimSpace(m.fromName.Value())
+	to := strings.TrimSpace(m.toName.Value())
+	addr := strings.TrimSpace(m.address.Value())
+	body := strings.TrimSpace(m.body.Value())
+
+	if from == "" {
+		from = "(missing)"
+	}
+	if to == "" {
+		to = "(missing)"
+	}
+	if addr == "" {
+		addr = "(missing)"
+	}
+	if body == "" {
+		body = "(empty)"
+	}
+
+	return fmt.Sprintf("From: %s\nTo:   %s\nAddr:\n%s\n\n%s", from, to, addr, body)
+}
+
+func clamp(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func (m *Model) back() {
+	switch m.step {
+	case stepTo:
+		m.step = stepFrom
+		m.toName.Blur()
+		m.fromName.Focus()
+	case stepAddress:
+		m.step = stepTo
+		m.address.Blur()
+		m.toName.Focus()
+	case stepBody:
+		m.step = stepAddress
+		m.body.Blur()
+		m.address.Focus()
+	case stepPreview:
+		m.step = stepBody
+		m.body.Focus()
+	case stepSent:
+		m.step = stepPreview
+	default:
+	}
+}
+
+func (m *Model) resize() {
+	if m.width <= 0 || m.height <= 0 {
+		return
+	}
+
+	// box has 2 border columns + 2 padding columns = 4; leave 2 cols margin
+	boxInner := clamp(m.width-6, 20, 120)
+	m.fromName.Width = boxInner
+	m.toName.Width = boxInner
+	m.address.SetWidth(boxInner)
+	m.body.SetWidth(boxInner)
+
+	// Estimate chrome: header (3) + blank lines (2) + footer (1) ~= 6
+	contentH := clamp(m.height-6, 4, 10_000)
+	// Address smaller than body.
+	m.address.SetHeight(clamp(min(6, contentH), 3, 6))
+	m.body.SetHeight(clamp(contentH, 6, 24))
+}
+
+func (m *Model) stepper() string {
+	steps := []string{"welcome", "from", "to", "address", "body", "preview", "send"}
+	active := int(m.step)
+
+	var parts []string
+	for i, s := range steps {
+		if i == active {
+			parts = append(parts, m.r.NewStyle().Bold(true).Render("["+s+"]"))
+		} else {
+			parts = append(parts, m.r.NewStyle().Foreground(lipgloss.Color("242")).Render(s))
+		}
+	}
+	return strings.Join(parts, "  ")
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}

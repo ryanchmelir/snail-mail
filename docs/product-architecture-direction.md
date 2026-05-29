@@ -1,0 +1,532 @@
+# Snail Mail Product And Architecture Direction
+
+This document captures the product thesis, audience, experience bar, current
+prototype assessment, and production architecture direction for an SSH TUI that
+sends real letters through USPS-compatible fulfillment.
+
+## 1. Product Thesis
+
+Snail Mail should make sending a physical letter feel like shipping a tiny piece
+of real-world infrastructure.
+
+The magic is not "a form in a terminal." The magic is that a user can open an
+SSH session, write something meaningful, see the exact physical artifact, pay,
+and confidently send real mail without leaving the keyboard. The terminal is the
+stage, but the product is trust.
+
+Working positioning:
+
+> Real mail, sent like code.
+
+The experience should feel:
+
+- Fast: no signup wall before the user understands the magic.
+- Precise: every page, address, cost, and state transition is visible.
+- Cool: it feels like an operator console for the physical world.
+- Human: the result is a real artifact, not another notification.
+- Serious: users trust it with addresses, payment, and private words.
+
+The product should be delightful because it is competent. Terminal users forgive
+rough edges in internal tools. They do not forgive rough edges in tools that
+take money, store private content, and mail physical documents.
+
+## 2. Audience
+
+The first audience is not "everyone who sends mail." It is people who already
+feel identity and agency inside terminals:
+
+- Developers who enjoy high-quality CLI/TUI products.
+- Founders, builders, and indie hackers who like novel distribution surfaces.
+- Technical operators who prefer keyboard-native workflows.
+- Civic, legal-adjacent, and administrative power users who repeatedly send
+  formal letters.
+- People who love using software that makes the internet feel weird and alive.
+
+The product sells because it gives these users three feelings at once:
+
+1. Power: "I can command the postal system from SSH."
+2. Taste: "This is beautifully made, not a gimmick."
+3. Proof: "A real thing happened in the real world."
+
+The novelty earns the first session. Reliability earns the second.
+
+## 3. Experience Principles
+
+### Make The First Send Cinematic, Not Cute
+
+The first session should be short, confident, and memorable:
+
+```text
+$ ssh mail.example.com
+
+snail-mail
+real mail, sent like code
+
+> compose
+```
+
+The user should never feel dumped into a questionnaire. They should feel like
+they entered a precise tool.
+
+### Keep The TUI Native
+
+Great TUIs are not web apps squeezed into monospace. They are keyboard-first,
+stateful, dense, and readable.
+
+Core interaction ideals:
+
+- Command palette for jumping: `compose`, `contacts`, `drafts`, `sent`,
+  `status`, `help`.
+- Fuzzy contact search.
+- One-key navigation, visible but unobtrusive.
+- Draft autosave on every meaningful edit.
+- Explicit review before irreversible actions.
+- Vim-style and non-Vim-friendly shortcuts where possible.
+- Terminal-safe copy: receipts and status lines that are useful in logs or chat.
+
+### Make Physicality Visible
+
+The preview must not be a text echo. It should show the artifact:
+
+- Page count.
+- Paper size.
+- Margins.
+- Address block position.
+- Return address.
+- Single-sided vs double-sided.
+- Black-and-white vs color.
+- Provider/USPS service level.
+- Price and estimated delivery window.
+
+The user is not just approving text. They are approving a physical output.
+
+### Create Shareable Delight Without Leaking Privacy
+
+The product should create moments people want to share, but never by exposing
+private content or recipient details.
+
+Good share artifacts:
+
+- Redacted receipt.
+- Letter status timeline.
+- "Sent from SSH" badge.
+- A short, copyable send log with content hashes and no PII.
+
+Bad share artifacts:
+
+- Screenshots that reveal addresses.
+- Logs with letter content.
+- Receipts with full recipient data.
+
+## 4. Desired Core Flow
+
+```text
+connect -> identify -> compose -> recipient -> render -> price -> pay -> send
+        -> track -> receipt/archive
+```
+
+For an early beta, the happy path should feel like:
+
+1. User connects over SSH.
+2. App recognizes SSH key or offers a short account bootstrap.
+3. User composes text or pastes Markdown.
+4. User chooses or enters recipient and return address.
+5. App validates and normalizes addresses.
+6. App renders a deterministic print PDF and terminal preview.
+7. App shows page count, cost, service, and delivery estimate.
+8. User pays or selects saved billing.
+9. User confirms with an explicit send action.
+10. Background job submits to fulfillment.
+11. User gets a stable mail ID and status timeline.
+
+The first send should be achievable in under two minutes when payment is already
+available, and under five minutes when onboarding is required.
+
+## 5. Current Architecture
+
+The prototype is intentionally small:
+
+- `main.go` starts a Wish SSH server.
+- `internal/tui/model.go` owns the entire Bubble Tea user flow.
+- The TUI is an in-memory paged wizard: welcome, from, to, address, body,
+  preview, sent.
+- There is no database, auth, payment, rendering pipeline, address validation,
+  background worker, fulfillment provider, or test suite.
+
+This is a useful proof of concept. It is not yet an application architecture.
+Right now the TUI is the product, the domain layer, and the workflow engine all
+at once. That is fine for a demo and dangerous for production.
+
+## 6. Current Gaps, Bugs, And Flaws
+
+### Product And UX Gaps
+
+- The app does not yet communicate premium trust. The current copy says
+  "prototype" and "stub", which is honest for development but not the target
+  emotional texture.
+- The flow asks for "from name" only. Production mail needs a return address
+  model and clear rules for how return mail is handled.
+- The preview is a text summary, not a physical artifact preview.
+- Missing fields can advance to preview and "send"; there is no validation
+  gate.
+- Address input is freeform with no normalization, deliverability feedback, or
+  correction flow.
+- There are no contacts, drafts, sent archive, templates, receipts, or status
+  timelines.
+- There is no recovery path for disconnects, terminal resize issues, accidental
+  exits, or abandoned payment.
+
+### Concrete Prototype Bugs
+
+- `q` quits globally in `internal/tui/model.go`, including while typing in a
+  text input or letter body. A user cannot write words like "question" without
+  exiting the app.
+- The footer can display stale status text because `View` renders the footer
+  before mutating `m.status` inside the step switch.
+- The sent screen says "enter close", but pressing Enter on `stepSent` calls
+  `next()` and never quits.
+- `View` mutates model state. Bubble Tea views should be render-only whenever
+  possible; mutations during rendering create subtle UI drift and test friction.
+- `ctrl+s` marks the letter "queued" without validation, payment, persistence,
+  or idempotency. It is clearly stubbed, but this must not survive into any
+  paid flow.
+- The body preview can overflow the viewport and is not scrollable.
+- The stored `session` is unused, so there is no identity or authorization
+  behavior attached to the SSH connection.
+- `README.md` says Go 1.22+, while `go.mod` declares Go 1.23.0.
+
+### Production Gaps
+
+- No authenticated user model.
+- No SSH key enrollment or account linking.
+- No persistence for drafts, rendered artifacts, payments, or sent letters.
+- No state machine for letter lifecycle.
+- No job queue for fulfillment.
+- No deterministic renderer.
+- No external fulfillment abstraction.
+- No payment integration or webhook handling.
+- No idempotency keys around payment and send.
+- No encryption strategy for addresses and letter bodies.
+- No retention/deletion policy.
+- No rate limiting, abuse prevention, or account holds.
+- No audit log for sensitive operations.
+- No structured logs, metrics, traces, or operational dashboards.
+- No tests beyond compiler checks.
+
+## 7. Principal Architecture Direction
+
+Keep Go, Wish, Bubble Tea, and Lip Gloss. They are the right primitives for this
+product. The mistake would be letting the TUI remain the place where business
+truth lives.
+
+The production direction should be a modular monolith first, not microservices.
+This product has many correctness boundaries, but a small team benefits from one
+deployable unit until scale proves otherwise.
+
+Recommended shape:
+
+```text
+cmd/
+  snailmail-sshd/          SSH entrypoint
+  snailmail-worker/        background jobs
+  snailmail-api/           webhooks, admin, optional web account flows
+
+internal/
+  tui/                     Bubble Tea screens and input handling
+  app/                     application services and use cases
+  domain/                  users, contacts, letters, payments, lifecycle
+  render/                  text/Markdown/PDF to canonical print artifact
+  address/                 validation, normalization, deliverability
+  payments/                Stripe adapter behind an interface
+  fulfillment/             Lob/PostGrid/provider adapter behind an interface
+  storage/                 encrypted artifacts and metadata storage
+  jobs/                    queue definitions and retry policy
+  auth/                    SSH key identity, sessions, account bootstrap
+  observability/           logging, metrics, tracing helpers
+```
+
+Critical rule:
+
+> The TUI must call application services. It must not directly call Stripe, a
+> mail provider, object storage, or the database.
+
+That keeps the product testable, makes future web/API surfaces possible, and
+prevents UI state from becoming business state.
+
+## 8. Domain Model
+
+Start with explicit domain objects:
+
+- User: account, billing state, policy flags.
+- SSHIdentity: public key fingerprint, user ID, last seen, revoked state.
+- Contact: name, normalized address, deliverability metadata.
+- Draft: user ID, body source, recipient candidate, autosave version.
+- Letter: canonical record of an intended physical mailing.
+- RenderedArtifact: immutable PDF, preview data, page count, content hash.
+- PaymentIntent: provider IDs, amount, currency, status, idempotency key.
+- FulfillmentJob: provider request/response, retries, external IDs.
+- MailEvent: append-only lifecycle events.
+
+The letter lifecycle should be a real state machine:
+
+```text
+draft
+validating_address
+address_validated
+rendering
+rendered
+pricing
+priced
+payment_required
+payment_authorized
+queued
+submitted_to_provider
+accepted_by_provider
+mailed
+failed
+cancelled
+refunded
+```
+
+State transitions should be validated in code and recorded as events. Avoid
+scattered booleans like `paid`, `sent`, `submitted`, and `failed`.
+
+## 9. Rendering Direction
+
+Rendering is the heart of trust.
+
+Production rules:
+
+- The artifact the user approves must be the artifact sent to fulfillment.
+- The renderer must produce an immutable PDF before payment capture or final
+  send.
+- The renderer must return page count, dimensions, margins, content hash, and
+  preview data.
+- The TUI preview can be terminal-native, but it must be derived from the same
+  canonical artifact metadata.
+- PDFs and rich uploads must be sanitized and constrained.
+- Rendering should run in a sandboxed process or hardened worker.
+
+For v1, prefer a narrow input surface:
+
+- Plain text.
+- Markdown subset.
+- Optional PDF upload only after the core letter path is reliable.
+
+Do not accept arbitrary HTML rendering from users in the first production
+version unless the renderer is strongly sandboxed and heavily tested.
+
+## 10. Payments Direction
+
+Payment should be explicit and boring.
+
+Recommended approach:
+
+- Use Stripe behind a local `payments.Provider` interface.
+- Create payment intents server-side with stable idempotency keys.
+- Use a web checkout or terminal-displayed URL/QR for first-time card entry.
+- Save reusable billing only through Stripe-supported mechanisms.
+- Listen to webhooks in `snailmail-api`.
+- Do not mark a letter sendable until the payment state is confirmed by trusted
+  server-side state.
+- Capture only when the artifact and price are final.
+
+The TUI should show payment state, not own payment truth.
+
+## 11. Fulfillment Direction
+
+Use a fulfillment provider abstraction from day one. The likely launch path is a
+print-and-mail API provider rather than trying to directly become a mail
+operations company.
+
+The abstraction should support:
+
+- Address validation and normalization when the provider offers it.
+- Letter creation/submission.
+- Cancellation when provider state allows it.
+- Provider status webhook ingestion.
+- Cost estimates.
+- Provider request/response audit storage with PII redaction in logs.
+- Sandbox mode and fake provider for tests.
+
+Vendor selection criteria:
+
+- Deliverability and USPS integration quality.
+- Deterministic PDF handling.
+- Address validation quality.
+- Webhook reliability.
+- Cancellation/refund support.
+- Data retention and privacy posture.
+- Support responsiveness.
+- Unit economics at low and moderate volume.
+
+Do not bake provider language into the domain model. The user is sending a
+letter; the provider is an implementation detail.
+
+## 12. Security And Privacy Direction
+
+This product handles private writing, physical addresses, and money. Treat it as
+sensitive from the first paid test.
+
+Baseline requirements:
+
+- SSH key based identity with revocation.
+- Account bootstrap flow that does not rely on trusting arbitrary SSH usernames.
+- Rate limits per IP, account, and key fingerprint.
+- Idle session timeout.
+- Encrypted storage for letter bodies, addresses, and rendered artifacts.
+- Strict log redaction. Never log full letter bodies or full addresses.
+- Secret management outside `.env` in production.
+- Separate access paths for production support/admin work.
+- Append-only audit events for send, cancel, payment, address changes, and
+  fulfillment submission.
+- Retention controls: user-visible deletion plus internal expiry policies.
+- Abuse policy for spam, harassment, illegal content, and high-risk mailings.
+
+Useful privacy posture:
+
+> We keep the minimum data needed to send, support, and prove the mailing. You
+> choose what gets archived.
+
+## 13. TUI Information Architecture
+
+The production TUI should graduate from a linear wizard to an operator console:
+
+```text
+snail-mail                                           acct: ryan
+----------------------------------------------------------------
+compose    drafts    contacts    sent    billing    help
+
+Draft: thank-you-note                 status: autosaved 14:32:08
+----------------------------------------------------------------
+To:        Grace Hopper
+Address:   123 Main St, Arlington, VA 22201
+Service:   First-Class compatible
+Pages:     2
+Total:     $x.xx
+
+[ editor / preview / review panel ]
+
+----------------------------------------------------------------
+ctrl+p command palette   ctrl+s save   ctrl+r review   esc back
+```
+
+Important screens:
+
+- Home: recent drafts, recent sends, quick compose.
+- Compose: body editor and metadata side panel.
+- Recipient: contact search, address validation, suggested corrections.
+- Preview: page/page-break view and physical metadata.
+- Review: deploy-style confirmation.
+- Payment: saved billing or checkout URL.
+- Sent: timeline, receipt, copyable mail ID.
+- Contacts: searchable CRUD.
+- Billing: payment state, receipts, limits.
+- Help: compact, terminal-native command reference.
+
+## 14. Testing Strategy
+
+Correctness must be designed into the system, not inspected afterward.
+
+Minimum serious test suite:
+
+- Unit tests for state transitions.
+- Unit tests for price calculation inputs and invariants.
+- Unit tests for address validation result handling.
+- Golden tests for rendering from text/Markdown to artifact metadata.
+- TUI update tests for key handling, focus, navigation, and validation gates.
+- Snapshot tests for important TUI screens at common terminal sizes.
+- Integration tests with fake Stripe and fake fulfillment adapters.
+- End-to-end SSH tests for first send, reconnect, cancel, and failure recovery.
+- Idempotency tests for duplicate send keypresses, webhook retries, worker
+  retries, and SSH reconnects.
+
+Production readiness checks:
+
+- Runbook for pausing fulfillment.
+- Runbook for refunding and cancelling.
+- Observability dashboard for queue lag, provider failures, payment failures,
+  render failures, and send volume.
+- Alerting on failed state transitions and provider webhook drift.
+
+## 15. Suggested Build Plan
+
+### Slice 0: Stabilize The Prototype
+
+- Fix global `q` behavior so normal typing works.
+- Make `View` pure and derive status before rendering the footer.
+- Make Enter on the sent screen actually close, or change the copy.
+- Add basic TUI update tests.
+- Resolve README/go.mod Go version mismatch.
+
+### Slice 1: Add A Domain Core
+
+- Introduce `domain.Letter`, `domain.Address`, `domain.LetterState`.
+- Add validated state transitions.
+- Move preview data out of the Bubble Tea model and into application services.
+- Add unit tests.
+
+### Slice 2: Persistence And Identity
+
+- Add Postgres.
+- Add users, SSH identities, drafts, contacts, letters, and events.
+- Add draft autosave.
+- Add account bootstrap and SSH key linking.
+
+### Slice 3: Rendering
+
+- Add plain text/Markdown renderer to canonical PDF.
+- Add artifact storage.
+- Add terminal preview generated from artifact metadata.
+- Add golden tests.
+
+### Slice 4: Pricing, Payment, And Review
+
+- Add pricing service.
+- Add Stripe provider interface and fake provider.
+- Add payment flow and webhook ingestion.
+- Add explicit review/confirm screen with idempotent send.
+
+### Slice 5: Fulfillment
+
+- Add provider abstraction and fake provider.
+- Integrate one real print/mail provider in sandbox mode.
+- Add status webhook handling.
+- Add cancellation/refund paths where supported.
+
+### Slice 6: Private Beta
+
+- Add rate limits and abuse controls.
+- Add admin/support tooling.
+- Add monitoring and runbooks.
+- Invite a small group of terminal-native users.
+
+## 16. Product Bar For Private Beta
+
+Do not charge real users until these are true:
+
+- A user can reconnect and recover their draft.
+- A user cannot accidentally send twice.
+- A user cannot send without seeing final cost and physical preview.
+- The approved artifact is immutable and traceable.
+- Failed payment cannot submit fulfillment.
+- Failed fulfillment cannot silently charge without a recovery path.
+- Logs do not contain private letter content or full addresses.
+- Support can answer "what happened to this letter?" from events.
+- There is a clear refund/cancel policy.
+- There is a kill switch to pause all fulfillment.
+
+## 17. Strong Recommendations
+
+- Keep the terminal as the flagship experience. A web app can support account
+  and billing flows later, but the differentiated product is SSH.
+- Do not build a generic document-mailing platform first. Build the best
+  terminal-native letter sender first.
+- Preserve the command-line romance, but make the irreversible moments sober.
+- Choose a narrow first mailing format and make it flawless.
+- Make receipts and timelines beautiful. They are the emotional proof that the
+  terminal affected the world.
+- Treat rendering, payment, and fulfillment as three locked doors. The user must
+  pass them in order, and the system must know exactly which door each letter is
+  behind.
+
