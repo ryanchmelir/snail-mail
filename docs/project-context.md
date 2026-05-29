@@ -110,12 +110,16 @@ Slice 2: persistence and identity foundation.
 - Added invite-code gating: when `SNAILMAIL_REQUIRE_INVITE=true`, unknown SSH
   keys must use an unclaimed invite code as the SSH username. The first
   successful session claims the invite; known keys can reconnect without it.
+- Added a reusable storage contract test suite. Memory runs it by default;
+  Postgres runs the same suite when `SNAILMAIL_TEST_DATABASE_URL` is configured.
+- Added `docker-compose.yml` and `docs/postgres-smoke-test.md` for local durable
+  storage smoke tests.
 
 ## Next Slice
 
 Continue Slice 2 with durable persistence and live identity hookup:
 
-- Deploy and exercise the Postgres path against a real database.
+- Run the Postgres smoke test against a local or deployed test database.
 - Add invite creation from the TUI and deliver those invites through the mail
   flow once fulfillment exists.
 - Add account recovery/re-linking for revoked or rotated SSH keys.

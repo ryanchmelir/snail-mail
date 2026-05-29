@@ -78,4 +78,7 @@ recommended architecture path.
 See [`docs/project-context.md`](docs/project-context.md) for current product
 decisions, principal defaults, deployment direction, and next-slice context.
 
+See [`docs/postgres-smoke-test.md`](docs/postgres-smoke-test.md) for running the
+durable storage path locally.
+
 See [`CHANGELOG.md`](CHANGELOG.md) for brief change history.

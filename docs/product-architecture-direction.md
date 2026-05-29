@@ -164,6 +164,9 @@ The prototype is intentionally small:
   Comma-separated `SNAILMAIL_INVITE_CODES` are bootstrapped into storage as
   one-time invite records. Unknown SSH keys must connect with an unclaimed
   invite code as the SSH username, while known keys can reconnect.
+- A reusable storage contract suite defines expected storage behavior; memory
+  runs it by default, and Postgres runs it when `SNAILMAIL_TEST_DATABASE_URL` is
+  configured.
 - The TUI is an in-memory paged wizard: welcome, from, to, address, body,
   preview, sent.
 - There is no durable database, auth flow, payment, rendering pipeline, address
@@ -513,7 +516,9 @@ Production readiness checks:
   migrations.
 - Completed: add initial durable invite records and one-time invite claiming for
   unknown SSH keys.
-- Remaining: deploy Postgres in the target environment.
+- Completed: add local Postgres smoke-test scaffold and shared storage contract
+  tests.
+- Remaining: run the Postgres smoke test against a live database.
 - Remaining: add account bootstrap, invite creation from the TUI, mailed invite
   fulfillment, and account linking in the live SSH flow.
 

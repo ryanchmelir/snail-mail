@@ -30,6 +30,11 @@
 - Added durable invite domain/storage support, `migrations/0002_invites.sql`,
   and one-time invite claiming during SSH identity creation.
 - Added `.env.example`.
+- Added reusable storage contract tests and wired them to the memory store.
+- Added skipped-by-default Postgres storage contract tests enabled by
+  `SNAILMAIL_TEST_DATABASE_URL`.
+- Added `docker-compose.yml` and `docs/postgres-smoke-test.md` for local
+  Postgres smoke testing.
 - Added domain and app unit tests.
 - Added storage tests for identity lookup, identity revocation, draft updates,
   letter events, and cross-user overwrite protection.

@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: snailmail
+      POSTGRES_USER: snailmail
+      POSTGRES_PASSWORD: snailmail
+    ports:
+      - "54329:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U snailmail -d snailmail"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - snailmail-postgres-data:/var/lib/postgresql/data
+
+volumes:
+  snailmail-postgres-data:
+
