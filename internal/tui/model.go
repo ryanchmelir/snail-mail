@@ -26,6 +26,7 @@ const (
 	stepAddress
 	stepBody
 	stepPreview
+	stepReview
 	stepSent
 )
 
@@ -43,11 +44,15 @@ type Model struct {
 	address  textarea.Model
 	body     textarea.Model
 
-	userID         domain.UserID
-	sessionLabel   string
-	draftID        domain.DraftID
-	draftService   *app.DraftService
-	autosaveStatus string
+	userID          domain.UserID
+	sessionLabel    string
+	draftID         domain.DraftID
+	draftService    *app.DraftService
+	checkoutService *app.CheckoutService
+	sendReview      app.SendReview
+	checkoutReview  app.CheckoutReview
+	autosaveStatus  string
+	checkoutStatus  string
 }
 
 type Option func(*Model)
@@ -66,6 +71,12 @@ func WithSessionIdentity(identity app.SessionIdentity) Option {
 func WithDraftService(service *app.DraftService) Option {
 	return func(m *Model) {
 		m.draftService = service
+	}
+}
+
+func WithCheckoutService(service *app.CheckoutService) Option {
+	return func(m *Model) {
+		m.checkoutService = service
 	}
 }
 
@@ -105,12 +116,13 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 	body.KeyMap.InsertNewline.SetEnabled(true)
 
 	m := &Model{
-		r:        r,
-		step:     stepWelcome,
-		fromName: inp("Ada Lovelace"),
-		toName:   inp("Grace Hopper"),
-		address:  addr,
-		body:     body,
+		r:               r,
+		step:            stepWelcome,
+		fromName:        inp("Ada Lovelace"),
+		toName:          inp("Grace Hopper"),
+		address:         addr,
+		body:            body,
+		checkoutService: app.NewCheckoutService(app.DefaultPricingPolicy(), app.NewFakePaymentProvider()),
 	}
 	for _, opt := range opts {
 		opt(m)
@@ -171,10 +183,23 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.back()
 			return m, nil
 		case "ctrl+s":
-			if m.step == stepPreview {
+			switch m.step {
+			case stepPreview:
 				if !m.draftPreview().Complete() {
 					return m, nil
 				}
+				m.sendReview = m.buildSendReview()
+				m.checkoutStatus = ""
+				m.step = stepReview
+				return m, nil
+			case stepReview:
+				review, err := m.checkoutService.CreatePaymentIntent(context.Background(), m.draftInput())
+				if err != nil {
+					m.checkoutStatus = "checkout failed"
+					return m, nil
+				}
+				m.checkoutReview = review
+				m.checkoutStatus = ""
 				m.step = stepSent
 				return m, nil
 			}
@@ -235,8 +260,10 @@ func (m *Model) viewBody(box lipgloss.Style) string {
 		return box.Render(m.body.View())
 	case stepPreview:
 		return box.Render(m.previewText())
+	case stepReview:
+		return box.Render(m.reviewText())
 	case stepSent:
-		return box.Render("Queued (stub).\n\nNext: Stripe + Lob/PostGrid.")
+		return box.Render(m.sentText())
 	default:
 		return ""
 	}
@@ -261,7 +288,9 @@ func (m *Model) statusText() string {
 		if !m.draftPreview().Complete() {
 			return "left/right page • esc edit • complete missing fields • q quit"
 		}
-		return "left/right page • ctrl+s send • esc edit • q quit"
+		return "left/right page • ctrl+s review • esc edit • q quit"
+	case stepReview:
+		return "ctrl+s confirm • esc preview • q quit"
 	case stepSent:
 		return "enter close • q quit"
 	default:
@@ -270,7 +299,7 @@ func (m *Model) statusText() string {
 }
 
 func (m *Model) qQuits() bool {
-	return m.step == stepWelcome || m.step == stepPreview || m.step == stepSent
+	return m.step == stepWelcome || m.step == stepPreview || m.step == stepReview || m.step == stepSent
 }
 
 func (m *Model) editing() bool {
@@ -311,17 +340,20 @@ func (m *Model) next() {
 		m.body.Blur()
 	case stepPreview:
 		// require explicit send
+	case stepReview:
+		// require explicit confirmation
 	case stepSent:
 		// handled directly by Update so the copy and behavior stay aligned.
 	}
 }
 
 func (m *Model) previewText() string {
-	preview := m.draftPreview()
+	review := m.buildSendReview()
+	preview := review.Preview
 	artifact := preview.Artifact
 	previewLines := render.PreviewPageLines(artifact, m.previewPage, m.previewLineLimit(preview))
 	text := fmt.Sprintf(
-		"From: %s\nTo:   %s\nAddr:\n%s\n\nArtifact:\nFormat: %s\nPages:  %d\nWords:  %d\nBytes:  %d\nHash:   %s\n\nPrint preview:\n%s",
+		"From: %s\nTo:   %s\nAddr:\n%s\n\nArtifact:\nFormat: %s\nPages:  %d\nWords:  %d\nBytes:  %d\nHash:   %s\nPrice:  %s\n\nPrint preview:\n%s",
 		preview.DisplayFromName(),
 		preview.DisplayToName(),
 		preview.DisplayAddressBlock(),
@@ -330,6 +362,7 @@ func (m *Model) previewText() string {
 		artifact.WordCount,
 		artifact.ByteCount,
 		shortHash(artifact.ContentHash),
+		review.Quote.Total.Display(),
 		strings.Join(previewLines, "\n"),
 	)
 	if !preview.Complete() {
@@ -339,12 +372,52 @@ func (m *Model) previewText() string {
 }
 
 func (m *Model) draftPreview() app.DraftPreview {
-	return app.BuildDraftPreview(app.DraftInput{
+	return app.BuildDraftPreview(m.draftInput())
+}
+
+func (m *Model) draftInput() app.DraftInput {
+	return app.DraftInput{
 		FromName: m.fromName.Value(),
 		ToName:   m.toName.Value(),
 		Address:  m.address.Value(),
 		Body:     m.body.Value(),
-	})
+	}
+}
+
+func (m *Model) buildSendReview() app.SendReview {
+	return m.checkoutService.BuildReview(m.draftInput())
+}
+
+func (m *Model) reviewText() string {
+	review := m.sendReview
+	if review.Preview.Letter.Body == "" && review.Preview.Letter.FromName == "" {
+		review = m.buildSendReview()
+	}
+
+	text := fmt.Sprintf(
+		"Review\n\nTo:     %s\nPages:  %d\nPrice:  %s\nHash:   %s\n\nPayment: fake provider\n",
+		review.Preview.DisplayToName(),
+		review.Quote.PageCount,
+		review.Quote.Total.Display(),
+		shortHash(review.Preview.Artifact.ContentHash),
+	)
+	if m.checkoutStatus != "" {
+		text += "\n" + m.checkoutStatus
+	}
+	return text
+}
+
+func (m *Model) sentText() string {
+	intent := m.checkoutReview.PaymentIntent
+	if intent.ID == "" {
+		return "Payment intent unavailable.\n\nSend is still stubbed."
+	}
+	return fmt.Sprintf(
+		"Payment intent ready (fake).\n\nIntent: %s\nAmount: %s\nStatus: %s\n\nSend is still stubbed.",
+		intent.ID,
+		intent.Amount.Display(),
+		intent.Status,
+	)
 }
 
 func shortHash(hash string) string {
@@ -436,8 +509,10 @@ func (m *Model) back() {
 	case stepPreview:
 		m.step = stepBody
 		m.body.Focus()
-	case stepSent:
+	case stepReview:
 		m.step = stepPreview
+	case stepSent:
+		m.step = stepReview
 	default:
 	}
 }
@@ -462,7 +537,7 @@ func (m *Model) resize() {
 }
 
 func (m *Model) stepper() string {
-	steps := []string{"welcome", "from", "to", "address", "body", "preview", "send"}
+	steps := []string{"welcome", "from", "to", "address", "body", "preview", "review", "send"}
 	active := int(m.step)
 
 	var parts []string

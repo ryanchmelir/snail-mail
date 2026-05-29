@@ -137,15 +137,23 @@ Slice 3: rendering foundation.
 - Added `migrations/0003_rendered_artifacts.sql` and verified it against the
   local Docker Postgres contract suite.
 
+Slice 4: pricing, payment, and review foundation.
+
+- Added pricing primitives that quote from rendered page count.
+- Added a payment provider boundary and deterministic fake payment provider.
+- Added `CheckoutService` to create fake payment intents tied to rendered
+  artifact hashes.
+- Added an explicit TUI review step: preview shows price, first `ctrl+s` moves
+  to review, second `ctrl+s` creates the fake payment intent.
+
 ## Next Slice
 
-Start Slice 4: pricing, payment, and explicit send review.
+Continue Slice 4: payment hardening and real-provider readiness.
 
-- Add a pricing service that derives the first price from rendered artifact
-  metadata, especially page count.
-- Add a payment provider interface and fake Stripe provider before real Stripe.
-- Add explicit review/confirm state so `ctrl+s` cannot mean "send" without a
-  priced artifact and payment intent.
+- Persist payment intents and connect them to saved letters/rendered artifacts.
+- Add idempotency keys for checkout creation and eventual send submission.
+- Add Stripe-shaped request/response interfaces and webhook event ingestion
+  behind the payment provider boundary.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment
   boundary.
 - Keep Postgres `BYTEA` artifact storage for local/invite beta; revisit

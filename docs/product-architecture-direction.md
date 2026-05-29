@@ -220,13 +220,14 @@ Resolved so far:
 - SSH sessions now receive an app-level identity when a public key is presented.
 - Draft edits autosave through `app.DraftService` instead of directly from the
   TUI to storage.
+- Preview now shows a price quote, and `ctrl+s` moves through an explicit review
+  step before creating a fake payment intent.
 
 Still open:
 
-- `ctrl+s` still marks a complete draft "queued" without payment, persistence,
-  fulfillment, or idempotency. It is clearly stubbed, but this must not survive
-  into any paid flow.
-- The body preview can overflow the viewport and is not scrollable.
+- Fake payment intents are not persisted yet and have no idempotency key.
+- The body preview now budgets lines for short terminals, but it is not a full
+  scrollable viewport.
 - Identity now has durable storage primitives and optional invite enforcement,
   but account linking, key rotation, revocation UI, and user-visible recovery
   are still future work.
@@ -244,19 +245,20 @@ Still open:
 - No job queue for fulfillment.
 - Rendered artifact storage exists in memory/Postgres, but production object
   storage, encryption, retention, and artifact deletion policy are not designed
-  yet. The current deterministic PDF renderer is intentionally small and needs
-  golden fixtures plus provider-readiness checks before it can be treated as
-  fulfillment-grade.
+  yet. The current deterministic PDF renderer is intentionally small and still
+  needs provider-readiness checks before it can be treated as fulfillment-grade.
 - No external fulfillment abstraction.
-- No payment integration or webhook handling.
+- Pricing and fake payment-provider boundaries exist; there is no real Stripe
+  integration or webhook handling yet.
 - No idempotency keys around payment and send.
 - No encryption strategy for addresses, letter bodies, or rendered artifacts.
 - No retention/deletion policy.
 - No rate limiting, abuse prevention, or account holds.
 - No audit log for sensitive operations.
 - No structured logs, metrics, traces, or operational dashboards.
-- Focused TUI, app, domain, storage, Postgres contract, and initial render tests
-  exist; no payment, fulfillment, worker, or full end-to-end tests yet.
+- Focused TUI, app, domain, storage, Postgres contract, render, and fake payment
+  tests exist; no real provider, fulfillment, worker, or full end-to-end tests
+  yet.
 
 ## 7. Principal Architecture Direction
 
@@ -552,10 +554,17 @@ Production readiness checks:
 
 ### Slice 4: Pricing, Payment, And Review
 
-- Add pricing service.
-- Add Stripe provider interface and fake provider.
-- Add payment flow and webhook ingestion.
-- Add explicit review/confirm screen with idempotent send.
+- Completed: add pricing primitives that quote from rendered artifact page
+  count.
+- Completed: add a payment provider boundary and deterministic fake provider.
+- Completed: add checkout service that ties fake payment intents to artifact
+  hashes.
+- Completed: add explicit TUI review/confirm screen before fake payment intent
+  creation.
+- Remaining: persist payment intents and connect them to saved letters/rendered
+  artifacts.
+- Remaining: add idempotency keys around checkout creation and final send.
+- Remaining: add Stripe-shaped provider implementation and webhook ingestion.
 
 ### Slice 5: Fulfillment
 

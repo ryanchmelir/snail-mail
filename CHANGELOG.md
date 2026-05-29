@@ -46,6 +46,10 @@
   text, and unsupported-format fallback.
 - Added golden render fixtures for stable text layout, preview output, and PDF
   artifact metadata.
+- Added pricing primitives that quote letters from rendered page count.
+- Added a payment provider boundary with a deterministic fake payment provider.
+- Added a checkout service that creates fake payment intents tied to rendered
+  artifact hashes.
 - Added domain and app unit tests.
 - Added storage tests for identity lookup, identity revocation, draft updates,
   rendered artifacts, letter events, and cross-user overwrite protection.
@@ -74,6 +78,8 @@
 - Changed TUI preview excerpts to shrink on short terminal heights.
 - Changed paragraph rendering to preserve intentional paragraph breaks without
   multiplying blank lines.
+- Changed the TUI send path to require an explicit review screen before creating
+  a fake payment intent.
 
 ### Fixed
 

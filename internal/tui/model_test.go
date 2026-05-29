@@ -83,6 +83,7 @@ func TestQQuitsOnNonEditingScreens(t *testing.T) {
 	}{
 		{name: "welcome", step: stepWelcome},
 		{name: "preview", step: stepPreview},
+		{name: "review", step: stepReview},
 		{name: "sent", step: stepSent},
 	}
 
@@ -143,10 +144,28 @@ func TestViewDoesNotChangeStep(t *testing.T) {
 	}
 }
 
-func TestCtrlSFromPreviewTransitionsToSent(t *testing.T) {
+func TestCtrlSFromPreviewTransitionsToReview(t *testing.T) {
 	m := newTestModel()
 	m.step = stepPreview
 	fillCompleteDraft(m)
+
+	cmd := updateForTest(t, m, controlKey(tea.KeyCtrlS))
+	if isQuitCmd(cmd) {
+		t.Fatal("ctrl+s should transition to review without quitting")
+	}
+	if m.step != stepReview {
+		t.Fatalf("step after ctrl+s = %v, want %v", m.step, stepReview)
+	}
+	if view := m.View(); !strings.Contains(view, "Review") || !strings.Contains(view, "Price:") {
+		t.Fatalf("review view missing summary: %q", view)
+	}
+}
+
+func TestCtrlSFromReviewCreatesPaymentIntentAndTransitionsToSent(t *testing.T) {
+	m := newTestModel()
+	m.step = stepReview
+	fillCompleteDraft(m)
+	m.sendReview = m.buildSendReview()
 
 	cmd := updateForTest(t, m, controlKey(tea.KeyCtrlS))
 	if isQuitCmd(cmd) {
@@ -154,6 +173,12 @@ func TestCtrlSFromPreviewTransitionsToSent(t *testing.T) {
 	}
 	if m.step != stepSent {
 		t.Fatalf("step after ctrl+s = %v, want %v", m.step, stepSent)
+	}
+	if m.checkoutReview.PaymentIntent.ID == "" {
+		t.Fatal("payment intent should be created")
+	}
+	if view := m.View(); !strings.Contains(view, "Payment intent ready (fake)") {
+		t.Fatalf("sent view missing payment intent summary: %q", view)
 	}
 }
 
@@ -163,7 +188,7 @@ func TestPreviewUsesRenderArtifactMetadata(t *testing.T) {
 	fillCompleteDraft(m)
 
 	view := m.View()
-	for _, want := range []string{"Artifact:", "Format: application/pdf", "Pages:", "Words:", "Bytes:", "Hash:", "Print preview:"} {
+	for _, want := range []string{"Artifact:", "Format: application/pdf", "Pages:", "Words:", "Bytes:", "Hash:", "Price:", "Print preview:"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("preview missing %q: %q", want, view)
 		}
