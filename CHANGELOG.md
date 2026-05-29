@@ -27,6 +27,8 @@
   `SNAILMAIL_DATABASE_URL`, and startup migrations.
 - Added invite-code policy helpers and initial SSH invite gating for unknown
   keys.
+- Added durable invite domain/storage support, `migrations/0002_invites.sql`,
+  and one-time invite claiming during SSH identity creation.
 - Added `.env.example`.
 - Added domain and app unit tests.
 - Added storage tests for identity lookup, identity revocation, draft updates,
@@ -47,6 +49,8 @@
 - Wired TUI draft edits through `app.DraftService` for autosave.
 - Wired Postgres storage behind the existing app/storage boundary when a
   database URL is configured.
+- Changed invite codes from reusable static config into bootstrapped storage
+  records that are consumed on first successful unknown-key login.
 
 ### Fixed
 

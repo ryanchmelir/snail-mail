@@ -19,9 +19,11 @@ type Store struct {
 	nextDraftID  int
 	nextLetterID int
 	nextEventID  int
+	nextInviteID int
 
 	users      map[domain.UserID]domain.User
 	identities map[string]domain.SSHIdentity
+	invites    map[string]domain.Invite
 	drafts     map[domain.DraftID]domain.Draft
 	letters    map[domain.LetterID]domain.Letter
 	events     map[domain.LetterID][]domain.MailEvent
@@ -44,6 +46,7 @@ func NewStoreWithClock(now func() time.Time) *Store {
 		now:        now,
 		users:      make(map[domain.UserID]domain.User),
 		identities: make(map[string]domain.SSHIdentity),
+		invites:    make(map[string]domain.Invite),
 		drafts:     make(map[domain.DraftID]domain.Draft),
 		letters:    make(map[domain.LetterID]domain.Letter),
 		events:     make(map[domain.LetterID][]domain.MailEvent),
@@ -67,6 +70,88 @@ func (s *Store) CreateUser(ctx context.Context) (domain.User, error) {
 	}
 	s.users[user.ID] = user
 	return user, nil
+}
+
+func (s *Store) CreateInvite(ctx context.Context, invite domain.Invite) (domain.Invite, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.Invite{}, err
+	}
+
+	invite.Code = domain.NormalizeInviteCode(invite.Code)
+	if invite.Code == "" {
+		return domain.Invite{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.invites[invite.Code]; ok {
+		return domain.Invite{}, storage.ErrConflict
+	}
+	if invite.CreatedByUserID != "" {
+		if _, ok := s.users[invite.CreatedByUserID]; !ok {
+			return domain.Invite{}, storage.ErrNotFound
+		}
+	}
+
+	s.nextInviteID++
+	invite.ID = domain.InviteID(formatID("invite", s.nextInviteID))
+	invite.CreatedAt = s.now()
+	s.invites[invite.Code] = invite
+	return invite, nil
+}
+
+func (s *Store) GetInviteByCode(ctx context.Context, code string) (domain.Invite, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.Invite{}, err
+	}
+
+	code = domain.NormalizeInviteCode(code)
+	if code == "" {
+		return domain.Invite{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	invite, ok := s.invites[code]
+	if !ok {
+		return domain.Invite{}, storage.ErrNotFound
+	}
+	return invite, nil
+}
+
+func (s *Store) ClaimInvite(ctx context.Context, code string, userID domain.UserID, fingerprint string) (domain.Invite, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.Invite{}, err
+	}
+
+	code = domain.NormalizeInviteCode(code)
+	fingerprint = normalizeFingerprint(fingerprint)
+	if code == "" || userID == "" || fingerprint == "" {
+		return domain.Invite{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.users[userID]; !ok {
+		return domain.Invite{}, storage.ErrNotFound
+	}
+	invite, ok := s.invites[code]
+	if !ok {
+		return domain.Invite{}, storage.ErrNotFound
+	}
+	if invite.Claimed() {
+		return domain.Invite{}, storage.ErrConflict
+	}
+
+	now := s.now()
+	invite.ClaimedAt = &now
+	invite.ClaimedByUserID = userID
+	invite.ClaimedFingerprint = fingerprint
+	s.invites[code] = invite
+	return invite, nil
 }
 
 func (s *Store) GetUser(ctx context.Context, id domain.UserID) (domain.User, error) {

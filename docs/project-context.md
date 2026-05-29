@@ -105,16 +105,19 @@ Slice 2: persistence and identity foundation.
 - Added configurable runtime storage: `memory` for local/dev and `postgres`
   when `SNAILMAIL_DATABASE_URL` or `DATABASE_URL` is configured.
 - Added startup migrations for Postgres via `SNAILMAIL_RUN_MIGRATIONS`.
-- Added initial invite-code gating: when `SNAILMAIL_REQUIRE_INVITE=true`,
-  unknown SSH keys must use an invite code as the SSH username, while known keys
-  can reconnect.
+- Added durable invite records. `SNAILMAIL_INVITE_CODES` are bootstrapped into
+  storage as one-time codes.
+- Added invite-code gating: when `SNAILMAIL_REQUIRE_INVITE=true`, unknown SSH
+  keys must use an unclaimed invite code as the SSH username. The first
+  successful session claims the invite; known keys can reconnect without it.
 
 ## Next Slice
 
 Continue Slice 2 with durable persistence and live identity hookup:
 
 - Deploy and exercise the Postgres path against a real database.
-- Move invite codes from env config into durable invite records.
-- Consume/track invite use instead of treating codes as reusable.
+- Add invite creation from the TUI and deliver those invites through the mail
+  flow once fulfillment exists.
+- Add account recovery/re-linking for revoked or rotated SSH keys.
 - Add visible recovery for autosave failures.
 - Keep the TUI calling app services; do not let it talk directly to storage.

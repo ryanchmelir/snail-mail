@@ -160,9 +160,10 @@ The prototype is intentionally small:
   through the app/storage boundary.
 - Runtime storage is configurable with `SNAILMAIL_STORAGE=memory|postgres`; a
   configured database URL selects Postgres automatically.
-- Invite gating can be enabled with `SNAILMAIL_REQUIRE_INVITE=true` and
-  comma-separated `SNAILMAIL_INVITE_CODES`. Unknown SSH keys must connect with
-  an invite code as the SSH username, while known keys can reconnect.
+- Invite gating can be enabled with `SNAILMAIL_REQUIRE_INVITE=true`.
+  Comma-separated `SNAILMAIL_INVITE_CODES` are bootstrapped into storage as
+  one-time invite records. Unknown SSH keys must connect with an unclaimed
+  invite code as the SSH username, while known keys can reconnect.
 - The TUI is an in-memory paged wizard: welcome, from, to, address, body,
   preview, sent.
 - There is no durable database, auth flow, payment, rendering pipeline, address
@@ -510,10 +511,11 @@ Production readiness checks:
 - Completed: add initial durable Postgres schema and storage implementation.
 - Completed: wire configurable runtime storage with optional Postgres
   migrations.
-- Completed: add initial invite-code enforcement for unknown SSH keys.
+- Completed: add initial durable invite records and one-time invite claiming for
+  unknown SSH keys.
 - Remaining: deploy Postgres in the target environment.
-- Remaining: add account bootstrap, durable invite records, invite consumption,
-  and account linking in the live SSH flow.
+- Remaining: add account bootstrap, invite creation from the TUI, mailed invite
+  fulfillment, and account linking in the live SSH flow.
 
 ### Slice 3: Rendering
 

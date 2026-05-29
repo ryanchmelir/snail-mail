@@ -50,18 +50,26 @@ func main() {
 
 	identityService := app.NewIdentityService(store)
 	draftService := app.NewDraftService(store)
-	invitePolicy := app.NewInvitePolicy(envBool("SNAILMAIL_REQUIRE_INVITE", false), envCSV("SNAILMAIL_INVITE_CODES"))
+	inviteService := app.NewInviteService(store)
+	if err := inviteService.BootstrapCodes(context.Background(), envCSV("SNAILMAIL_INVITE_CODES")); err != nil {
+		log.Fatal(err)
+	}
+	invitePolicy := app.NewInvitePolicy(envBool("SNAILMAIL_REQUIRE_INVITE", false))
 
 	srv, err := wish.NewServer(
 		wish.WithAddress(addr),
 		wish.WithHostKeyPath(".ssh/snailmail_ed25519"),
 		ssh.PublicKeyAuth(func(ctx ssh.Context, key ssh.PublicKey) bool {
-			return authorizePublicKey(ctx, store, invitePolicy, key)
+			return authorizePublicKey(ctx, store, inviteService, invitePolicy, key)
 		}),
 		wish.WithMiddleware(
 			bubbletea.Middleware(func(s ssh.Session) (tea.Model, []tea.ProgramOption) {
 				opts := []tui.Option{tui.WithDraftService(draftService)}
-				identity, err := identityService.ResolveSSHUser(s.Context(), sshFingerprint(s))
+				inviteCode := ""
+				if invitePolicy.Required {
+					inviteCode = app.InviteCodeFromSSHUser(s.User())
+				}
+				identity, err := identityService.ResolveSSHUserWithInvite(s.Context(), sshFingerprint(s), inviteCode)
 				if err != nil {
 					log.Printf("ssh identity unavailable: %v", err)
 				} else {
@@ -100,7 +108,7 @@ func main() {
 	}
 }
 
-func authorizePublicKey(ctx ssh.Context, store storage.Store, invitePolicy app.InvitePolicy, key ssh.PublicKey) bool {
+func authorizePublicKey(ctx ssh.Context, store storage.Store, inviteService *app.InviteService, invitePolicy app.InvitePolicy, key ssh.PublicKey) bool {
 	if key == nil {
 		return false
 	}
@@ -117,7 +125,7 @@ func authorizePublicKey(ctx ssh.Context, store storage.Store, invitePolicy app.I
 		log.Printf("ssh auth rejected after identity lookup failure: %v", err)
 		return false
 	}
-	if invitePolicy.AllowsUser(ctx.User()) {
+	if invitePolicy.AllowsUser(ctx.User()) && inviteService.AvailableForSSHUser(ctx, ctx.User()) {
 		return true
 	}
 

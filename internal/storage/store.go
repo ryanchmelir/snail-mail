@@ -21,6 +21,10 @@ type Store interface {
 	RevokeSSHIdentity(ctx context.Context, fingerprint string) error
 	GetUserBySSHFingerprint(ctx context.Context, fingerprint string) (domain.User, error)
 
+	CreateInvite(ctx context.Context, invite domain.Invite) (domain.Invite, error)
+	GetInviteByCode(ctx context.Context, code string) (domain.Invite, error)
+	ClaimInvite(ctx context.Context, code string, userID domain.UserID, fingerprint string) (domain.Invite, error)
+
 	SaveDraft(ctx context.Context, draft domain.Draft) (domain.Draft, error)
 	GetDraft(ctx context.Context, id domain.DraftID) (domain.Draft, error)
 

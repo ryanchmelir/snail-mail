@@ -47,6 +47,52 @@ func TestStoreLinksAndRevokesSSHIdentity(t *testing.T) {
 	}
 }
 
+func TestStoreCreatesAndClaimsInvite(t *testing.T) {
+	store := newFixedTimeStore()
+	ctx := context.Background()
+
+	invite, err := store.CreateInvite(ctx, domain.NewInvite(" ABC123 "))
+	if err != nil {
+		t.Fatalf("create invite: %v", err)
+	}
+	if invite.ID == "" {
+		t.Fatal("invite id should be assigned")
+	}
+	if invite.Code != "abc123" {
+		t.Fatalf("invite code = %q, want abc123", invite.Code)
+	}
+	if invite.Claimed() {
+		t.Fatal("new invite should not be claimed")
+	}
+
+	if _, err := store.CreateInvite(ctx, domain.NewInvite("abc123")); !errors.Is(err, storage.ErrConflict) {
+		t.Fatalf("duplicate invite error = %v, want ErrConflict", err)
+	}
+
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+
+	claimed, err := store.ClaimInvite(ctx, "invite-abc123", user.ID, "SHA256:abc")
+	if err != nil {
+		t.Fatalf("claim invite: %v", err)
+	}
+	if !claimed.Claimed() {
+		t.Fatal("claimed invite should be claimed")
+	}
+	if claimed.ClaimedByUserID != user.ID {
+		t.Fatalf("claimed user = %s, want %s", claimed.ClaimedByUserID, user.ID)
+	}
+	if claimed.ClaimedFingerprint != "SHA256:abc" {
+		t.Fatalf("claimed fingerprint = %q", claimed.ClaimedFingerprint)
+	}
+
+	if _, err := store.ClaimInvite(ctx, "abc123", user.ID, "SHA256:again"); !errors.Is(err, storage.ErrConflict) {
+		t.Fatalf("second claim error = %v, want ErrConflict", err)
+	}
+}
+
 func TestStoreSavesDraftAndPreservesCreatedAt(t *testing.T) {
 	clock := &stepClock{current: time.Date(2026, 5, 29, 10, 0, 0, 0, time.UTC)}
 	store := NewStoreWithClock(clock.Now)

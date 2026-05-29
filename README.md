@@ -56,7 +56,8 @@ Optional environment variables:
 - `SNAILMAIL_RUN_MIGRATIONS` (default `true` for Postgres)
 - `SNAILMAIL_MIGRATIONS_DIR` (default `migrations`)
 - `SNAILMAIL_REQUIRE_INVITE` (default `false`)
-- `SNAILMAIL_INVITE_CODES` (comma-separated invite codes)
+- `SNAILMAIL_INVITE_CODES` (comma-separated one-time invite codes bootstrapped
+  into storage)
 
 The server stores an SSH host key at `.ssh/snailmail_ed25519` (created by Wish on first run).
 

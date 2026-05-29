@@ -1,47 +1,55 @@
 package app
 
-import "strings"
+import (
+	"context"
+	"errors"
+
+	"github.com/ryanchmelir/snail-mail/internal/domain"
+	"github.com/ryanchmelir/snail-mail/internal/storage"
+)
 
 type InvitePolicy struct {
 	Required bool
-	codes    map[string]struct{}
 }
 
-func NewInvitePolicy(required bool, codes []string) InvitePolicy {
-	policy := InvitePolicy{
-		Required: required,
-		codes:    make(map[string]struct{}),
-	}
+func NewInvitePolicy(required bool) InvitePolicy {
+	return InvitePolicy{Required: required}
+}
+
+type InviteService struct {
+	store storage.Store
+}
+
+func NewInviteService(store storage.Store) *InviteService {
+	return &InviteService{store: store}
+}
+
+func (s *InviteService) BootstrapCodes(ctx context.Context, codes []string) error {
 	for _, code := range codes {
-		code = normalizeInviteCode(code)
-		if code == "" {
+		invite := domain.NewInvite(code)
+		if invite.Code == "" {
 			continue
 		}
-		policy.codes[code] = struct{}{}
+		if _, err := s.store.CreateInvite(ctx, invite); err != nil && !errors.Is(err, storage.ErrConflict) {
+			return err
+		}
 	}
-	return policy
+	return nil
 }
 
-func (p InvitePolicy) AllowsUser(user string) bool {
-	if !p.Required {
-		return true
-	}
+func (s *InviteService) AvailableForSSHUser(ctx context.Context, user string) bool {
 	code := InviteCodeFromSSHUser(user)
 	if code == "" {
 		return false
 	}
-	_, ok := p.codes[code]
-	return ok
+	invite, err := s.store.GetInviteByCode(ctx, code)
+	return err == nil && !invite.Claimed()
+}
+
+func (p InvitePolicy) AllowsUser(user string) bool {
+	return !p.Required || InviteCodeFromSSHUser(user) != ""
 }
 
 func InviteCodeFromSSHUser(user string) string {
-	user = normalizeInviteCode(user)
-	user = strings.TrimPrefix(user, "invite-")
-	return normalizeInviteCode(user)
-}
-
-func normalizeInviteCode(code string) string {
-	code = strings.TrimSpace(code)
-	code = strings.TrimPrefix(code, "@")
-	return strings.ToLower(code)
+	return domain.NormalizeInviteCode(user)
 }

@@ -69,6 +69,81 @@ func (s *Store) GetUser(ctx context.Context, id domain.UserID) (domain.User, err
 	return user, nil
 }
 
+func (s *Store) CreateInvite(ctx context.Context, invite domain.Invite) (domain.Invite, error) {
+	invite.Code = domain.NormalizeInviteCode(invite.Code)
+	if invite.Code == "" {
+		return domain.Invite{}, storage.ErrInvalidArgument
+	}
+
+	invite.ID = domain.InviteID(newID("invite"))
+	invite.CreatedAt = s.now()
+
+	createdBy := nullableString(invite.CreatedByUserID)
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO invites (id, code, created_by_user_id, claimed_by_user_id, claimed_fingerprint, created_at, claimed_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+	`, invite.ID, invite.Code, createdBy, nullableString(invite.ClaimedByUserID), nullableString(invite.ClaimedFingerprint), invite.CreatedAt, invite.ClaimedAt)
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.Invite{}, storage.ErrConflict
+		}
+		return domain.Invite{}, err
+	}
+	return invite, nil
+}
+
+func (s *Store) GetInviteByCode(ctx context.Context, code string) (domain.Invite, error) {
+	code = domain.NormalizeInviteCode(code)
+	if code == "" {
+		return domain.Invite{}, storage.ErrInvalidArgument
+	}
+
+	return s.getInviteByCode(ctx, code)
+}
+
+func (s *Store) ClaimInvite(ctx context.Context, code string, userID domain.UserID, fingerprint string) (domain.Invite, error) {
+	code = domain.NormalizeInviteCode(code)
+	fingerprint = normalizeFingerprint(fingerprint)
+	if code == "" || userID == "" || fingerprint == "" {
+		return domain.Invite{}, storage.ErrInvalidArgument
+	}
+	if _, err := s.GetUser(ctx, userID); err != nil {
+		return domain.Invite{}, err
+	}
+
+	now := s.now()
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE invites
+		SET claimed_by_user_id = $2,
+			claimed_fingerprint = $3,
+			claimed_at = $4
+		WHERE code = $1
+		  AND claimed_at IS NULL
+	`, code, userID, fingerprint, now)
+	if err != nil {
+		return domain.Invite{}, err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return domain.Invite{}, err
+	}
+	if rows == 0 {
+		invite, err := s.getInviteByCode(ctx, code)
+		if errors.Is(err, storage.ErrNotFound) {
+			return domain.Invite{}, storage.ErrNotFound
+		}
+		if err != nil {
+			return domain.Invite{}, err
+		}
+		if invite.Claimed() {
+			return domain.Invite{}, storage.ErrConflict
+		}
+		return domain.Invite{}, storage.ErrNotFound
+	}
+
+	return s.getInviteByCode(ctx, code)
+}
+
 func (s *Store) LinkSSHIdentity(ctx context.Context, identity domain.SSHIdentity) (domain.SSHIdentity, error) {
 	fingerprint := normalizeFingerprint(identity.Fingerprint)
 	if fingerprint == "" || identity.UserID == "" {
@@ -131,6 +206,44 @@ func (s *Store) GetUserBySSHFingerprint(ctx context.Context, fingerprint string)
 		return domain.User{}, err
 	}
 	return user, nil
+}
+
+func (s *Store) getInviteByCode(ctx context.Context, code string) (domain.Invite, error) {
+	var (
+		invite             domain.Invite
+		createdBy          sql.NullString
+		claimedBy          sql.NullString
+		claimedFingerprint sql.NullString
+		claimedAt          sql.NullTime
+	)
+
+	err := s.db.QueryRowContext(ctx, `
+		SELECT id, code, created_by_user_id, claimed_by_user_id, claimed_fingerprint, created_at, claimed_at
+		FROM invites
+		WHERE code = $1
+	`, code).Scan(
+		&invite.ID,
+		&invite.Code,
+		&createdBy,
+		&claimedBy,
+		&claimedFingerprint,
+		&invite.CreatedAt,
+		&claimedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Invite{}, storage.ErrNotFound
+	}
+	if err != nil {
+		return domain.Invite{}, err
+	}
+
+	invite.CreatedByUserID = domain.UserID(createdBy.String)
+	invite.ClaimedByUserID = domain.UserID(claimedBy.String)
+	invite.ClaimedFingerprint = claimedFingerprint.String
+	if claimedAt.Valid {
+		invite.ClaimedAt = &claimedAt.Time
+	}
+	return invite, nil
 }
 
 func (s *Store) SaveDraft(ctx context.Context, draft domain.Draft) (domain.Draft, error) {
@@ -419,6 +532,13 @@ func isConstraintError(err error) bool {
 
 func normalizeFingerprint(fingerprint string) string {
 	return strings.TrimSpace(fingerprint)
+}
+
+func nullableString[T ~string](v T) sql.NullString {
+	if v == "" {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: string(v), Valid: true}
 }
 
 func newID(prefix string) string {

@@ -26,6 +26,10 @@ func NewIdentityService(store storage.Store) *IdentityService {
 }
 
 func (s *IdentityService) ResolveSSHUser(ctx context.Context, fingerprint string) (SessionIdentity, error) {
+	return s.ResolveSSHUserWithInvite(ctx, fingerprint, "")
+}
+
+func (s *IdentityService) ResolveSSHUserWithInvite(ctx context.Context, fingerprint, inviteCode string) (SessionIdentity, error) {
 	fingerprint = strings.TrimSpace(fingerprint)
 	if fingerprint == "" {
 		return SessionIdentity{}, ErrMissingSSHFingerprint
@@ -49,6 +53,12 @@ func (s *IdentityService) ResolveSSHUser(ctx context.Context, fingerprint string
 
 	_, err = s.store.LinkSSHIdentity(ctx, domain.NewSSHIdentity(fingerprint, user.ID))
 	if err == nil {
+		if inviteCode != "" {
+			if _, err := s.store.ClaimInvite(ctx, inviteCode, user.ID, fingerprint); err != nil {
+				_ = s.store.RevokeSSHIdentity(ctx, fingerprint)
+				return SessionIdentity{}, err
+			}
+		}
 		return SessionIdentity{
 			User:        user,
 			Fingerprint: fingerprint,
