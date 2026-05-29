@@ -151,7 +151,7 @@ The prototype is intentionally small:
 - The TUI is an in-memory paged wizard: welcome, from, to, address, body,
   preview, sent.
 - There is no database, auth, payment, rendering pipeline, address validation,
-  background worker, fulfillment provider, or test suite.
+  background worker, fulfillment provider, or broad test suite.
 
 This is a useful proof of concept. It is not yet an application architecture.
 Right now the TUI is the product, the domain layer, and the workflow engine all
@@ -176,24 +176,26 @@ at once. That is fine for a demo and dangerous for production.
 - There is no recovery path for disconnects, terminal resize issues, accidental
   exits, or abandoned payment.
 
-### Concrete Prototype Bugs
+### Bugs Found During Initial Assessment
 
-- `q` quits globally in `internal/tui/model.go`, including while typing in a
-  text input or letter body. A user cannot write words like "question" without
-  exiting the app.
-- The footer can display stale status text because `View` renders the footer
-  before mutating `m.status` inside the step switch.
-- The sent screen says "enter close", but pressing Enter on `stepSent` calls
-  `next()` and never quits.
-- `View` mutates model state. Bubble Tea views should be render-only whenever
-  possible; mutations during rendering create subtle UI drift and test friction.
+Resolved in Slice 0:
+
+- `q` no longer quits globally while typing in text inputs or textareas.
+- Status text is derived from the current step before render, so the footer no
+  longer displays one frame stale.
+- The sent screen now exits on Enter, matching its own copy.
+- `View` no longer mutates model state.
+- The unused stored SSH session was removed from the TUI model; the session is
+  still used to create the terminal renderer.
+
+Still open:
+
 - `ctrl+s` marks the letter "queued" without validation, payment, persistence,
   or idempotency. It is clearly stubbed, but this must not survive into any
   paid flow.
 - The body preview can overflow the viewport and is not scrollable.
-- The stored `session` is unused, so there is no identity or authorization
-  behavior attached to the SSH connection.
-- `README.md` says Go 1.22+, while `go.mod` declares Go 1.23.0.
+- There is no identity or authorization behavior attached to the SSH connection
+  yet.
 
 ### Production Gaps
 
@@ -211,7 +213,8 @@ at once. That is fine for a demo and dangerous for production.
 - No rate limiting, abuse prevention, or account holds.
 - No audit log for sensitive operations.
 - No structured logs, metrics, traces, or operational dashboards.
-- No tests beyond compiler checks.
+- Only focused TUI interaction tests so far; no domain, persistence,
+  integration, rendering, payment, or fulfillment tests yet.
 
 ## 7. Principal Architecture Direction
 
@@ -453,11 +456,12 @@ Production readiness checks:
 
 ### Slice 0: Stabilize The Prototype
 
-- Fix global `q` behavior so normal typing works.
-- Make `View` pure and derive status before rendering the footer.
-- Make Enter on the sent screen actually close, or change the copy.
-- Add basic TUI update tests.
-- Resolve README/go.mod Go version mismatch.
+- Completed: fix global `q` behavior so normal typing works.
+- Completed: make `View` pure and derive status before rendering the footer.
+- Completed: make Enter on the sent screen actually close.
+- Completed: add basic TUI update tests.
+- Completed: keep README/go.mod Go version requirements aligned.
+- Remaining: address preview overflow and validation gates before any paid flow.
 
 ### Slice 1: Add A Domain Core
 
@@ -529,4 +533,3 @@ Do not charge real users until these are true:
 - Treat rendering, payment, and fulfillment as three locked doors. The user must
   pass them in order, and the system must know exactly which door each letter is
   behind.
-

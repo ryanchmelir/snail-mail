@@ -25,8 +25,7 @@ const (
 )
 
 type Model struct {
-	session ssh.Session
-	r       *lipgloss.Renderer
+	r *lipgloss.Renderer
 
 	width  int
 	height int
@@ -37,12 +36,16 @@ type Model struct {
 	toName   textinput.Model
 	address  textarea.Model
 	body     textarea.Model
-
-	status string
 }
 
 func NewModel(s ssh.Session) *Model {
-	r := wishtea.MakeRenderer(s)
+	return newModel(wishtea.MakeRenderer(s))
+}
+
+func newModel(r *lipgloss.Renderer) *Model {
+	if r == nil {
+		r = lipgloss.DefaultRenderer()
+	}
 
 	inp := func(ph string) textinput.Model {
 		ti := textinput.New()
@@ -71,14 +74,12 @@ func NewModel(s ssh.Session) *Model {
 	body.KeyMap.InsertNewline.SetEnabled(true)
 
 	return &Model{
-		session:  s,
 		r:        r,
 		step:     stepWelcome,
 		fromName: inp("Ada Lovelace"),
 		toName:   inp("Grace Hopper"),
 		address:  addr,
 		body:     body,
-		status:   "enter next • esc back • q quit",
 	}
 }
 
@@ -95,19 +96,25 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.resize()
 		return m, nil
 	case tea.KeyMsg:
-		switch msg.String() {
-		case "ctrl+c", "q":
+		key := msg.String()
+		switch {
+		case key == "ctrl+c":
+			return m, tea.Quit
+		case key == "q" && m.qQuits():
 			return m, tea.Quit
 		}
 
 		// Global navigation (paged wizard).
-		switch msg.String() {
+		switch key {
 		case "esc":
 			m.back()
 			return m, nil
 		case "enter":
+			if m.step == stepSent {
+				return m, tea.Quit
+			}
 			// Enter on text inputs moves forward; for textareas, Enter inserts newline.
-			if m.step == stepFrom || m.step == stepTo || m.step == stepWelcome || m.step == stepPreview || m.step == stepSent {
+			if m.step == stepFrom || m.step == stepTo || m.step == stepWelcome || m.step == stepPreview {
 				m.next()
 				return m, nil
 			}
@@ -120,7 +127,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+s":
 			if m.step == stepPreview {
 				m.step = stepSent
-				m.status = "queued (stub). press enter to close"
 				return m, nil
 			}
 		}
@@ -151,38 +157,57 @@ func (m *Model) View() string {
 		BorderForeground(lipgloss.Color("238"))
 
 	header := lipgloss.JoinVertical(lipgloss.Left, title, sub, m.stepper())
-	footer := muted.Render(m.status)
+	footer := muted.Render(m.statusText())
 
-	var body string
-	switch m.step {
-	case stepWelcome:
-		m.status = "enter start • q quit"
-		body = box.Render("Welcome.\n\nCompose and send real mail from an SSH session.\n\nPress Enter to start.")
-	case stepFrom:
-		m.status = "enter next • q quit"
-		body = box.Render(m.fromName.View())
-	case stepTo:
-		m.status = "enter next • esc back • q quit"
-		body = box.Render(m.toName.View())
-	case stepAddress:
-		m.status = "ctrl+n next • esc back • q quit"
-		body = box.Render(m.address.View())
-	case stepBody:
-		m.status = "ctrl+n next • esc back • q quit"
-		body = box.Render(m.body.View())
-	case stepPreview:
-		m.status = "ctrl+s send • esc edit • q quit"
-		body = box.Render(m.previewText())
-	case stepSent:
-		m.status = "enter close • q quit"
-		body = box.Render("Queued (stub).\n\nNext: Stripe + Lob/PostGrid.")
-	}
-
-	page := lipgloss.JoinVertical(lipgloss.Left, header, "", body, "", footer)
+	page := lipgloss.JoinVertical(lipgloss.Left, header, "", m.viewBody(box), "", footer)
 	if m.height > 0 {
 		page = m.r.NewStyle().Height(m.height).MaxHeight(m.height).Render(page)
 	}
 	return page + "\n"
+}
+
+func (m *Model) viewBody(box lipgloss.Style) string {
+	switch m.step {
+	case stepWelcome:
+		return box.Render("Welcome.\n\nCompose and send real mail from an SSH session.\n\nPress Enter to start.")
+	case stepFrom:
+		return box.Render(m.fromName.View())
+	case stepTo:
+		return box.Render(m.toName.View())
+	case stepAddress:
+		return box.Render(m.address.View())
+	case stepBody:
+		return box.Render(m.body.View())
+	case stepPreview:
+		return box.Render(m.previewText())
+	case stepSent:
+		return box.Render("Queued (stub).\n\nNext: Stripe + Lob/PostGrid.")
+	default:
+		return ""
+	}
+}
+
+func (m *Model) statusText() string {
+	switch m.step {
+	case stepWelcome:
+		return "enter start • q quit"
+	case stepFrom:
+		return "enter next • ctrl+c quit"
+	case stepTo:
+		return "enter next • esc back • ctrl+c quit"
+	case stepAddress, stepBody:
+		return "ctrl+n next • esc back • ctrl+c quit"
+	case stepPreview:
+		return "ctrl+s send • esc edit • q quit"
+	case stepSent:
+		return "enter close • q quit"
+	default:
+		return "ctrl+c quit"
+	}
+}
+
+func (m *Model) qQuits() bool {
+	return m.step == stepWelcome || m.step == stepPreview || m.step == stepSent
 }
 
 func (m *Model) next() {
@@ -208,7 +233,7 @@ func (m *Model) next() {
 	case stepPreview:
 		// require explicit send
 	case stepSent:
-		// handled by enter -> next -> quit
+		// handled directly by Update so the copy and behavior stay aligned.
 	}
 }
 

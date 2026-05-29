@@ -49,3 +49,8 @@ The server stores an SSH host key at `.ssh/snailmail_ed25519` (created by Wish o
 See [`docs/product-architecture-direction.md`](docs/product-architecture-direction.md)
 for the production thesis, UX principles, current prototype assessment, and
 recommended architecture path.
+
+See [`docs/project-context.md`](docs/project-context.md) for current product
+decisions, principal defaults, deployment direction, and next-slice context.
+
+See [`CHANGELOG.md`](CHANGELOG.md) for brief change history.

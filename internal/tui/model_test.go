@@ -1,0 +1,184 @@
+package tui
+
+import (
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+)
+
+func TestQIsTextWhenEditing(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(*Model)
+		value func(*Model) string
+	}{
+		{
+			name: "from name",
+			setup: func(m *Model) {
+				m.step = stepFrom
+				m.fromName.Focus()
+			},
+			value: func(m *Model) string {
+				return m.fromName.Value()
+			},
+		},
+		{
+			name: "to name",
+			setup: func(m *Model) {
+				m.step = stepTo
+				m.toName.Focus()
+			},
+			value: func(m *Model) string {
+				return m.toName.Value()
+			},
+		},
+		{
+			name: "address",
+			setup: func(m *Model) {
+				m.step = stepAddress
+				m.address.Focus()
+			},
+			value: func(m *Model) string {
+				return m.address.Value()
+			},
+		},
+		{
+			name: "body",
+			setup: func(m *Model) {
+				m.step = stepBody
+				m.body.Focus()
+			},
+			value: func(m *Model) string {
+				return m.body.Value()
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newTestModel()
+			tt.setup(m)
+
+			cmd := updateForTest(t, m, runeKey('q'))
+			if isQuitCmd(cmd) {
+				t.Fatal("q should be entered as text while editing, not quit")
+			}
+			if got := tt.value(m); got != "q" {
+				t.Fatalf("value after q = %q, want %q", got, "q")
+			}
+		})
+	}
+}
+
+func TestQQuitsOnNonEditingScreens(t *testing.T) {
+	tests := []struct {
+		name string
+		step step
+	}{
+		{name: "welcome", step: stepWelcome},
+		{name: "preview", step: stepPreview},
+		{name: "sent", step: stepSent},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newTestModel()
+			m.step = tt.step
+
+			cmd := updateForTest(t, m, runeKey('q'))
+			if !isQuitCmd(cmd) {
+				t.Fatal("q should quit on non-editing screens")
+			}
+		})
+	}
+}
+
+func TestCtrlCAlwaysQuits(t *testing.T) {
+	m := newTestModel()
+	m.step = stepBody
+	m.body.Focus()
+
+	cmd := updateForTest(t, m, controlKey(tea.KeyCtrlC))
+	if !isQuitCmd(cmd) {
+		t.Fatal("ctrl+c should quit even while editing")
+	}
+}
+
+func TestEnterOnSentQuits(t *testing.T) {
+	m := newTestModel()
+	m.step = stepSent
+
+	cmd := updateForTest(t, m, controlKey(tea.KeyEnter))
+	if !isQuitCmd(cmd) {
+		t.Fatal("enter on sent screen should quit")
+	}
+}
+
+func TestViewRendersStatusForCurrentStep(t *testing.T) {
+	m := newTestModel()
+
+	if view := m.View(); !strings.Contains(view, "enter start • q quit") {
+		t.Fatalf("welcome view missing current status: %q", view)
+	}
+
+	m.next()
+	if view := m.View(); !strings.Contains(view, "enter next • ctrl+c quit") {
+		t.Fatalf("from view missing current status: %q", view)
+	}
+}
+
+func TestViewDoesNotChangeStep(t *testing.T) {
+	m := newTestModel()
+	m.step = stepPreview
+
+	_ = m.View()
+	if m.step != stepPreview {
+		t.Fatalf("view changed step to %v, want %v", m.step, stepPreview)
+	}
+}
+
+func TestCtrlSFromPreviewTransitionsToSent(t *testing.T) {
+	m := newTestModel()
+	m.step = stepPreview
+
+	cmd := updateForTest(t, m, controlKey(tea.KeyCtrlS))
+	if isQuitCmd(cmd) {
+		t.Fatal("ctrl+s should transition to sent without quitting")
+	}
+	if m.step != stepSent {
+		t.Fatalf("step after ctrl+s = %v, want %v", m.step, stepSent)
+	}
+}
+
+func newTestModel() *Model {
+	return newModel(lipgloss.DefaultRenderer())
+}
+
+func updateForTest(t *testing.T, m *Model, msg tea.Msg) tea.Cmd {
+	t.Helper()
+
+	got, cmd := m.Update(msg)
+	if got != m {
+		t.Fatalf("update returned model %T, want original model pointer", got)
+	}
+	return cmd
+}
+
+func runeKey(r rune) tea.KeyMsg {
+	return tea.KeyMsg(tea.Key{Type: tea.KeyRunes, Runes: []rune{r}})
+}
+
+func controlKey(key tea.KeyType) tea.KeyMsg {
+	return tea.KeyMsg(tea.Key{Type: key})
+}
+
+func isQuitCmd(cmd tea.Cmd) bool {
+	if cmd == nil {
+		return false
+	}
+
+	_, ok := cmd().(tea.QuitMsg)
+	return ok
+}
