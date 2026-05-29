@@ -16,6 +16,7 @@ const (
 	PaymentStatusPaid       PaymentStatusState = "paid"
 	PaymentStatusFailed     PaymentStatusState = "failed"
 	PaymentStatusCanceled   PaymentStatusState = "canceled"
+	PaymentStatusExpired    PaymentStatusState = "expired"
 )
 
 type PaymentStatusView struct {
@@ -113,7 +114,34 @@ func BuildPaymentStatusView(intent domain.PaymentIntent, letter domain.Letter) P
 }
 
 func (s *PaymentStatusService) attachCheckoutPresentation(ctx context.Context, view *PaymentStatusView) {
-	if s == nil || s.links == nil || view == nil || !view.Refreshable || view.PaymentIntent.CheckoutURL == "" {
+	if s == nil || s.links == nil || view == nil {
+		return
+	}
+	if view.Refreshable {
+		if link, err := s.store.GetCheckoutLinkByPaymentIntent(ctx, view.PaymentIntent.ID); err == nil {
+			if link.Status == domain.CheckoutLinkExpired || !time.Now().UTC().Before(link.ExpiresAt) {
+				if link.Status != domain.CheckoutLinkExpired {
+					if updated, updateErr := s.store.UpdateCheckoutLinkStatus(ctx, link.ID, domain.CheckoutLinkExpired); updateErr == nil {
+						link = updated
+					}
+				}
+				view.State = PaymentStatusExpired
+				view.Retryable = true
+				view.Refreshable = false
+				view.CheckoutURL = ""
+				view.ShortCheckoutURL = ""
+				view.RawProviderURL = ""
+				view.ExpiresAt = link.ExpiresAt
+				view.Presentation.CanRefresh = false
+				view.Presentation.CanRetry = true
+				view.Presentation.ShortCheckoutURL = ""
+				view.Presentation.RawProviderURL = ""
+				view.Presentation.ExpiresAt = link.ExpiresAt
+				return
+			}
+		}
+	}
+	if !view.Refreshable || view.PaymentIntent.CheckoutURL == "" {
 		return
 	}
 	presentation, err := s.links.PresentationForPaymentIntent(ctx, view.PaymentIntent, time.Time{})

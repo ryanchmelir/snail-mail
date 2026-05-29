@@ -217,7 +217,7 @@ func (s *CheckoutLinkService) TokenHash(token string) string {
 }
 
 func (s *CheckoutLinkService) createOrReuseForIntent(ctx context.Context, intent domain.PaymentIntent, expiresAt time.Time) (CheckoutLinkView, error) {
-	if s == nil || s.store == nil || len(s.secret) == 0 || s.publicBaseURL == "" || intent.ID == "" || intent.UserID == "" || intent.CheckoutURL == "" {
+	if s == nil || s.store == nil || len(s.secret) == 0 || s.publicBaseURL == "" || intent.ID == "" || intent.UserID == "" {
 		return CheckoutLinkView{}, storage.ErrInvalidArgument
 	}
 	if link, err := s.store.GetCheckoutLinkByPaymentIntent(ctx, intent.ID); err == nil {
@@ -235,7 +235,7 @@ func (s *CheckoutLinkService) createOrReuseForIntent(ctx context.Context, intent
 		return CheckoutLinkView{}, err
 	}
 	providerCheckoutSessionID := strings.TrimSpace(intent.ProviderCheckoutSessionID)
-	if providerCheckoutSessionID == "" {
+	if providerCheckoutSessionID == "" && !strings.HasPrefix(strings.TrimSpace(intent.ProviderIntentID), "pending_checkout_") {
 		providerCheckoutSessionID = strings.TrimSpace(intent.ProviderIntentID)
 	}
 	if expiresAt.IsZero() {

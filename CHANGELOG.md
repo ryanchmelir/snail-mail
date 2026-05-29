@@ -128,7 +128,7 @@
 - Added `migrations/0011_fulfillment_unknown_active_index.sql` so databases
   that already applied `0009_fulfillment.sql` keep `submission_unknown`
   submissions inside the active per-letter uniqueness rule.
-- Added `migrations/0012_fulfillment_worker_ops.sql` for fulfillment attempt
+- Added `migrations/0013_fulfillment_worker_ops.sql` for fulfillment attempt
   counts, retry due-times, and worker lease fields.
 - Added storage-backed fulfillment worker claims, retry scheduling, and
   exponential backoff policy.
@@ -141,6 +141,21 @@
   recovery policy and non-goals.
 - Added first-party checkout-link and fulfillment variables to `.env.example`
   so local setup matches the new runtime surfaces.
+- Added `app.CheckoutCoordinator` for the persistent Stripe checkout path so a
+  first-party checkout link can exist before the hosted Stripe Checkout Session
+  is created.
+- Added token-specific Stripe success/cancel return URL orchestration through
+  `/pay/{token}/success` and `/pay/{token}/cancel`.
+- Added storage update methods and
+  `migrations/0012_checkout_links_provider_session_partial_index.sql` so
+  pre-provider checkout links can be created before a provider Session ID
+  exists, then filled after Stripe responds.
+- Added app-layer payment retry semantics that create a new local payment
+  attempt row for the same letter/artifact after failed, canceled, or
+  checkout-link-expired attempts.
+- Added a wiring-level checkout service test proving
+  `CheckoutService.CreatePaymentIntentForUser` delegates through an installed
+  `CheckoutCoordinator`.
 - Added TUI payment status refresh/polling after checkout creation, including
   paid, processing, failed, canceled, and waiting copy.
 - Added TUI resume behavior for the latest open hosted Checkout when a known
@@ -208,6 +223,12 @@
 - Changed checkout-link runtime config so non-local public base URLs and
   production-like environments must set a non-development
   `SNAILMAIL_CHECKOUT_LINK_SECRET`.
+- Changed the Stripe provider boundary to accept per-request success/cancel
+  URLs while preserving configured provider-level return URLs as fallback.
+- Changed the runtime Stripe checkout path to prefer the coordinator-created
+  short checkout URL and keep raw Stripe URLs as fallback presentation data.
+- Changed payment status reads so expired checkout links are retryable instead
+  of refreshable.
 - Changed fulfillment submission error handling so ambiguous provider/network
   errors become nonterminal `submission_unknown` outcomes and keep letters
   queued for recovery instead of marking them terminally failed.

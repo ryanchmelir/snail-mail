@@ -26,10 +26,12 @@ An SSH-only terminal UI that turns keystrokes into **real USPS mail**.
   webhook delivery
 - Fulfillment foundation with durable submissions/events, fake provider, Lob
   adapter, `POST /webhooks/lob`, and a gated worker entrypoint
+- First-party checkout links at `/pay/{token}`, including token-specific
+  Stripe success/cancel return URLs for coordinated checkout
 - Backend payment completion is wired through Stripe webhooks, and fulfillment
   can be queued/submitted through app services. The TUI final-send path is not
   fully wired yet; receipt email, return address UI, address validation, and
-  payment retry are still backend/product gaps.
+  terminal retry controls are still product gaps.
 
 ## Run locally
 
@@ -57,9 +59,10 @@ text, and a price quote. Use left/right arrows to move between pages, then
 `ctrl+s` to review and `ctrl+s` again to create a payment intent. When connected
 with an SSH key, the payment intent is persisted with the saved letter and
 rendered artifact. With `SNAILMAIL_PAYMENT_PROVIDER=stripe`, the checkout screen
-includes a hosted Stripe Checkout URL; press `r` on the checkout screen to
-refresh payment status. If you reconnect and do not have a complete draft in
-progress, `c` resumes the latest open hosted Checkout for your SSH identity.
+prefers a short first-party `/pay/{token}` URL and keeps the hosted Stripe
+Checkout URL as a fallback; press `r` on the checkout screen to refresh payment
+status. If you reconnect and do not have a complete draft in progress, `c`
+resumes the latest open hosted Checkout for your SSH identity.
 
 Local secrets can live in `.env.local`. The runtime loads `.env.local` before
 `.env`, and neither file should be committed.
@@ -139,9 +142,8 @@ Optional environment variables:
 - `STRIPE_SECRET_KEY` (required when `SNAILMAIL_PAYMENT_PROVIDER=stripe`)
 - `STRIPE_WEBHOOK_SECRET` (required for Stripe webhook verification)
 - `STRIPE_CHECKOUT_SUCCESS_URL` and `STRIPE_CHECKOUT_CANCEL_URL` (optional
-  overrides for hosted Checkout return pages; defaults are still
-  session-level until checkout creation can create token-specific Stripe
-  return URLs before the provider Session)
+  provider-level fallback return pages; coordinated Stripe checkout overrides
+  these per Session with `/pay/{token}/success` and `/pay/{token}/cancel`)
 - `SNAILMAIL_CHECKOUT_LINK_SECRET` (used to derive first-party checkout-link
   tokens; local development has a fallback, but non-local
   `SNAILMAIL_PUBLIC_BASE_URL` values and production-like envs require a unique
@@ -165,9 +167,9 @@ The server stores an SSH host key at `.ssh/snailmail_ed25519` (created by Wish o
 
 ## Next slices (suggested)
 
-- Checkout coordinator design for token-specific Stripe return URLs
 - Fulfillment provider reconciliation command/admin surface for
   `submission_unknown`
+- Terminal retry controls for failed, canceled, or expired checkout attempts
 - TUI checkout polish around short links, copy, and terminal hyperlinks
 - Wire the TUI final-send/status path to fulfillment services
 - Address validation and correction before fulfillment

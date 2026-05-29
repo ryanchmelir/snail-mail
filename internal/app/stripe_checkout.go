@@ -39,14 +39,22 @@ func NewStripeCheckoutProvider(config StripeCheckoutConfig) *StripeCheckoutProvi
 }
 
 func (p *StripeCheckoutProvider) CreatePaymentIntent(ctx context.Context, request PaymentIntentRequest) (PaymentIntent, error) {
-	if strings.TrimSpace(p.SecretKey) == "" || request.Amount.Cents <= 0 || request.Amount.Currency == "" || p.SuccessURL == "" || p.CancelURL == "" {
+	successURL := strings.TrimSpace(request.SuccessURL)
+	if successURL == "" {
+		successURL = p.SuccessURL
+	}
+	cancelURL := strings.TrimSpace(request.CancelURL)
+	if cancelURL == "" {
+		cancelURL = p.CancelURL
+	}
+	if strings.TrimSpace(p.SecretKey) == "" || request.Amount.Cents <= 0 || request.Amount.Currency == "" || successURL == "" || cancelURL == "" {
 		return PaymentIntent{}, storage.ErrInvalidArgument
 	}
 
 	form := url.Values{}
 	form.Set("mode", "payment")
-	form.Set("success_url", p.SuccessURL)
-	form.Set("cancel_url", p.CancelURL)
+	form.Set("success_url", successURL)
+	form.Set("cancel_url", cancelURL)
 	form.Set("client_reference_id", request.IdempotencyKey)
 	form.Set("line_items[0][quantity]", "1")
 	form.Set("line_items[0][price_data][currency]", strings.ToLower(request.Amount.Currency))
@@ -123,6 +131,10 @@ func (p *StripeCheckoutProvider) httpClient() *http.Client {
 		return p.HTTPClient
 	}
 	return http.DefaultClient
+}
+
+func (p *StripeCheckoutProvider) PaymentProviderName() string {
+	return PaymentProviderStripe
 }
 
 func defaultStripeHTTPClient(client *http.Client) *http.Client {

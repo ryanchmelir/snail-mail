@@ -520,6 +520,54 @@ func Run(t *testing.T, factory Factory) {
 			t.Fatalf("duplicate checkout link error = %v, want ErrConflict", err)
 		}
 
+		reserved := domain.NewPaymentIntent(user.ID, letter.ID, artifact.ID, "reserved-"+artifact.ContentHash)
+		reserved.Provider = "fake"
+		reserved.ProviderIntentID = "pending_checkout_contract"
+		reserved.Status = domain.PaymentIntentRequiresAction
+		reserved.Currency = "USD"
+		reserved.AmountCents = 299
+		reserved.ArtifactHash = artifact.ContentHash
+		reserved.PageCount = artifact.PageCount
+		reserved, err = store.CreatePaymentIntent(ctx, reserved)
+		if err != nil {
+			t.Fatalf("create reserved payment intent: %v", err)
+		}
+		reservedLink := domain.NewCheckoutLink(
+			user.ID,
+			reserved.ID,
+			reserved.Provider,
+			"",
+			"hash_reserved_contract",
+			"nonce_reserved_contract",
+			time.Now().UTC().Add(time.Hour),
+		)
+		reservedLink, err = store.CreateCheckoutLink(ctx, reservedLink)
+		if err != nil {
+			t.Fatalf("create reserved checkout link: %v", err)
+		}
+		reserved, err = store.UpdatePaymentIntentCheckout(ctx, reserved.ID, "cs_fake_reserved", "cs_fake_reserved", "pi_fake_reserved", "https://checkout.example.test/reserved", domain.PaymentIntentRequiresAction, "USD", 299)
+		if err != nil {
+			t.Fatalf("update reserved payment checkout: %v", err)
+		}
+		if reserved.ProviderIntentID != "cs_fake_reserved" || reserved.CheckoutURL != "https://checkout.example.test/reserved" {
+			t.Fatalf("reserved payment checkout = %#v", reserved)
+		}
+		got, err = store.GetPaymentIntentByProviderReference(ctx, "fake", "pi_fake_reserved")
+		if err != nil {
+			t.Fatalf("get reserved payment by provider reference: %v", err)
+		}
+		if got.ID != reserved.ID {
+			t.Fatalf("reserved provider lookup id = %s, want %s", got.ID, reserved.ID)
+		}
+		reservedExpiresAt := time.Now().UTC().Add(30 * time.Minute)
+		reservedLink, err = store.UpdateCheckoutLinkProviderSession(ctx, reservedLink.ID, "cs_fake_reserved", reservedExpiresAt)
+		if err != nil {
+			t.Fatalf("update reserved checkout link provider session: %v", err)
+		}
+		if reservedLink.ProviderCheckoutSessionID != "cs_fake_reserved" || !reservedLink.ExpiresAt.Equal(reservedExpiresAt) {
+			t.Fatalf("reserved checkout link = %#v", reservedLink)
+		}
+
 		duplicate := intent
 		duplicate.ID = ""
 		duplicate.ProviderIntentID = "pi_fake_contract_retry"

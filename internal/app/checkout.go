@@ -11,6 +11,7 @@ import (
 )
 
 var ErrIncompleteDraft = errors.New("incomplete draft")
+var ErrPaymentRetryUnavailable = errors.New("payment retry unavailable")
 
 type SendReview struct {
 	Preview DraftPreview
@@ -35,11 +36,12 @@ func BuildSendReview(input DraftInput, pricing PricingPolicy) SendReview {
 }
 
 type CheckoutService struct {
-	pricing  PricingPolicy
-	payments PaymentProvider
-	store    storage.Store
-	renderer *RenderService
-	links    *CheckoutLinkService
+	pricing     PricingPolicy
+	payments    PaymentProvider
+	store       storage.Store
+	renderer    *RenderService
+	links       *CheckoutLinkService
+	coordinator *CheckoutCoordinator
 }
 
 func NewCheckoutService(pricing PricingPolicy, payments PaymentProvider) *CheckoutService {
@@ -66,6 +68,11 @@ func NewPersistentCheckoutService(store storage.Store, pricing PricingPolicy, pa
 
 func (s *CheckoutService) WithCheckoutLinkService(links *CheckoutLinkService) *CheckoutService {
 	s.links = links
+	return s
+}
+
+func (s *CheckoutService) WithCheckoutCoordinator(coordinator *CheckoutCoordinator) *CheckoutService {
+	s.coordinator = coordinator
 	return s
 }
 
@@ -97,6 +104,9 @@ func (s *CheckoutService) CreatePaymentIntent(ctx context.Context, input DraftIn
 func (s *CheckoutService) CreatePaymentIntentForUser(ctx context.Context, userID domain.UserID, idempotencyKey string, input DraftInput) (CheckoutReview, error) {
 	if userID == "" || s.store == nil || s.renderer == nil {
 		return s.CreatePaymentIntent(ctx, input)
+	}
+	if s.coordinator != nil {
+		return s.coordinator.StartCheckout(ctx, userID, idempotencyKey, input)
 	}
 
 	review := s.BuildReview(input)
@@ -182,8 +192,22 @@ func (s *CheckoutService) CreatePaymentIntentForUser(ctx context.Context, userID
 	return checkoutReview, nil
 }
 
+func (s *CheckoutService) RetryPaymentIntentForUser(ctx context.Context, userID domain.UserID, paymentIntentID domain.PaymentIntentID) (CheckoutReview, error) {
+	if userID == "" || paymentIntentID == "" || s.store == nil {
+		return CheckoutReview{}, storage.ErrInvalidArgument
+	}
+	if s.coordinator == nil {
+		return CheckoutReview{}, ErrPaymentRetryUnavailable
+	}
+	return s.coordinator.RetryCheckout(ctx, userID, paymentIntentID)
+}
+
 func DefaultCheckoutIdempotencyKey(userID domain.UserID, artifactHash string) string {
 	return "checkout:" + string(userID) + ":" + artifactHash
+}
+
+func DefaultPaymentRetryIdempotencyKey(userID domain.UserID, paymentIntentID domain.PaymentIntentID) string {
+	return "checkout-retry:" + string(userID) + ":" + string(paymentIntentID)
 }
 
 func checkoutReviewFromStored(review SendReview, stored domain.PaymentIntent) CheckoutReview {

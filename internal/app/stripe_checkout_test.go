@@ -76,6 +76,37 @@ func TestStripeCheckoutProviderCreatesHostedSession(t *testing.T) {
 	}
 }
 
+func TestStripeCheckoutProviderUsesRequestReturnURLs(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Fatalf("parse form: %v", err)
+		}
+		assertFormValue(t, r, "success_url", "https://stamps.sh/pay/token/success")
+		assertFormValue(t, r, "cancel_url", "https://stamps.sh/pay/token/cancel")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"cs_test_override","status":"open","payment_status":"unpaid","currency":"usd","amount_total":348,"url":"https://checkout.stripe.com/c/pay/cs_test_override"}`))
+	}))
+	defer server.Close()
+
+	provider := NewStripeCheckoutProvider(StripeCheckoutConfig{
+		SecretKey:  "sk_test_secret",
+		SuccessURL: "https://example.test/success",
+		CancelURL:  "https://example.test/cancel",
+		BaseURL:    server.URL,
+	})
+
+	if _, err := provider.CreatePaymentIntent(context.Background(), PaymentIntentRequest{
+		Amount:         Money{Currency: "USD", Cents: 348},
+		IdempotencyKey: "checkout-key",
+		ArtifactHash:   "hash_123",
+		PageCount:      1,
+		SuccessURL:     "https://stamps.sh/pay/token/success",
+		CancelURL:      "https://stamps.sh/pay/token/cancel",
+	}); err != nil {
+		t.Fatalf("create checkout session: %v", err)
+	}
+}
+
 func TestStripeCheckoutProviderLiveSmoke(t *testing.T) {
 	if os.Getenv("SNAILMAIL_STRIPE_LIVE_SMOKE") != "true" {
 		t.Skip("set SNAILMAIL_STRIPE_LIVE_SMOKE=true to create a Stripe test-mode Checkout Session")

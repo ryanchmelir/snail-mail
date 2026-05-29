@@ -267,11 +267,11 @@ Slice 6: fulfillment foundation.
   active-submission uniqueness rule for dev databases that already applied the
   original fulfillment migration before `submission_unknown` existed.
 
-Slice 7: fulfillment worker operations.
+Slice 7A: fulfillment worker operations.
 
 - Added attempt count, last/next attempt timestamps, lease owner, and lease
   expiry fields to fulfillment submissions with
-  `migrations/0012_fulfillment_worker_ops.sql`.
+  `migrations/0013_fulfillment_worker_ops.sql`.
 - Added storage-backed fulfillment claiming so workers atomically lease due
   pending submissions before provider submission. Memory uses its process lock;
   Postgres uses `FOR UPDATE SKIP LOCKED`.
@@ -290,6 +290,34 @@ Slice 7: fulfillment worker operations.
 - Changed `cmd/snailmail-worker` to use the app worker orchestration instead of
   directly listing and submitting pending rows.
 
+Slice 7B: checkout orchestration.
+
+- Added `app.CheckoutCoordinator` for the persistent Stripe checkout path. It
+  reserves the local payment intent, creates the first-party checkout link, and
+  only then creates the Stripe Checkout Session.
+- Stripe Checkout Sessions now receive token-specific first-party
+  `/pay/{token}/success` and `/pay/{token}/cancel` return URLs when created
+  through the coordinator.
+- Added storage updates that let a locally reserved payment intent and
+  checkout link be filled with provider Checkout Session, PaymentIntent,
+  checkout URL, and expiry data after Stripe responds.
+- Added `migrations/0012_checkout_links_provider_session_partial_index.sql` so
+  pre-provider checkout links can temporarily have an empty provider Session ID
+  without colliding with each other.
+- Kept raw Stripe Checkout URLs as stored server-side redirect/recovery data
+  and presentation fallback only; the TUI-facing read model continues to prefer
+  `short_checkout_url`.
+- Kept the web surface intentionally small: checkout bridge redirects,
+  token-specific success/cancel pages, and webhook/API functionality.
+- Added app-layer payment retry semantics without a new migration: each retry
+  creates a distinct `payment_intents` attempt row for the same stored
+  letter/artifact, with a fresh checkout link and provider Session.
+- Retry is available for failed, canceled, and checkout-link-expired attempts.
+  Repeating a retry against the same previous attempt is idempotent; if the
+  retry attempt later fails, retry the newer attempt.
+- Payment status now treats expired checkout links as retryable instead of
+  refreshable.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
@@ -303,7 +331,7 @@ false promises:
   return-address domain model, storage, or account setting yet.
 - Account mail history: the account tab now lists payment-backed letter history,
   but there is no detailed order view, provider tracking, receipt view, or
-  resend/retry action yet.
+  resend action yet.
 - Saved addresses: the account tab now summarizes contacts, but the TUI does
   not choose contacts during compose or save a recipient from the compose flow.
 - Address validation: the recipient panel promises validation before payment,
@@ -311,10 +339,12 @@ false promises:
   persisted validation result.
 - Checkout/cart count: the `c checkout [1]` label reads like a cart. Backend
   supports one active letter/payment intent, not a multi-item cart.
-- Payment retry: failed/canceled payments are displayed honestly, but creating
-  a fresh retry payment for the same letter is not wired yet.
-- Checkout URL UX: the TUI now prefers first-party short URLs, but needs polish
-  for copy, hyperlink, raw-link fallback, and narrow terminal behavior.
+- Payment retry: the app layer can create fresh retry attempts for failed,
+  canceled, or expired checkout attempts, but the terminal retry action and
+  account-history retry affordance are not wired yet.
+- Checkout URL UX: the TUI now prefers first-party short URLs backed by
+  token-specific Stripe return URLs, but still needs polish for copy,
+  hyperlink, raw-link fallback, and narrow terminal behavior.
 - Final send UX: fulfillment can now be queued/submitted through app services,
   the fake provider, Lob adapter, worker, and webhooks, but the TUI final-send
   and detailed status surfaces are not wired to those services yet.
@@ -333,32 +363,28 @@ workstream, this repository path as the principal/integration worktree, and
 explicit handoffs before merging. The short checkout URL is now the cleanest
 bridge between TUI polish, the future website, and Stripe reliability.
 
-New downstream role split:
+Current downstream role split:
 
 - Web Checkout Bridge Engineer: owns `CheckoutLink`, `/pay/{token}`, short
-  checkout URL read models, and branded payment return pages.
+  checkout URL read models, checkout orchestration, and branded payment return
+  pages.
 - Fulfillment Platform Engineer: next owns TUI/service integration, address
   validation sequencing, retry/recovery semantics, and controlled Lob
   test-mode smoke testing.
 - Future work must use separate branches and worktrees: see
   `docs/worktree-operating-model.md`.
 
-- Checkout-link production config now rejects the development fallback secret
-  outside local development. Token-specific Stripe return URLs should move into
-  checkout orchestration when the local token can be created before the provider
-  Checkout Session.
-- Decide whether token-specific Stripe success/cancel URLs require a new
-  `CheckoutCoordinator`, then implement or document that boundary before
-  exposing branded checkout return pages as the default path.
 - Add an operator-facing provider reconciliation/admin surface for
   `submission_unknown` on top of the app recovery boundary, so an operator can
   prove whether provider mail exists before retrying.
+- Keep checkout orchestration focused on the bridge and retry attempt model;
+  terminal retry controls belong in the TUI/UX workstream.
 - Wire the TUI final-send/status surfaces to `FulfillmentService` without
   provider logic in the TUI.
 - Add worker loop cadence and observability before always-on deployment.
 - Add address validation/correction before payment or fulfillment.
 - Wire saved-contact selection into compose.
-- Add retry semantics for failed/canceled payments.
+- Wire terminal retry controls to `CheckoutService.RetryPaymentIntentForUser`.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment
   boundary.
 - Keep Postgres `BYTEA` artifact storage for local/invite beta; revisit

@@ -863,6 +863,10 @@ func (m *Model) currentPaymentIntent() app.PaymentIntent {
 }
 
 func (m *Model) displayCheckoutURL() string {
+	switch m.paymentStatus.State {
+	case app.PaymentStatusPaid, app.PaymentStatusFailed, app.PaymentStatusCanceled, app.PaymentStatusExpired:
+		return ""
+	}
 	if m.paymentStatus.ShortCheckoutURL != "" {
 		return m.paymentStatus.ShortCheckoutURL
 	}
@@ -885,6 +889,8 @@ func (m *Model) paymentHeadline() string {
 		return "Payment failed."
 	case app.PaymentStatusCanceled:
 		return "Payment canceled."
+	case app.PaymentStatusExpired:
+		return "Checkout link expired."
 	default:
 		provider := m.currentPaymentIntent().Provider
 		if provider == "" {
@@ -901,9 +907,11 @@ func (m *Model) paymentNextStep() string {
 	case app.PaymentStatusProcessing:
 		return "We will keep checking until the provider settles this payment."
 	case app.PaymentStatusFailed:
-		return "Retry is not wired yet. Start a fresh draft or wait for retry support."
+		return "Retry can create a fresh checkout attempt, but the terminal action is not wired yet."
 	case app.PaymentStatusCanceled:
-		return "Retry is not wired yet. Start a fresh draft or wait for retry support."
+		return "Retry can create a fresh checkout attempt, but the terminal action is not wired yet."
+	case app.PaymentStatusExpired:
+		return "Retry can create a fresh checkout attempt, but the terminal action is not wired yet."
 	default:
 		if m.displayCheckoutURL() != "" {
 			return "Open the Checkout URL, then press r here to refresh."
