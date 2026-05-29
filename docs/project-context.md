@@ -329,11 +329,12 @@ false promises:
   or use it yet.
 - Return address: the sender panel says return address is not set. There is no
   return-address domain model, storage, or account setting yet.
-- Account mail history: the account tab now lists payment-backed letter history,
-  but there is no detailed order view, provider tracking, receipt view, or
-  resend action yet.
-- Saved addresses: the account tab now summarizes contacts, but the TUI does
-  not choose contacts during compose or save a recipient from the compose flow.
+- Account mail history: the account tab now lists payment-backed letter history
+  and a selected order detail, but there is no full receipt view, provider
+  tracking timeline, or resend/retry action yet.
+- Saved addresses: the account tab summarizes contacts and recipient compose can
+  select a saved contact. Saving a recipient from the compose flow is not wired
+  yet.
 - Address validation: the recipient panel promises validation before payment,
   but there is no address-validation provider, correction workflow, or
   persisted validation result.
@@ -342,12 +343,14 @@ false promises:
 - Payment retry: the app layer can create fresh retry attempts for failed,
   canceled, or expired checkout attempts, but the terminal retry action and
   account-history retry affordance are not wired yet.
-- Checkout URL UX: the TUI now prefers first-party short URLs backed by
-  token-specific Stripe return URLs, but still needs polish for copy,
-  hyperlink, raw-link fallback, and narrow terminal behavior.
-- Final send UX: fulfillment can now be queued/submitted through app services,
-  the fake provider, Lob adapter, worker, and webhooks, but the TUI final-send
-  and detailed status surfaces are not wired to those services yet.
+- Checkout URL UX: the TUI now presents first-party short URLs backed by
+  token-specific Stripe return URLs, uses optional OSC 52 copy and OSC 8
+  hyperlink enhancements, and keeps raw provider URLs behind an explicit
+  fallback reveal.
+- Final send UX: the checkout screen now reads fulfillment status through the
+  app fulfillment read model and can show queued/submitted/accepted/mailed or
+  failed states. Queueing/submission controls, retry policy, and full receipt
+  views remain future work.
 - Worker operations: `cmd/snailmail-worker` now has storage-backed leases,
   pre-claim provider config validation, retry scheduling for due pending
   submissions, and an app-layer recovery boundary for reconciled
@@ -379,8 +382,8 @@ Current downstream role split:
   prove whether provider mail exists before retrying.
 - Keep checkout orchestration focused on the bridge and retry attempt model;
   terminal retry controls belong in the TUI/UX workstream.
-- Wire the TUI final-send/status surfaces to `FulfillmentService` without
-  provider logic in the TUI.
+- Keep extending TUI final-send/status surfaces through app read models only;
+  do not add storage or provider calls to the TUI.
 - Add worker loop cadence and observability before always-on deployment.
 - Add address validation/correction before payment or fulfillment.
 - Wire saved-contact selection into compose.

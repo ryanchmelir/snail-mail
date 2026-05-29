@@ -59,10 +59,12 @@ text, and a price quote. Use left/right arrows to move between pages, then
 `ctrl+s` to review and `ctrl+s` again to create a payment intent. When connected
 with an SSH key, the payment intent is persisted with the saved letter and
 rendered artifact. With `SNAILMAIL_PAYMENT_PROVIDER=stripe`, the checkout screen
-prefers a short first-party `/pay/{token}` URL and keeps the hosted Stripe
-Checkout URL as a fallback; press `r` on the checkout screen to refresh payment
-status. If you reconnect and do not have a complete draft in progress, `c`
-resumes the latest open hosted Checkout for your SSH identity.
+shows the first-party short checkout link by default. Coordinated Stripe
+checkout uses token-specific `/pay/{token}/success` and `/pay/{token}/cancel`
+return URLs. Press `y` to request an OSC 52 clipboard copy, `R` to reveal the
+raw provider fallback only if needed, and `r` to refresh payment/mail status.
+If you reconnect and do not have a complete draft in progress, `c` resumes the
+latest open hosted Checkout for your SSH identity.
 
 Local secrets can live in `.env.local`. The runtime loads `.env.local` before
 `.env`, and neither file should be committed.
@@ -170,8 +172,8 @@ The server stores an SSH host key at `.ssh/snailmail_ed25519` (created by Wish o
 - Fulfillment provider reconciliation command/admin surface for
   `submission_unknown`
 - Terminal retry controls for failed, canceled, or expired checkout attempts
-- TUI checkout polish around short links, copy, and terminal hyperlinks
-- Wire the TUI final-send/status path to fulfillment services
+- Save recipients from compose into contacts and add full receipt/order views
+- Fulfillment queue/submission commands surfaced through app services
 - Address validation and correction before fulfillment
 - Invite creation and mailed invite fulfillment
 

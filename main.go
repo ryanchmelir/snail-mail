@@ -58,6 +58,7 @@ func main() {
 	}
 	checkoutLinkService := app.NewCheckoutLinkService(store.Store, checkoutLinkConfig)
 	paymentStatusService := app.NewPaymentStatusServiceWithCheckoutLinks(store.Store, checkoutLinkService)
+	fulfillmentStatusService := app.NewFulfillmentService(store.Store, nil)
 	checkoutService := app.NewPersistentCheckoutService(store.Store, app.DefaultPricingPolicy(), payments).
 		WithCheckoutLinkService(checkoutLinkService)
 	if paymentName == app.PaymentProviderStripe {
@@ -82,6 +83,7 @@ func main() {
 					tui.WithCheckoutService(checkoutService),
 					tui.WithContactService(contactService),
 					tui.WithPaymentStatusService(paymentStatusService),
+					tui.WithFulfillmentStatusService(fulfillmentStatusService),
 				}
 				inviteCode := ""
 				if invitePolicy.Required {
