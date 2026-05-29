@@ -14,6 +14,7 @@ import (
 
 	"github.com/ryanchmelir/snail-mail/internal/app"
 	"github.com/ryanchmelir/snail-mail/internal/domain"
+	"github.com/ryanchmelir/snail-mail/internal/render"
 )
 
 type step int
@@ -34,7 +35,8 @@ type Model struct {
 	width  int
 	height int
 
-	step step
+	step        step
+	previewPage int
 
 	fromName textinput.Model
 	toName   textinput.Model
@@ -135,6 +137,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		case key == "q" && m.qQuits():
 			return m, tea.Quit
+		}
+
+		if m.step == stepPreview {
+			switch key {
+			case "right", "l", "pgdown":
+				m.movePreviewPage(1)
+				return m, nil
+			case "left", "h", "pgup":
+				m.movePreviewPage(-1)
+				return m, nil
+			}
 		}
 
 		// Global navigation (paged wizard).
@@ -246,9 +259,9 @@ func (m *Model) statusText() string {
 		return prefix + "ctrl+n next • esc back • ctrl+c quit"
 	case stepPreview:
 		if !m.draftPreview().Complete() {
-			return "esc edit • complete missing fields • q quit"
+			return "left/right page • esc edit • complete missing fields • q quit"
 		}
-		return "ctrl+s send • esc edit • q quit"
+		return "left/right page • ctrl+s send • esc edit • q quit"
 	case stepSent:
 		return "enter close • q quit"
 	default:
@@ -294,6 +307,7 @@ func (m *Model) next() {
 		m.body.Focus()
 	case stepBody:
 		m.step = stepPreview
+		m.previewPage = 0
 		m.body.Blur()
 	case stepPreview:
 		// require explicit send
@@ -304,12 +318,18 @@ func (m *Model) next() {
 
 func (m *Model) previewText() string {
 	preview := m.draftPreview()
+	artifact := preview.Artifact
 	text := fmt.Sprintf(
-		"From: %s\nTo:   %s\nAddr:\n%s\n\n%s",
+		"From: %s\nTo:   %s\nAddr:\n%s\n\nArtifact:\nFormat: %s\nPages:  %d\nWords:  %d\nBytes:  %d\nHash:   %s\n\nPrint preview:\n%s",
 		preview.DisplayFromName(),
 		preview.DisplayToName(),
 		preview.DisplayAddressBlock(),
-		preview.DisplayBody(),
+		artifact.Format,
+		artifact.PageCount,
+		artifact.WordCount,
+		artifact.ByteCount,
+		shortHash(artifact.ContentHash),
+		strings.Join(render.PreviewPageLines(artifact, m.previewPage, 14), "\n"),
 	)
 	if !preview.Complete() {
 		text += "\n\nMissing: " + preview.MissingSummary()
@@ -324,6 +344,22 @@ func (m *Model) draftPreview() app.DraftPreview {
 		Address:  m.address.Value(),
 		Body:     m.body.Value(),
 	})
+}
+
+func shortHash(hash string) string {
+	if len(hash) <= 19 {
+		return hash
+	}
+	return hash[:19]
+}
+
+func (m *Model) movePreviewPage(delta int) {
+	artifact := m.draftPreview().Artifact
+	if len(artifact.Pages) == 0 {
+		m.previewPage = 0
+		return
+	}
+	m.previewPage = clamp(m.previewPage+delta, 0, len(artifact.Pages)-1)
 }
 
 func (m *Model) saveDraft() {

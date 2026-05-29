@@ -12,6 +12,9 @@ An SSH-only terminal UI that turns keystrokes into **real USPS mail**.
 - Initial Postgres schema and storage adapter for durable persistence
 - SSH public-key fingerprint identity with local in-memory auto-enrollment and
   draft autosave
+- Initial deterministic PDF render artifact with page count, word count, byte
+  count, content hash, and terminal preview
+- Immutable rendered artifact storage in memory and Postgres
 - “Send” is currently **stubbed** (no Stripe + no mail API yet)
 
 ## Run locally

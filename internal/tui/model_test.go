@@ -157,6 +157,40 @@ func TestCtrlSFromPreviewTransitionsToSent(t *testing.T) {
 	}
 }
 
+func TestPreviewUsesRenderArtifactMetadata(t *testing.T) {
+	m := newTestModel()
+	m.step = stepPreview
+	fillCompleteDraft(m)
+
+	view := m.View()
+	for _, want := range []string{"Artifact:", "Format: application/pdf", "Pages:", "Words:", "Bytes:", "Hash:", "Print preview:"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("preview missing %q: %q", want, view)
+		}
+	}
+}
+
+func TestPreviewPageNavigation(t *testing.T) {
+	m := newTestModel()
+	m.step = stepPreview
+	fillCompleteDraft(m)
+	m.body.SetValue(strings.Repeat("line\n", 80))
+
+	if view := m.View(); !strings.Contains(view, "--- page 1/") {
+		t.Fatalf("initial preview should show first page: %q", view)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	if view := m.View(); !strings.Contains(view, "--- page 2/") {
+		t.Fatalf("right key should advance preview page: %q", view)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyLeft))
+	if view := m.View(); !strings.Contains(view, "--- page 1/") {
+		t.Fatalf("left key should go back to first preview page: %q", view)
+	}
+}
+
 func TestCtrlSFromPreviewRequiresCompleteDraft(t *testing.T) {
 	m := newTestModel()
 	m.step = stepPreview

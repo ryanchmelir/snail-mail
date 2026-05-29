@@ -424,6 +424,77 @@ func (s *Store) GetLetter(ctx context.Context, id domain.LetterID) (domain.Lette
 	return letter, nil
 }
 
+func (s *Store) CreateRenderedArtifact(ctx context.Context, artifact domain.RenderedArtifact) (domain.RenderedArtifact, error) {
+	if !artifact.Valid() {
+		return domain.RenderedArtifact{}, storage.ErrInvalidArgument
+	}
+
+	letter, err := s.GetLetter(ctx, artifact.LetterID)
+	if err != nil {
+		return domain.RenderedArtifact{}, err
+	}
+	if letter.UserID != artifact.UserID {
+		return domain.RenderedArtifact{}, storage.ErrInvalidArgument
+	}
+
+	if artifact.ID == "" {
+		artifact.ID = domain.RenderedArtifactID(newID("artifact"))
+	}
+	artifact.CreatedAt = s.now()
+	previewLines, err := marshalStringSlice(artifact.PreviewLines)
+	if err != nil {
+		return domain.RenderedArtifact{}, err
+	}
+
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO rendered_artifacts (id, letter_id, user_id, format, content_hash, page_count, byte_count, content, preview_lines, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)
+	`, artifact.ID, artifact.LetterID, artifact.UserID, artifact.Format, artifact.ContentHash, artifact.PageCount, artifact.ByteCount, artifact.Content, previewLines, artifact.CreatedAt)
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.RenderedArtifact{}, storage.ErrConflict
+		}
+		return domain.RenderedArtifact{}, err
+	}
+	return artifact.Clone(), nil
+}
+
+func (s *Store) GetRenderedArtifact(ctx context.Context, id domain.RenderedArtifactID) (domain.RenderedArtifact, error) {
+	var (
+		artifact    domain.RenderedArtifact
+		previewJSON []byte
+	)
+
+	err := s.db.QueryRowContext(ctx, `
+		SELECT id, letter_id, user_id, format, content_hash, page_count, byte_count, content, preview_lines, created_at
+		FROM rendered_artifacts
+		WHERE id = $1
+	`, id).Scan(
+		&artifact.ID,
+		&artifact.LetterID,
+		&artifact.UserID,
+		&artifact.Format,
+		&artifact.ContentHash,
+		&artifact.PageCount,
+		&artifact.ByteCount,
+		&artifact.Content,
+		&previewJSON,
+		&artifact.CreatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.RenderedArtifact{}, storage.ErrNotFound
+	}
+	if err != nil {
+		return domain.RenderedArtifact{}, err
+	}
+
+	artifact.PreviewLines, err = unmarshalStringSlice(previewJSON)
+	if err != nil {
+		return domain.RenderedArtifact{}, err
+	}
+	return artifact.Clone(), nil
+}
+
 func (s *Store) AppendMailEvent(ctx context.Context, event domain.MailEvent) (domain.MailEvent, error) {
 	if event.LetterID == "" || event.Type == "" {
 		return domain.MailEvent{}, storage.ErrInvalidArgument
@@ -494,11 +565,7 @@ func (s *Store) ListMailEvents(ctx context.Context, letterID domain.LetterID) ([
 }
 
 func marshalAddressLines(address domain.Address) (string, error) {
-	b, err := json.Marshal(address.Lines())
-	if err != nil {
-		return "", err
-	}
-	return string(b), nil
+	return marshalStringSlice(address.Lines())
 }
 
 func unmarshalAddress(raw []byte) (domain.Address, error) {
@@ -507,6 +574,28 @@ func unmarshalAddress(raw []byte) (domain.Address, error) {
 		return domain.Address{}, err
 	}
 	return domain.NewAddressLines(lines), nil
+}
+
+func marshalStringSlice(lines []string) (string, error) {
+	if lines == nil {
+		lines = []string{}
+	}
+	b, err := json.Marshal(lines)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+func unmarshalStringSlice(raw []byte) ([]string, error) {
+	var lines []string
+	if err := json.Unmarshal(raw, &lines); err != nil {
+		return nil, err
+	}
+	if lines == nil {
+		return []string{}, nil
+	}
+	return lines, nil
 }
 
 func notFoundOnZeroRows(result sql.Result) error {

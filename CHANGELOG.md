@@ -35,9 +35,16 @@
   `SNAILMAIL_TEST_DATABASE_URL`.
 - Added `docker-compose.yml` and `docs/postgres-smoke-test.md` for local
   Postgres smoke testing.
+- Added `internal/render` with deterministic text layout, PDF artifact bytes,
+  pagination, wrapping, byte count, content hash, and preview lines.
+- Added `domain.RenderedArtifact`, immutable rendered artifact storage methods,
+  in-memory and Postgres implementations, and
+  `migrations/0003_rendered_artifacts.sql`.
+- Added `app.RenderService` to render a saved letter into a persisted PDF
+  artifact through the application boundary.
 - Added domain and app unit tests.
 - Added storage tests for identity lookup, identity revocation, draft updates,
-  letter events, and cross-user overwrite protection.
+  rendered artifacts, letter events, and cross-user overwrite protection.
 - Added focused TUI interaction tests for key handling, status rendering, send
   transition behavior, and render purity.
 
@@ -56,6 +63,10 @@
   database URL is configured.
 - Changed invite codes from reusable static config into bootstrapped storage
   records that are consumed on first successful unknown-key login.
+- Changed TUI preview to show PDF render artifact metadata and generated print
+  preview lines.
+- Changed TUI preview to support left/right page navigation for multi-page
+  rendered letters.
 
 ### Fixed
 
@@ -71,3 +82,6 @@
 
 - `go test ./...`
 - `go vet ./...`
+- Postgres storage contract smoke test against local Docker Postgres.
+- Postgres rendered-artifact migration and storage contract against local Docker
+  Postgres.

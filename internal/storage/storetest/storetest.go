@@ -1,11 +1,13 @@
 package storetest
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"testing"
 
 	"github.com/ryanchmelir/snail-mail/internal/domain"
+	"github.com/ryanchmelir/snail-mail/internal/render"
 	"github.com/ryanchmelir/snail-mail/internal/storage"
 )
 
@@ -182,6 +184,81 @@ func Run(t *testing.T, factory Factory) {
 		}
 		if events[0].Message != "address validation started" {
 			t.Fatalf("message = %q", events[0].Message)
+		}
+	})
+
+	t.Run("rendered artifact lifecycle", func(t *testing.T) {
+		store := factory(t)
+		ctx := context.Background()
+
+		user, err := store.CreateUser(ctx)
+		if err != nil {
+			t.Fatalf("create user: %v", err)
+		}
+
+		letter := domain.NewLetterDraft("Ada", "Grace", domain.NewAddress("123 Main St"), "Hello from a PDF")
+		letter.UserID = user.ID
+		letter, err = store.SaveLetter(ctx, letter)
+		if err != nil {
+			t.Fatalf("save letter: %v", err)
+		}
+
+		pdf := render.RenderPDFLetter(letter, render.PDFOptions{LineWidth: 24, LinesPerPage: 5})
+		artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedArtifact(
+			letter,
+			pdf.Format,
+			pdf.ContentHash,
+			pdf.PageCount,
+			pdf.Content,
+			render.PreviewLines(pdf, 6),
+		))
+		if err != nil {
+			t.Fatalf("create rendered artifact: %v", err)
+		}
+		if artifact.ID == "" {
+			t.Fatal("artifact id should be assigned")
+		}
+		if artifact.CreatedAt.IsZero() {
+			t.Fatal("artifact created at should be assigned")
+		}
+		if artifact.ByteCount != len(pdf.Content) {
+			t.Fatalf("artifact byte count = %d, want %d", artifact.ByteCount, len(pdf.Content))
+		}
+
+		got, err := store.GetRenderedArtifact(ctx, artifact.ID)
+		if err != nil {
+			t.Fatalf("get rendered artifact: %v", err)
+		}
+		if got.ContentHash != pdf.ContentHash {
+			t.Fatalf("content hash = %q, want %q", got.ContentHash, pdf.ContentHash)
+		}
+		if !bytes.Equal(got.Content, pdf.Content) {
+			t.Fatal("stored artifact content does not match rendered PDF")
+		}
+		if len(got.PreviewLines) == 0 {
+			t.Fatal("preview lines should be stored")
+		}
+
+		got.Content[0] = 'x'
+		got.PreviewLines[0] = "mutated"
+		gotAgain, err := store.GetRenderedArtifact(ctx, artifact.ID)
+		if err != nil {
+			t.Fatalf("get rendered artifact again: %v", err)
+		}
+		if gotAgain.Content[0] == 'x' || gotAgain.PreviewLines[0] == "mutated" {
+			t.Fatal("artifact reads should return defensive copies")
+		}
+
+		_, err = store.CreateRenderedArtifact(ctx, domain.NewRenderedArtifact(
+			letter,
+			pdf.Format,
+			pdf.ContentHash,
+			pdf.PageCount,
+			pdf.Content,
+			render.PreviewLines(pdf, 6),
+		))
+		if !errors.Is(err, storage.ErrConflict) {
+			t.Fatalf("duplicate artifact error = %v, want ErrConflict", err)
 		}
 	})
 

@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/ryanchmelir/snail-mail/internal/domain"
+	"github.com/ryanchmelir/snail-mail/internal/render"
 )
 
 type DraftInput struct {
@@ -15,6 +16,7 @@ type DraftInput struct {
 
 type DraftPreview struct {
 	Letter        domain.Letter
+	Artifact      render.Artifact
 	MissingFields []string
 }
 
@@ -42,6 +44,7 @@ func BuildDraftPreview(input DraftInput) DraftPreview {
 
 	return DraftPreview{
 		Letter:        letter,
+		Artifact:      render.RenderPDFLetter(letter, render.PDFOptions{}),
 		MissingFields: missing,
 	}
 }

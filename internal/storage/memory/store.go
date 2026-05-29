@@ -15,18 +15,21 @@ type Store struct {
 	mu  sync.RWMutex
 	now func() time.Time
 
-	nextUserID   int
-	nextDraftID  int
-	nextLetterID int
-	nextEventID  int
-	nextInviteID int
+	nextUserID     int
+	nextDraftID    int
+	nextLetterID   int
+	nextEventID    int
+	nextInviteID   int
+	nextArtifactID int
 
-	users      map[domain.UserID]domain.User
-	identities map[string]domain.SSHIdentity
-	invites    map[string]domain.Invite
-	drafts     map[domain.DraftID]domain.Draft
-	letters    map[domain.LetterID]domain.Letter
-	events     map[domain.LetterID][]domain.MailEvent
+	users                map[domain.UserID]domain.User
+	identities           map[string]domain.SSHIdentity
+	invites              map[string]domain.Invite
+	drafts               map[domain.DraftID]domain.Draft
+	letters              map[domain.LetterID]domain.Letter
+	artifacts            map[domain.RenderedArtifactID]domain.RenderedArtifact
+	artifactByLetterHash map[string]domain.RenderedArtifactID
+	events               map[domain.LetterID][]domain.MailEvent
 }
 
 var _ storage.Store = (*Store)(nil)
@@ -43,13 +46,15 @@ func NewStoreWithClock(now func() time.Time) *Store {
 	}
 
 	return &Store{
-		now:        now,
-		users:      make(map[domain.UserID]domain.User),
-		identities: make(map[string]domain.SSHIdentity),
-		invites:    make(map[string]domain.Invite),
-		drafts:     make(map[domain.DraftID]domain.Draft),
-		letters:    make(map[domain.LetterID]domain.Letter),
-		events:     make(map[domain.LetterID][]domain.MailEvent),
+		now:                  now,
+		users:                make(map[domain.UserID]domain.User),
+		identities:           make(map[string]domain.SSHIdentity),
+		invites:              make(map[string]domain.Invite),
+		drafts:               make(map[domain.DraftID]domain.Draft),
+		letters:              make(map[domain.LetterID]domain.Letter),
+		artifacts:            make(map[domain.RenderedArtifactID]domain.RenderedArtifact),
+		artifactByLetterHash: make(map[string]domain.RenderedArtifactID),
+		events:               make(map[domain.LetterID][]domain.MailEvent),
 	}
 }
 
@@ -343,6 +348,60 @@ func (s *Store) GetLetter(ctx context.Context, id domain.LetterID) (domain.Lette
 	return letter, nil
 }
 
+func (s *Store) CreateRenderedArtifact(ctx context.Context, artifact domain.RenderedArtifact) (domain.RenderedArtifact, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.RenderedArtifact{}, err
+	}
+	if !artifact.Valid() {
+		return domain.RenderedArtifact{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	letter, ok := s.letters[artifact.LetterID]
+	if !ok {
+		return domain.RenderedArtifact{}, storage.ErrNotFound
+	}
+	if letter.UserID != artifact.UserID {
+		return domain.RenderedArtifact{}, storage.ErrInvalidArgument
+	}
+
+	key := artifactStorageKey(artifact.LetterID, artifact.ContentHash)
+	if _, ok := s.artifactByLetterHash[key]; ok {
+		return domain.RenderedArtifact{}, storage.ErrConflict
+	}
+	if artifact.ID != "" {
+		if _, ok := s.artifacts[artifact.ID]; ok {
+			return domain.RenderedArtifact{}, storage.ErrConflict
+		}
+	} else {
+		s.nextArtifactID++
+		artifact.ID = domain.RenderedArtifactID(formatID("artifact", s.nextArtifactID))
+	}
+	artifact.CreatedAt = s.now()
+	artifact = artifact.Clone()
+
+	s.artifacts[artifact.ID] = artifact
+	s.artifactByLetterHash[key] = artifact.ID
+	return artifact.Clone(), nil
+}
+
+func (s *Store) GetRenderedArtifact(ctx context.Context, id domain.RenderedArtifactID) (domain.RenderedArtifact, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.RenderedArtifact{}, err
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	artifact, ok := s.artifacts[id]
+	if !ok {
+		return domain.RenderedArtifact{}, storage.ErrNotFound
+	}
+	return artifact.Clone(), nil
+}
+
 func (s *Store) AppendMailEvent(ctx context.Context, event domain.MailEvent) (domain.MailEvent, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.MailEvent{}, err
@@ -397,4 +456,8 @@ func formatID(prefix string, n int) string {
 
 func normalizeFingerprint(fingerprint string) string {
 	return strings.TrimSpace(fingerprint)
+}
+
+func artifactStorageKey(letterID domain.LetterID, contentHash string) string {
+	return string(letterID) + "\x00" + contentHash
 }

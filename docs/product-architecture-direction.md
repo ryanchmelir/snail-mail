@@ -154,7 +154,7 @@ The prototype is intentionally small:
 - `internal/storage` defines the persistence boundary, with an in-memory
   implementation for tests and local composition.
 - `internal/storage/postgres` contains the first durable storage adapter, backed
-  by `migrations/0001_initial.sql`.
+  by the initial migrations in `migrations/`.
 - The local server accepts SSH public-key auth, derives the key's SHA256
   fingerprint, auto-enrolls a volatile in-memory user, and autosaves drafts
   through the app/storage boundary.
@@ -167,10 +167,17 @@ The prototype is intentionally small:
 - A reusable storage contract suite defines expected storage behavior; memory
   runs it by default, and Postgres runs it when `SNAILMAIL_TEST_DATABASE_URL` is
   configured.
-- The TUI is an in-memory paged wizard: welcome, from, to, address, body,
-  preview, sent.
-- There is no durable database, auth flow, payment, rendering pipeline, address
-  validation provider, background worker, fulfillment provider, or broad test
+- `internal/render` now produces deterministic text layout and PDF render
+  artifacts consumed by the app/TUI preview.
+- Rendered artifacts can be stored immutably through the storage boundary,
+  including PDF bytes, preview lines, content hash, page count, and byte count.
+- `app.RenderService` renders a saved letter into a persisted artifact so
+  payment and fulfillment can later depend on stored artifact IDs and hashes.
+- The TUI is a paged wizard: welcome, from, to, address, body, preview, sent.
+- There is durable storage, invite-gated SSH identity, draft autosave, and an
+  initial deterministic PDF artifact with immutable artifact persistence. There
+  is not yet a production account lifecycle, payment, address validation
+  provider, background worker, fulfillment provider, or broad end-to-end test
   suite.
 
 This is a useful proof of concept. It is not yet an application architecture.
@@ -186,9 +193,10 @@ at once. That is fine for a demo and dangerous for production.
   emotional texture.
 - The flow asks for "from name" only. Production mail needs a return address
   model and clear rules for how return mail is handled.
-- The preview is a text summary, not a physical artifact preview.
-- Missing fields can advance to preview and "send"; there is no validation
-  gate.
+- The preview is generated from the render artifact, but it is not yet a
+  full small-terminal overflow experience.
+- Missing fields can still advance to preview for editing feedback; field-level
+  validation and correction flows are incomplete.
 - Address input is freeform with no normalization, deliverability feedback, or
   correction flow.
 - There are no contacts, drafts, sent archive, templates, receipts, or status
@@ -219,31 +227,36 @@ Still open:
   fulfillment, or idempotency. It is clearly stubbed, but this must not survive
   into any paid flow.
 - The body preview can overflow the viewport and is not scrollable.
-- Identity is currently auto-enrolled from any public key and stored in memory;
-  invite enforcement, account linking, revocation UI, and durable identity are
-  still future work.
+- Identity now has durable storage primitives and optional invite enforcement,
+  but account linking, key rotation, revocation UI, and user-visible recovery
+  are still future work.
 
 ### Production Gaps
 
 - User and SSH identity domain/storage primitives exist, and the local SSH flow
-  auto-enrolls public keys. There is no invite enforcement or account linking
-  flow yet.
-- Storage interfaces and an in-memory implementation exist, but there is no
-  runtime configuration for the durable Postgres adapter yet.
+  can enforce one-time invite codes. There is no account linking, key rotation,
+  or invite creation UI yet.
+- Storage interfaces, in-memory storage, and configurable Postgres storage now
+  exist, but production backup/restore, retention, and migration operations are
+  not designed yet.
 - Lifecycle state transitions exist in the domain package, but are not yet
   persisted or enforced across workers/jobs.
 - No job queue for fulfillment.
-- No deterministic renderer.
+- Rendered artifact storage exists in memory/Postgres, but production object
+  storage, encryption, retention, and artifact deletion policy are not designed
+  yet. The current deterministic PDF renderer is intentionally small and needs
+  golden fixtures plus provider-readiness checks before it can be treated as
+  fulfillment-grade.
 - No external fulfillment abstraction.
 - No payment integration or webhook handling.
 - No idempotency keys around payment and send.
-- No encryption strategy for addresses and letter bodies.
+- No encryption strategy for addresses, letter bodies, or rendered artifacts.
 - No retention/deletion policy.
 - No rate limiting, abuse prevention, or account holds.
 - No audit log for sensitive operations.
 - No structured logs, metrics, traces, or operational dashboards.
-- Focused TUI, app, and domain tests exist; no persistence, integration,
-  rendering, payment, or fulfillment tests yet.
+- Focused TUI, app, domain, storage, Postgres contract, and initial render tests
+  exist; no payment, fulfillment, worker, or full end-to-end tests yet.
 
 ## 7. Principal Architecture Direction
 
@@ -518,16 +531,23 @@ Production readiness checks:
   unknown SSH keys.
 - Completed: add local Postgres smoke-test scaffold and shared storage contract
   tests.
-- Remaining: run the Postgres smoke test against a live database.
+- Completed: run the Postgres smoke test against local Docker Postgres.
 - Remaining: add account bootstrap, invite creation from the TUI, mailed invite
   fulfillment, and account linking in the live SSH flow.
 
 ### Slice 3: Rendering
 
-- Add plain text/Markdown renderer to canonical PDF.
-- Add artifact storage.
-- Add terminal preview generated from artifact metadata.
-- Add golden tests.
+- Completed: add deterministic plain-text layout metadata and page preview.
+- Completed: add deterministic PDF artifact bytes.
+- Completed: generate TUI preview from artifact metadata.
+- Completed: add immutable rendered artifact storage in memory and Postgres.
+- Completed: add an app render service that persists a rendered PDF artifact.
+- Completed: add TUI page navigation for multi-page rendered previews.
+- Remaining: add Markdown/plain-text input rules.
+- Remaining: add golden tests for stable render outputs.
+- Remaining: add deeper small-terminal overflow behavior.
+- Remaining: decide object storage/encryption boundary for production artifact
+  storage.
 
 ### Slice 4: Pricing, Payment, And Review
 

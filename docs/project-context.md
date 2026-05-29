@@ -114,12 +114,33 @@ Slice 2: persistence and identity foundation.
   Postgres runs the same suite when `SNAILMAIL_TEST_DATABASE_URL` is configured.
 - Added `docker-compose.yml` and `docs/postgres-smoke-test.md` for local durable
   storage smoke tests.
+- Ran the Postgres storage contract suite against the local Docker Postgres
+  container successfully.
+
+Slice 3: rendering foundation.
+
+- Added `internal/render` with deterministic text layout and PDF artifact
+  generation: format, page count, word count, character count, byte count,
+  content hash, preview pages, and PDF bytes.
+- Wired compose preview and TUI preview to render PDF artifact metadata instead
+  of body echoing.
+- Added immutable rendered artifact domain/storage primitives with in-memory and
+  Postgres implementations, including PDF bytes and terminal preview lines.
+- Added `app.RenderService` so payment and fulfillment work can depend on a
+  persisted artifact boundary instead of direct render package calls.
+- Added preview page navigation in the TUI for multi-page rendered letters.
+- Added `migrations/0003_rendered_artifacts.sql` and verified it against the
+  local Docker Postgres contract suite.
 
 ## Next Slice
 
-Continue Slice 2 with durable persistence and live identity hookup:
+Continue Slice 3 with canonical print rendering:
 
-- Run the Postgres smoke test against a local or deployed test database.
+- Add golden tests for text/Markdown inputs and artifact metadata.
+- Add Markdown/plain-text input rules before expanding accepted formatting.
+- Add deeper overflow behavior for small terminals.
+- Decide when to move PDF bytes from Postgres `BYTEA` to encrypted object
+  storage before production scale.
 - Add invite creation from the TUI and deliver those invites through the mail
   flow once fulfillment exists.
 - Add account recovery/re-linking for revoked or rotated SSH keys.

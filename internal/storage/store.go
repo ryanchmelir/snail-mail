@@ -31,6 +31,9 @@ type Store interface {
 	SaveLetter(ctx context.Context, letter domain.Letter) (domain.Letter, error)
 	GetLetter(ctx context.Context, id domain.LetterID) (domain.Letter, error)
 
+	CreateRenderedArtifact(ctx context.Context, artifact domain.RenderedArtifact) (domain.RenderedArtifact, error)
+	GetRenderedArtifact(ctx context.Context, id domain.RenderedArtifactID) (domain.RenderedArtifact, error)
+
 	AppendMailEvent(ctx context.Context, event domain.MailEvent) (domain.MailEvent, error)
 	ListMailEvents(ctx context.Context, letterID domain.LetterID) ([]domain.MailEvent, error)
 }

@@ -21,6 +21,18 @@ func TestBuildDraftPreviewNormalizesInput(t *testing.T) {
 	if preview.Letter.State != domain.StateDraft {
 		t.Fatalf("state = %s, want %s", preview.Letter.State, domain.StateDraft)
 	}
+	if preview.Artifact.PageCount == 0 {
+		t.Fatal("artifact page count should be populated")
+	}
+	if preview.Artifact.ContentHash == "" {
+		t.Fatal("artifact content hash should be populated")
+	}
+	if preview.Artifact.Format != "application/pdf" {
+		t.Fatalf("artifact format = %q, want application/pdf", preview.Artifact.Format)
+	}
+	if preview.Artifact.ByteCount == 0 {
+		t.Fatal("artifact byte count should be populated")
+	}
 	if got := preview.DisplayFromName(); got != "Ada" {
 		t.Fatalf("from = %q, want %q", got, "Ada")
 	}
