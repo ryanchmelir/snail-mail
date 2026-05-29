@@ -753,6 +753,71 @@ func (s *Store) UpdatePaymentIntentProviderReferences(ctx context.Context, id do
 	return intent, nil
 }
 
+func (s *Store) UpdatePaymentIntentCheckout(ctx context.Context, id domain.PaymentIntentID, providerIntentID string, providerCheckoutSessionID string, providerPaymentIntentID string, checkoutURL string, status domain.PaymentIntentStatus, currency string, amountCents int) (domain.PaymentIntent, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.PaymentIntent{}, err
+	}
+	providerIntentID = strings.TrimSpace(providerIntentID)
+	providerCheckoutSessionID = strings.TrimSpace(providerCheckoutSessionID)
+	providerPaymentIntentID = strings.TrimSpace(providerPaymentIntentID)
+	checkoutURL = strings.TrimSpace(checkoutURL)
+	currency = strings.TrimSpace(currency)
+	if id == "" || providerIntentID == "" || checkoutURL == "" || !status.Valid() || currency == "" || amountCents < 0 {
+		return domain.PaymentIntent{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	intent, ok := s.paymentIntents[id]
+	if !ok {
+		return domain.PaymentIntent{}, storage.ErrNotFound
+	}
+	if intent.CheckoutURL != "" && intent.ProviderIntentID != providerIntentID {
+		return domain.PaymentIntent{}, storage.ErrConflict
+	}
+	if providerCheckoutSessionID != "" && intent.ProviderCheckoutSessionID != "" && intent.ProviderCheckoutSessionID != providerCheckoutSessionID {
+		return domain.PaymentIntent{}, storage.ErrConflict
+	}
+	if providerPaymentIntentID != "" && intent.ProviderPaymentIntentID != "" && intent.ProviderPaymentIntentID != providerPaymentIntentID {
+		return domain.PaymentIntent{}, storage.ErrConflict
+	}
+
+	if intent.ProviderIntentID != providerIntentID {
+		newKey := paymentProviderKey(intent.Provider, providerIntentID)
+		if existingID, ok := s.paymentByProviderID[newKey]; ok && existingID != intent.ID {
+			return domain.PaymentIntent{}, storage.ErrConflict
+		}
+		delete(s.paymentByProviderID, paymentProviderKey(intent.Provider, intent.ProviderIntentID))
+		intent.ProviderIntentID = providerIntentID
+		s.paymentByProviderID[newKey] = intent.ID
+	}
+	if providerCheckoutSessionID != "" && intent.ProviderCheckoutSessionID == "" {
+		key := paymentProviderKey(intent.Provider, providerCheckoutSessionID)
+		if existingID, ok := s.paymentByCheckoutID[key]; ok && existingID != intent.ID {
+			return domain.PaymentIntent{}, storage.ErrConflict
+		}
+		intent.ProviderCheckoutSessionID = providerCheckoutSessionID
+		s.paymentByCheckoutID[key] = intent.ID
+	}
+	if providerPaymentIntentID != "" && intent.ProviderPaymentIntentID == "" {
+		key := paymentProviderKey(intent.Provider, providerPaymentIntentID)
+		if existingID, ok := s.paymentByPaymentIntentID[key]; ok && existingID != intent.ID {
+			return domain.PaymentIntent{}, storage.ErrConflict
+		}
+		intent.ProviderPaymentIntentID = providerPaymentIntentID
+		s.paymentByPaymentIntentID[key] = intent.ID
+	}
+
+	intent.CheckoutURL = checkoutURL
+	intent.Status = status
+	intent.Currency = currency
+	intent.AmountCents = amountCents
+	intent.UpdatedAt = s.now()
+	s.paymentIntents[id] = intent
+	return intent, nil
+}
+
 func (s *Store) UpdatePaymentIntentStatus(ctx context.Context, id domain.PaymentIntentID, status domain.PaymentIntentStatus) (domain.PaymentIntent, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.PaymentIntent{}, err
@@ -958,6 +1023,41 @@ func (s *Store) MarkCheckoutLinkVisited(ctx context.Context, id domain.CheckoutL
 	link.LastVisitedAt = now
 	link.VisitCount++
 	link.UpdatedAt = now
+	s.checkoutLinks[id] = link
+	return link, nil
+}
+
+func (s *Store) UpdateCheckoutLinkProviderSession(ctx context.Context, id domain.CheckoutLinkID, providerCheckoutSessionID string, expiresAt time.Time) (domain.CheckoutLink, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.CheckoutLink{}, err
+	}
+	providerCheckoutSessionID = strings.TrimSpace(providerCheckoutSessionID)
+	if id == "" || providerCheckoutSessionID == "" {
+		return domain.CheckoutLink{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	link, ok := s.checkoutLinks[id]
+	if !ok {
+		return domain.CheckoutLink{}, storage.ErrNotFound
+	}
+	if link.ProviderCheckoutSessionID != "" && link.ProviderCheckoutSessionID != providerCheckoutSessionID {
+		return domain.CheckoutLink{}, storage.ErrConflict
+	}
+	if link.ProviderCheckoutSessionID == "" {
+		for _, existing := range s.checkoutLinks {
+			if existing.ID != link.ID && existing.Provider == link.Provider && existing.ProviderCheckoutSessionID == providerCheckoutSessionID {
+				return domain.CheckoutLink{}, storage.ErrConflict
+			}
+		}
+		link.ProviderCheckoutSessionID = providerCheckoutSessionID
+	}
+	if !expiresAt.IsZero() {
+		link.ExpiresAt = expiresAt
+	}
+	link.UpdatedAt = s.now()
 	s.checkoutLinks[id] = link
 	return link, nil
 }

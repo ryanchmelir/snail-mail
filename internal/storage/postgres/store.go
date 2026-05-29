@@ -818,6 +818,69 @@ func (s *Store) UpdatePaymentIntentProviderReferences(ctx context.Context, id do
 	return s.GetPaymentIntent(ctx, id)
 }
 
+func (s *Store) UpdatePaymentIntentCheckout(ctx context.Context, id domain.PaymentIntentID, providerIntentID string, providerCheckoutSessionID string, providerPaymentIntentID string, checkoutURL string, status domain.PaymentIntentStatus, currency string, amountCents int) (domain.PaymentIntent, error) {
+	if id == "" {
+		return domain.PaymentIntent{}, storage.ErrInvalidArgument
+	}
+	providerIntentID = strings.TrimSpace(providerIntentID)
+	providerCheckoutSessionID = strings.TrimSpace(providerCheckoutSessionID)
+	providerPaymentIntentID = strings.TrimSpace(providerPaymentIntentID)
+	checkoutURL = strings.TrimSpace(checkoutURL)
+	currency = strings.TrimSpace(currency)
+	if providerIntentID == "" || checkoutURL == "" || !status.Valid() || currency == "" || amountCents < 0 {
+		return domain.PaymentIntent{}, storage.ErrInvalidArgument
+	}
+
+	intent, err := s.GetPaymentIntent(ctx, id)
+	if err != nil {
+		return domain.PaymentIntent{}, err
+	}
+	if intent.CheckoutURL != "" && intent.ProviderIntentID != providerIntentID {
+		return domain.PaymentIntent{}, storage.ErrConflict
+	}
+	if providerCheckoutSessionID != "" && intent.ProviderCheckoutSessionID != "" && intent.ProviderCheckoutSessionID != providerCheckoutSessionID {
+		return domain.PaymentIntent{}, storage.ErrConflict
+	}
+	if providerPaymentIntentID != "" && intent.ProviderPaymentIntentID != "" && intent.ProviderPaymentIntentID != providerPaymentIntentID {
+		return domain.PaymentIntent{}, storage.ErrConflict
+	}
+
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE payment_intents
+		SET provider_intent_id = $2,
+			provider_checkout_session_id = CASE WHEN $3 <> '' AND provider_checkout_session_id = '' THEN $3 ELSE provider_checkout_session_id END,
+			provider_payment_intent_id = CASE WHEN $4 <> '' AND provider_payment_intent_id = '' THEN $4 ELSE provider_payment_intent_id END,
+			checkout_url = $5,
+			status = $6,
+			currency = $7,
+			amount_cents = $8,
+			updated_at = $9
+		WHERE id = $1
+		  AND (checkout_url = '' OR provider_intent_id = $2)
+		  AND ($3 = '' OR provider_checkout_session_id = '' OR provider_checkout_session_id = $3)
+		  AND ($4 = '' OR provider_payment_intent_id = '' OR provider_payment_intent_id = $4)
+	`, id, providerIntentID, providerCheckoutSessionID, providerPaymentIntentID, checkoutURL, status, currency, amountCents, s.now())
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.PaymentIntent{}, storage.ErrConflict
+		}
+		return domain.PaymentIntent{}, err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return domain.PaymentIntent{}, err
+	}
+	if rows == 0 {
+		if _, getErr := s.GetPaymentIntent(ctx, id); errors.Is(getErr, storage.ErrNotFound) {
+			return domain.PaymentIntent{}, storage.ErrNotFound
+		} else if getErr != nil {
+			return domain.PaymentIntent{}, getErr
+		}
+		return domain.PaymentIntent{}, storage.ErrConflict
+	}
+	return s.GetPaymentIntent(ctx, id)
+}
+
 func (s *Store) UpdatePaymentIntentStatus(ctx context.Context, id domain.PaymentIntentID, status domain.PaymentIntentStatus) (domain.PaymentIntent, error) {
 	if id == "" || !status.Valid() {
 		return domain.PaymentIntent{}, storage.ErrInvalidArgument
@@ -1309,6 +1372,40 @@ func (s *Store) MarkCheckoutLinkVisited(ctx context.Context, id domain.CheckoutL
 	}
 	if err := notFoundOnZeroRows(result); err != nil {
 		return domain.CheckoutLink{}, err
+	}
+	return s.GetCheckoutLink(ctx, id)
+}
+
+func (s *Store) UpdateCheckoutLinkProviderSession(ctx context.Context, id domain.CheckoutLinkID, providerCheckoutSessionID string, expiresAt time.Time) (domain.CheckoutLink, error) {
+	providerCheckoutSessionID = strings.TrimSpace(providerCheckoutSessionID)
+	if id == "" || providerCheckoutSessionID == "" {
+		return domain.CheckoutLink{}, storage.ErrInvalidArgument
+	}
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE checkout_links
+		SET provider_checkout_session_id = CASE WHEN provider_checkout_session_id = '' THEN $2 ELSE provider_checkout_session_id END,
+			expires_at = CASE WHEN $3::timestamptz IS NOT NULL THEN $3 ELSE expires_at END,
+			updated_at = $4
+		WHERE id = $1
+		  AND (provider_checkout_session_id = '' OR provider_checkout_session_id = $2)
+	`, id, providerCheckoutSessionID, nullableTime(expiresAt), s.now())
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.CheckoutLink{}, storage.ErrConflict
+		}
+		return domain.CheckoutLink{}, err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return domain.CheckoutLink{}, err
+	}
+	if rows == 0 {
+		if _, getErr := s.GetCheckoutLink(ctx, id); errors.Is(getErr, storage.ErrNotFound) {
+			return domain.CheckoutLink{}, storage.ErrNotFound
+		} else if getErr != nil {
+			return domain.CheckoutLink{}, getErr
+		}
+		return domain.CheckoutLink{}, storage.ErrConflict
 	}
 	return s.GetCheckoutLink(ctx, id)
 }

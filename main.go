@@ -60,6 +60,9 @@ func main() {
 	paymentStatusService := app.NewPaymentStatusServiceWithCheckoutLinks(store.Store, checkoutLinkService)
 	checkoutService := app.NewPersistentCheckoutService(store.Store, app.DefaultPricingPolicy(), payments).
 		WithCheckoutLinkService(checkoutLinkService)
+	if paymentName == app.PaymentProviderStripe {
+		checkoutService.WithCheckoutCoordinator(app.NewCheckoutCoordinator(store.Store, app.DefaultPricingPolicy(), payments, checkoutLinkService, paymentName))
+	}
 	inviteService := app.NewInviteService(store.Store)
 	if err := inviteService.BootstrapCodes(context.Background(), runtimecfg.CSV("SNAILMAIL_INVITE_CODES")); err != nil {
 		log.Fatal(err)

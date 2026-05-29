@@ -139,7 +139,10 @@ Do not store the plaintext token. Generate the token once, return it to the TUI,
 and store only a keyed hash such as HMAC-SHA256 with a server-side secret. The
 current implementation stores a random nonce, derives the visible token from
 that nonce with the server secret, and stores only the token hash for lookup.
-Logs should never contain the full token.
+For coordinated Stripe checkout, `provider_checkout_session_id` can be empty
+briefly while the local payment attempt and first-party token exist before the
+provider Session is created; it is filled as soon as Stripe returns a Session
+ID. Logs should never contain the full token.
 
 Secret rotation needs a deliberate migration path. Because stored nonces are
 resolved with the active secret and token hashes are keyed by that same secret,
@@ -148,16 +151,21 @@ the service supports a key ring. Before rotating in production, either let open
 Checkout Sessions expire or add primary/secondary secret support that can
 resolve old token hashes while minting new links with the primary secret.
 
-Near-term, the link can point at the existing `payment_intents` table. Once
-payment retry is built, introduce a clearer `payment_attempts` model:
+Near-term, the link points at the existing `payment_intents` table. The beta
+retry model treats each `payment_intents` row as a local payment attempt: a
+failed, canceled, or expired attempt can create a new row for the same
+letter/artifact with a new provider Checkout Session and checkout link.
+
+Before public scale, consider renaming or splitting this into an explicit
+`payment_attempts` model:
 
 - One letter/order can have many payment attempts.
 - Each attempt owns exactly one provider Checkout Session.
 - Each attempt can have one active checkout link.
 - The letter/order tracks final payment state.
 
-That future shape avoids overloading one `payment_intent` row when a user needs
-to retry payment after expiration, cancellation, or failure.
+That future shape avoids overloading the payment-intent naming as retries become
+more visible in account history and support tooling.
 
 ## Token Policy
 
@@ -214,12 +222,18 @@ This page should not treat query parameters as payment truth. It can show a
 the payment succeeded, or a "checking payment" state if webhook delivery is
 still in flight.
 
-Near term, Stripe Sessions can continue to use the generic
-`/payments/stripe/success` and `/payments/stripe/cancel` return URLs because
-the current flow creates the provider Session before the checkout token. Move to
-token-specific `/pay/{token}/success` and `/pay/{token}/cancel` URLs when a
-checkout coordinator can create the local payment attempt and token before
-calling Stripe.
+The persistent Stripe path now uses token-specific return URLs. Checkout
+orchestration creates the local payment attempt and first-party link before
+calling Stripe, then creates the hosted Session with:
+
+```text
+success_url = https://stamps.sh/pay/{token}/success
+cancel_url  = https://stamps.sh/pay/{token}/cancel
+```
+
+The older provider-level `/payments/stripe/success` and
+`/payments/stripe/cancel` URLs remain as fallback return pages for
+non-coordinated checkout creation and local compatibility.
 
 ### `GET /pay/{token}/cancel`
 
@@ -284,7 +298,26 @@ able to manually copy the first-party URL.
 
 ## Checkout Creation Flow
 
-Near-term flow that works with current code:
+Current Stripe flow for identified, persistent checkout:
+
+```text
+TUI/Web
+  -> CheckoutCoordinator.StartCheckout
+    -> validate review and idempotency key
+    -> save letter and render artifact
+    -> reserve local payment intent without a provider Session
+    -> create CheckoutLink token
+    -> create Stripe Checkout Session with first-party success/cancel URLs
+    -> persist provider Session, provider PaymentIntent, checkout URL, expiry
+  <- CheckoutPresentation with short URL
+```
+
+This is the preferred path because it lets the first-party checkout link exist
+before Stripe needs return URLs. The raw Stripe Checkout URL is still persisted
+server-side for redirect and recovery, but it is presentation fallback only.
+
+Fallback flow for fake payments, legacy paths, or a provider that is not wired
+through checkout orchestration:
 
 ```text
 TUI
@@ -300,21 +333,25 @@ If short-link creation fails after Stripe session creation, the app can retry
 link creation idempotently from the stored payment intent. Raw Stripe URL should
 remain a fallback, not the normal presentation path.
 
-Better future flow once retry and per-link return pages exist:
+Retry flow for failed, canceled, or expired attempts:
 
 ```text
 TUI/Web
-  -> CheckoutCoordinator.StartCheckout
-    -> create payment attempt locally
-    -> create CheckoutLink token
-    -> create Stripe Checkout Session with first-party success/cancel URLs
-    -> persist provider session references
-  <- CheckoutPresentation
+  -> CheckoutService.RetryPaymentIntentForUser
+    -> CheckoutCoordinator.RetryCheckout
+      -> verify the previous attempt belongs to the user
+      -> require failed, canceled, or checkout-link-expired state
+      -> expire the old checkout link
+      -> create a new payment intent row for the same letter/artifact
+      -> create a new CheckoutLink token
+      -> create a new Stripe Checkout Session with token-specific returns
+  <- CheckoutPresentation for the new attempt
 ```
 
-That future flow lets success/cancel URLs include the first-party token. It is
-cleaner, but it requires more checkout orchestration than the current provider
-boundary supports.
+The retry idempotency key is derived from the user ID and previous local
+payment intent ID. Retrying the same failed attempt reuses the same retry
+attempt; if that retry also fails, retry the newer attempt to create the next
+one.
 
 ## Web App Growth Path
 
@@ -361,12 +398,15 @@ CheckoutLinkService
   ExpireForPaymentIntent(ctx, paymentIntentID)
 ```
 
-`CheckoutService` or a new `CheckoutCoordinator` should assemble:
+`CheckoutCoordinator` assembles the persistent Stripe path:
 
 - render artifact
 - payment intent/provider session
 - checkout link
 - TUI/web presentation model
+
+`CheckoutService` keeps the older provider-first path for fake payments and as
+a compatibility fallback.
 
 Storage additions should get memory and Postgres implementations plus storage
 contract tests, matching the rest of the codebase.
@@ -430,14 +470,28 @@ Slice C: terminal presentation.
 - Add OSC 8 hyperlink where practical.
 - Preserve raw Stripe URL as a plain fallback screen.
 
-Slice D: branded return pages.
+Slice D: checkout orchestration and token-specific return URLs.
 
-- Replace generic success/cancel pages with first-party pages that can resolve
-  local payment state.
-- Consider per-token return URLs once checkout creation has a coordinator that
-  can create the token before the provider Checkout Session.
+- Add `CheckoutCoordinator` for the persistent Stripe path.
+- Reserve the local payment intent and checkout link before creating the Stripe
+  Checkout Session.
+- Create Stripe Sessions with `/pay/{token}/success` and `/pay/{token}/cancel`.
+- Preserve provider-level return pages and raw provider URLs as fallbacks.
 
-Slice E: account companion.
+Slice E: branded return pages.
+
+- Keep first-party success/cancel pages small and payment-state aware.
+- Avoid building the broader marketing or account website in this slice.
+
+Slice F: retry attempt semantics.
+
+- Use distinct local payment intent rows for retry attempts against the same
+  letter/artifact.
+- Retry failed, canceled, and checkout-link-expired attempts.
+- Expire the old checkout link before exposing the new one.
+- Keep the terminal retry shortcut/UI for a TUI-owned slice.
+
+Slice G: account companion.
 
 - Terminal-issued web session bootstrap.
 - Order history and receipt pages.
@@ -449,7 +503,7 @@ Slice E: account companion.
 - No terminal card entry.
 - No full web account system.
 - No marketing site redesign.
-- No retry payment flow unless the payment attempt model is introduced.
+- No full terminal retry UX in the checkout bridge slice.
 - No PII display on unauthenticated web pages.
 - No provider URL generation in the TUI.
 
@@ -459,9 +513,5 @@ Slice E: account companion.
   `pay.stamps.sh`.
 - Token length tradeoff: 12 characters may be acceptable with rate limiting;
   16 is the recommended default.
-- Whether success/cancel pages should be token-based immediately or remain
-  session-based until the checkout coordinator exists.
-- Whether retry semantics should arrive before Lob fulfillment or as part of
-  the payment hardening slice.
 - Whether the public website should be served by `snailmail-api` long term or
   split once marketing/account needs become materially different.

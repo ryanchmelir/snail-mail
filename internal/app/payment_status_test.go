@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/ryanchmelir/snail-mail/internal/domain"
 	"github.com/ryanchmelir/snail-mail/internal/storage/memory"
@@ -176,5 +177,55 @@ func TestPaymentStatusServiceAddsShortCheckoutURL(t *testing.T) {
 	}
 	if view.RawProviderURL != "https://checkout.stripe.com/c/pay/cs_test_status" {
 		t.Fatalf("raw provider url = %q", view.RawProviderURL)
+	}
+}
+
+func TestPaymentStatusServiceTreatsExpiredCheckoutLinkAsRetryable(t *testing.T) {
+	store := memory.NewStore()
+	checkoutLinks := NewCheckoutLinkService(store, CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			return "55555533445566778899aabbccddeeff", nil
+		},
+	})
+	checkout := NewPersistentCheckoutService(store, DefaultPricingPolicy(), staticCheckoutSessionProvider{checkoutSessionID: "cs_test_expired_status"}).
+		WithCheckoutLinkService(checkoutLinks)
+	statuses := NewPaymentStatusServiceWithCheckoutLinks(store, checkoutLinks)
+	ctx := context.Background()
+
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	review, err := checkout.CreatePaymentIntentForUser(ctx, user.ID, "checkout-expired-status", DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 Main St",
+		Body:     "Status read model should mark expired checkout links retryable.",
+	})
+	if err != nil {
+		t.Fatalf("create checkout: %v", err)
+	}
+	link, err := store.GetCheckoutLinkByPaymentIntent(ctx, review.StoredPaymentIntent.ID)
+	if err != nil {
+		t.Fatalf("get checkout link: %v", err)
+	}
+	if _, err := store.UpdateCheckoutLinkProviderSession(ctx, link.ID, link.ProviderCheckoutSessionID, time.Now().UTC().Add(-time.Hour)); err != nil {
+		t.Fatalf("expire checkout link: %v", err)
+	}
+
+	view, err := statuses.GetPayment(ctx, review.StoredPaymentIntent.ID)
+	if err != nil {
+		t.Fatalf("get payment status: %v", err)
+	}
+	if view.State != PaymentStatusExpired {
+		t.Fatalf("state = %q, want %q", view.State, PaymentStatusExpired)
+	}
+	if !view.Retryable || view.Refreshable {
+		t.Fatalf("retryable/refreshable = %v/%v, want true/false", view.Retryable, view.Refreshable)
+	}
+	if view.CheckoutURL != "" || view.RawProviderURL != "" || view.Presentation.RawProviderURL != "" {
+		t.Fatalf("expired checkout URLs should be hidden: %#v", view)
 	}
 }

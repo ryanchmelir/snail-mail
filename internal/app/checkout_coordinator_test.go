@@ -1,0 +1,385 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ryanchmelir/snail-mail/internal/domain"
+	"github.com/ryanchmelir/snail-mail/internal/storage/memory"
+)
+
+func TestCheckoutCoordinatorCreatesTokenBeforeProviderSession(t *testing.T) {
+	store := memory.NewStore()
+	ctx := context.Background()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	links := NewCheckoutLinkService(store, CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			return "coordinator-nonce", nil
+		},
+	})
+	expiresAt := time.Unix(1_700_000_000, 0).UTC()
+	provider := &coordinatorProvider{
+		id:        "cs_test_coordinator",
+		expiresAt: expiresAt,
+		onCreate: func(request PaymentIntentRequest) {
+			if !strings.HasPrefix(request.SuccessURL, "https://stamps.sh/pay/") || !strings.HasSuffix(request.SuccessURL, "/success") {
+				t.Fatalf("success url = %q", request.SuccessURL)
+			}
+			if !strings.HasPrefix(request.CancelURL, "https://stamps.sh/pay/") || !strings.HasSuffix(request.CancelURL, "/cancel") {
+				t.Fatalf("cancel url = %q", request.CancelURL)
+			}
+			token := strings.TrimSuffix(strings.TrimPrefix(request.SuccessURL, "https://stamps.sh/pay/"), "/success")
+			resolution, err := links.Lookup(ctx, token)
+			if err != nil {
+				t.Fatalf("checkout link should exist before provider create: %v", err)
+			}
+			if resolution.Payment.CheckoutURL != "" {
+				t.Fatalf("payment checkout url should not be filled before provider create: %q", resolution.Payment.CheckoutURL)
+			}
+		},
+	}
+	coordinator := NewCheckoutCoordinator(store, DefaultPricingPolicy(), provider, links, PaymentProviderStripe)
+
+	review, err := coordinator.StartCheckout(ctx, user.ID, "checkout-key", DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 Main St",
+		Body:     "Hello from a coordinated checkout.",
+	})
+	if err != nil {
+		t.Fatalf("start checkout: %v", err)
+	}
+	if !strings.HasPrefix(review.Presentation.ShortCheckoutURL, "https://stamps.sh/pay/") {
+		t.Fatalf("short checkout url = %q", review.Presentation.ShortCheckoutURL)
+	}
+	if review.Presentation.RawProviderURL != "https://checkout.stripe.test/pay/cs_test_coordinator" {
+		t.Fatalf("raw provider url = %q", review.Presentation.RawProviderURL)
+	}
+	if review.PaymentIntent.ShortCheckoutURL != review.Presentation.ShortCheckoutURL {
+		t.Fatalf("payment intent short url = %q, want %q", review.PaymentIntent.ShortCheckoutURL, review.Presentation.ShortCheckoutURL)
+	}
+
+	stored, err := store.GetPaymentIntent(ctx, review.StoredPaymentIntent.ID)
+	if err != nil {
+		t.Fatalf("get payment intent: %v", err)
+	}
+	if stored.ProviderIntentID != "cs_test_coordinator" || stored.ProviderCheckoutSessionID != "cs_test_coordinator" {
+		t.Fatalf("stored provider references = %#v", stored)
+	}
+	if stored.CheckoutURL != "https://checkout.stripe.test/pay/cs_test_coordinator" {
+		t.Fatalf("stored checkout url = %q", stored.CheckoutURL)
+	}
+	link, err := store.GetCheckoutLinkByPaymentIntent(ctx, stored.ID)
+	if err != nil {
+		t.Fatalf("get checkout link: %v", err)
+	}
+	if link.ProviderCheckoutSessionID != "cs_test_coordinator" || !link.ExpiresAt.Equal(expiresAt) {
+		t.Fatalf("checkout link = %#v", link)
+	}
+}
+
+func TestCheckoutCoordinatorReusesCompletedCheckoutWithoutProviderCall(t *testing.T) {
+	store := memory.NewStore()
+	ctx := context.Background()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	links := NewCheckoutLinkService(store, CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			return "coordinator-reuse-nonce", nil
+		},
+	})
+	provider := &coordinatorProvider{id: "cs_test_reuse"}
+	coordinator := NewCheckoutCoordinator(store, DefaultPricingPolicy(), provider, links, PaymentProviderStripe)
+	input := DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 Main St",
+		Body:     "Reuse this coordinated checkout.",
+	}
+	first, err := coordinator.StartCheckout(ctx, user.ID, "checkout-key", input)
+	if err != nil {
+		t.Fatalf("start first checkout: %v", err)
+	}
+	provider.failIfCalled = true
+	second, err := coordinator.StartCheckout(ctx, user.ID, "checkout-key", input)
+	if err != nil {
+		t.Fatalf("start second checkout: %v", err)
+	}
+	if second.StoredPaymentIntent.ID != first.StoredPaymentIntent.ID {
+		t.Fatalf("second payment = %s, want %s", second.StoredPaymentIntent.ID, first.StoredPaymentIntent.ID)
+	}
+	if second.Presentation.ShortCheckoutURL != first.Presentation.ShortCheckoutURL {
+		t.Fatalf("second short url = %q, want %q", second.Presentation.ShortCheckoutURL, first.Presentation.ShortCheckoutURL)
+	}
+}
+
+func TestCheckoutServiceWithCoordinatorDelegatesToCoordinator(t *testing.T) {
+	store := memory.NewStore()
+	ctx := context.Background()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	links := NewCheckoutLinkService(store, CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			return "service-coordinator-nonce", nil
+		},
+	})
+	provider := &coordinatorProvider{
+		id: "cs_test_service_delegate",
+		onCreate: func(request PaymentIntentRequest) {
+			if !strings.HasPrefix(request.SuccessURL, "https://stamps.sh/pay/") || !strings.HasSuffix(request.SuccessURL, "/success") {
+				t.Fatalf("success url = %q", request.SuccessURL)
+			}
+			if !strings.HasPrefix(request.CancelURL, "https://stamps.sh/pay/") || !strings.HasSuffix(request.CancelURL, "/cancel") {
+				t.Fatalf("cancel url = %q", request.CancelURL)
+			}
+		},
+	}
+	service := NewPersistentCheckoutService(store, DefaultPricingPolicy(), NewFakePaymentProvider()).
+		WithCheckoutCoordinator(NewCheckoutCoordinator(store, DefaultPricingPolicy(), provider, links, PaymentProviderStripe))
+
+	review, err := service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 Main St",
+		Body:     "The service should delegate through the installed coordinator.",
+	})
+	if err != nil {
+		t.Fatalf("create checkout through service: %v", err)
+	}
+	if provider.calls != 1 {
+		t.Fatalf("provider calls = %d, want 1", provider.calls)
+	}
+	if review.StoredPaymentIntent.ProviderCheckoutSessionID != "cs_test_service_delegate" {
+		t.Fatalf("provider checkout session id = %q", review.StoredPaymentIntent.ProviderCheckoutSessionID)
+	}
+	if review.Presentation.ShortCheckoutURL == "" {
+		t.Fatal("short checkout url should be populated")
+	}
+}
+
+func TestCheckoutServiceRetryCreatesNewAttemptForCanceledPayment(t *testing.T) {
+	store := memory.NewStore()
+	ctx := context.Background()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	nonce := 0
+	links := NewCheckoutLinkService(store, CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			nonce++
+			return fmt.Sprintf("retry-nonce-%d", nonce), nil
+		},
+	})
+	provider := &coordinatorProvider{ids: []string{"cs_test_original", "cs_test_retry"}}
+	service := NewPersistentCheckoutService(store, DefaultPricingPolicy(), NewFakePaymentProvider()).
+		WithCheckoutCoordinator(NewCheckoutCoordinator(store, DefaultPricingPolicy(), provider, links, PaymentProviderStripe))
+
+	first, err := service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 Main St",
+		Body:     "Retry this canceled checkout.",
+	})
+	if err != nil {
+		t.Fatalf("create first checkout: %v", err)
+	}
+	if _, err := store.UpdatePaymentIntentStatus(ctx, first.StoredPaymentIntent.ID, domain.PaymentIntentCanceled); err != nil {
+		t.Fatalf("mark canceled: %v", err)
+	}
+
+	retry, err := service.RetryPaymentIntentForUser(ctx, user.ID, first.StoredPaymentIntent.ID)
+	if err != nil {
+		t.Fatalf("retry checkout: %v", err)
+	}
+	if retry.StoredPaymentIntent.ID == first.StoredPaymentIntent.ID {
+		t.Fatalf("retry reused original payment id %s", retry.StoredPaymentIntent.ID)
+	}
+	if retry.StoredPaymentIntent.LetterID != first.StoredPaymentIntent.LetterID || retry.StoredPaymentIntent.ArtifactID != first.StoredPaymentIntent.ArtifactID {
+		t.Fatalf("retry letter/artifact = %s/%s, want %s/%s", retry.StoredPaymentIntent.LetterID, retry.StoredPaymentIntent.ArtifactID, first.StoredPaymentIntent.LetterID, first.StoredPaymentIntent.ArtifactID)
+	}
+	if retry.StoredPaymentIntent.IdempotencyKey != DefaultPaymentRetryIdempotencyKey(user.ID, first.StoredPaymentIntent.ID) {
+		t.Fatalf("retry idempotency key = %q", retry.StoredPaymentIntent.IdempotencyKey)
+	}
+	if retry.StoredPaymentIntent.ProviderCheckoutSessionID != "cs_test_retry" {
+		t.Fatalf("retry provider checkout session id = %q", retry.StoredPaymentIntent.ProviderCheckoutSessionID)
+	}
+	if retry.Presentation.ShortCheckoutURL == "" || retry.Presentation.ShortCheckoutURL == first.Presentation.ShortCheckoutURL {
+		t.Fatalf("retry short url = %q, first = %q", retry.Presentation.ShortCheckoutURL, first.Presentation.ShortCheckoutURL)
+	}
+	if provider.calls != 2 {
+		t.Fatalf("provider calls = %d, want 2", provider.calls)
+	}
+	if len(provider.requests) != 2 || !strings.Contains(provider.requests[1].SuccessURL, "/pay/") || !strings.HasSuffix(provider.requests[1].SuccessURL, "/success") {
+		t.Fatalf("retry success url = %q", provider.requests[1].SuccessURL)
+	}
+
+	oldLink, err := store.GetCheckoutLinkByPaymentIntent(ctx, first.StoredPaymentIntent.ID)
+	if err != nil {
+		t.Fatalf("get old checkout link: %v", err)
+	}
+	if oldLink.Status != domain.CheckoutLinkExpired {
+		t.Fatalf("old link status = %s, want expired", oldLink.Status)
+	}
+}
+
+func TestCheckoutServiceRetryReusesExistingRetryAttempt(t *testing.T) {
+	store := memory.NewStore()
+	ctx := context.Background()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	nonce := 0
+	links := NewCheckoutLinkService(store, CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			nonce++
+			return fmt.Sprintf("retry-reuse-nonce-%d", nonce), nil
+		},
+	})
+	provider := &coordinatorProvider{ids: []string{"cs_test_failed", "cs_test_failed_retry"}}
+	service := NewPersistentCheckoutService(store, DefaultPricingPolicy(), NewFakePaymentProvider()).
+		WithCheckoutCoordinator(NewCheckoutCoordinator(store, DefaultPricingPolicy(), provider, links, PaymentProviderStripe))
+	first, err := service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 Main St",
+		Body:     "Retry this failed checkout idempotently.",
+	})
+	if err != nil {
+		t.Fatalf("create first checkout: %v", err)
+	}
+	if _, err := store.UpdatePaymentIntentStatus(ctx, first.StoredPaymentIntent.ID, domain.PaymentIntentFailed); err != nil {
+		t.Fatalf("mark failed: %v", err)
+	}
+	retry, err := service.RetryPaymentIntentForUser(ctx, user.ID, first.StoredPaymentIntent.ID)
+	if err != nil {
+		t.Fatalf("retry checkout: %v", err)
+	}
+
+	provider.failIfCalled = true
+	again, err := service.RetryPaymentIntentForUser(ctx, user.ID, first.StoredPaymentIntent.ID)
+	if err != nil {
+		t.Fatalf("retry checkout again: %v", err)
+	}
+	if again.StoredPaymentIntent.ID != retry.StoredPaymentIntent.ID {
+		t.Fatalf("retry id = %s, want %s", again.StoredPaymentIntent.ID, retry.StoredPaymentIntent.ID)
+	}
+}
+
+func TestCheckoutServiceRetryCreatesNewAttemptForExpiredCheckoutLink(t *testing.T) {
+	store := memory.NewStore()
+	ctx := context.Background()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	nonce := 0
+	links := NewCheckoutLinkService(store, CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			nonce++
+			return fmt.Sprintf("retry-expired-nonce-%d", nonce), nil
+		},
+	})
+	provider := &coordinatorProvider{ids: []string{"cs_test_expired", "cs_test_expired_retry"}}
+	service := NewPersistentCheckoutService(store, DefaultPricingPolicy(), NewFakePaymentProvider()).
+		WithCheckoutCoordinator(NewCheckoutCoordinator(store, DefaultPricingPolicy(), provider, links, PaymentProviderStripe))
+	first, err := service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 Main St",
+		Body:     "Retry this expired checkout link.",
+	})
+	if err != nil {
+		t.Fatalf("create first checkout: %v", err)
+	}
+	link, err := store.GetCheckoutLinkByPaymentIntent(ctx, first.StoredPaymentIntent.ID)
+	if err != nil {
+		t.Fatalf("get checkout link: %v", err)
+	}
+	if _, err := store.UpdateCheckoutLinkProviderSession(ctx, link.ID, link.ProviderCheckoutSessionID, time.Now().UTC().Add(-time.Hour)); err != nil {
+		t.Fatalf("expire checkout link: %v", err)
+	}
+
+	retry, err := service.RetryPaymentIntentForUser(ctx, user.ID, first.StoredPaymentIntent.ID)
+	if err != nil {
+		t.Fatalf("retry expired checkout: %v", err)
+	}
+	if retry.StoredPaymentIntent.ID == first.StoredPaymentIntent.ID {
+		t.Fatalf("retry reused original payment id %s", retry.StoredPaymentIntent.ID)
+	}
+	expiredLink, err := store.GetCheckoutLinkByPaymentIntent(ctx, first.StoredPaymentIntent.ID)
+	if err != nil {
+		t.Fatalf("get expired link: %v", err)
+	}
+	if expiredLink.Status != domain.CheckoutLinkExpired {
+		t.Fatalf("expired link status = %s, want expired", expiredLink.Status)
+	}
+}
+
+type coordinatorProvider struct {
+	id           string
+	ids          []string
+	expiresAt    time.Time
+	onCreate     func(PaymentIntentRequest)
+	failIfCalled bool
+	calls        int
+	requests     []PaymentIntentRequest
+}
+
+func (p *coordinatorProvider) CreatePaymentIntent(_ context.Context, request PaymentIntentRequest) (PaymentIntent, error) {
+	if p.failIfCalled {
+		return PaymentIntent{}, errors.New("provider should not be called")
+	}
+	if p.onCreate != nil {
+		p.onCreate(request)
+	}
+	p.calls++
+	p.requests = append(p.requests, request)
+	id := p.id
+	if len(p.ids) >= p.calls {
+		id = p.ids[p.calls-1]
+	}
+	if id == "" {
+		id = "cs_test_coordinator"
+	}
+	expiresAt := p.expiresAt
+	if expiresAt.IsZero() {
+		expiresAt = time.Now().UTC().Add(24 * time.Hour)
+	}
+	return PaymentIntent{
+		ID:                        id,
+		Provider:                  PaymentProviderStripe,
+		ProviderCheckoutSessionID: id,
+		ProviderPaymentIntentID:   "pi_" + id,
+		CheckoutURL:               "https://checkout.stripe.test/pay/" + id,
+		CheckoutExpiresAt:         expiresAt,
+		Amount:                    request.Amount,
+		Status:                    PaymentIntentRequiresAction,
+		ArtifactHash:              request.ArtifactHash,
+		PageCount:                 request.PageCount,
+	}, nil
+}

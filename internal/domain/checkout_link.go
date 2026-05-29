@@ -46,7 +46,6 @@ func (l CheckoutLink) Valid() bool {
 	return l.UserID != "" &&
 		l.PaymentIntentID != "" &&
 		l.Provider != "" &&
-		l.ProviderCheckoutSessionID != "" &&
 		l.TokenHash != "" &&
 		l.TokenNonce != "" &&
 		l.Status.Valid() &&

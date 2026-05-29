@@ -28,6 +28,8 @@ type PaymentIntentRequest struct {
 	ArtifactID     string
 	ArtifactHash   string
 	PageCount      int
+	SuccessURL     string
+	CancelURL      string
 }
 
 type PaymentIntent struct {
@@ -46,6 +48,17 @@ type PaymentIntent struct {
 
 type PaymentProvider interface {
 	CreatePaymentIntent(ctx context.Context, request PaymentIntentRequest) (PaymentIntent, error)
+}
+
+type NamedPaymentProvider interface {
+	PaymentProviderName() string
+}
+
+func PaymentProviderName(provider PaymentProvider) string {
+	if named, ok := provider.(NamedPaymentProvider); ok {
+		return named.PaymentProviderName()
+	}
+	return ""
 }
 
 func PaymentIntentFromDomain(intent domain.PaymentIntent) PaymentIntent {
@@ -105,4 +118,8 @@ func (p *FakePaymentProvider) CreatePaymentIntent(ctx context.Context, request P
 		ArtifactHash:            request.ArtifactHash,
 		PageCount:               request.PageCount,
 	}, nil
+}
+
+func (p *FakePaymentProvider) PaymentProviderName() string {
+	return p.provider
 }
