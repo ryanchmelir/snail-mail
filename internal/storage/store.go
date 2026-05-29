@@ -34,6 +34,10 @@ type Store interface {
 	CreateRenderedArtifact(ctx context.Context, artifact domain.RenderedArtifact) (domain.RenderedArtifact, error)
 	GetRenderedArtifact(ctx context.Context, id domain.RenderedArtifactID) (domain.RenderedArtifact, error)
 
+	CreatePaymentIntent(ctx context.Context, intent domain.PaymentIntent) (domain.PaymentIntent, error)
+	GetPaymentIntent(ctx context.Context, id domain.PaymentIntentID) (domain.PaymentIntent, error)
+	GetPaymentIntentByIdempotencyKey(ctx context.Context, userID domain.UserID, idempotencyKey string) (domain.PaymentIntent, error)
+
 	AppendMailEvent(ctx context.Context, event domain.MailEvent) (domain.MailEvent, error)
 	ListMailEvents(ctx context.Context, letterID domain.LetterID) ([]domain.MailEvent, error)
 }

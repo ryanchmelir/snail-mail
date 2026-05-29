@@ -50,9 +50,14 @@
 - Added a payment provider boundary with a deterministic fake payment provider.
 - Added a checkout service that creates fake payment intents tied to rendered
   artifact hashes.
+- Added durable payment intent domain/storage support and
+  `migrations/0004_payment_intents.sql`.
+- Added idempotent persistent checkout creation that saves a letter, stores the
+  rendered PDF artifact, and records a payment intent for identified users.
 - Added domain and app unit tests.
 - Added storage tests for identity lookup, identity revocation, draft updates,
-  rendered artifacts, letter events, and cross-user overwrite protection.
+  rendered artifacts, payment intents, letter events, and cross-user overwrite
+  protection.
 - Added focused TUI interaction tests for key handling, status rendering, send
   transition behavior, and render purity.
 
@@ -80,6 +85,8 @@
   multiplying blank lines.
 - Changed the TUI send path to require an explicit review screen before creating
   a fake payment intent.
+- Changed the live SSH server to use the persistent checkout service, so
+  identified sessions store payment intents under idempotency keys.
 
 ### Fixed
 
@@ -97,4 +104,6 @@
 - `go vet ./...`
 - Postgres storage contract smoke test against local Docker Postgres.
 - Postgres rendered-artifact migration and storage contract against local Docker
+  Postgres.
+- Postgres payment-intent migration and storage contract against local Docker
   Postgres.

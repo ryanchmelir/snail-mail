@@ -495,6 +495,98 @@ func (s *Store) GetRenderedArtifact(ctx context.Context, id domain.RenderedArtif
 	return artifact.Clone(), nil
 }
 
+func (s *Store) CreatePaymentIntent(ctx context.Context, intent domain.PaymentIntent) (domain.PaymentIntent, error) {
+	if !intent.Valid() {
+		return domain.PaymentIntent{}, storage.ErrInvalidArgument
+	}
+
+	if _, err := s.GetUser(ctx, intent.UserID); err != nil {
+		return domain.PaymentIntent{}, err
+	}
+	letter, err := s.GetLetter(ctx, intent.LetterID)
+	if err != nil {
+		return domain.PaymentIntent{}, err
+	}
+	if letter.UserID != intent.UserID {
+		return domain.PaymentIntent{}, storage.ErrInvalidArgument
+	}
+	artifact, err := s.GetRenderedArtifact(ctx, intent.ArtifactID)
+	if err != nil {
+		return domain.PaymentIntent{}, err
+	}
+	if artifact.UserID != intent.UserID || artifact.LetterID != intent.LetterID || artifact.ContentHash != intent.ArtifactHash {
+		return domain.PaymentIntent{}, storage.ErrInvalidArgument
+	}
+
+	if intent.ID == "" {
+		intent.ID = domain.PaymentIntentID(newID("payment"))
+	}
+	now := s.now()
+	intent.CreatedAt = now
+	intent.UpdatedAt = now
+
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO payment_intents (id, user_id, letter_id, rendered_artifact_id, idempotency_key, provider, provider_intent_id, status, currency, amount_cents, artifact_hash, page_count, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+	`, intent.ID, intent.UserID, intent.LetterID, intent.ArtifactID, intent.IdempotencyKey, intent.Provider, intent.ProviderIntentID, intent.Status, intent.Currency, intent.AmountCents, intent.ArtifactHash, intent.PageCount, intent.CreatedAt, intent.UpdatedAt)
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.PaymentIntent{}, storage.ErrConflict
+		}
+		return domain.PaymentIntent{}, err
+	}
+	return intent, nil
+}
+
+func (s *Store) GetPaymentIntent(ctx context.Context, id domain.PaymentIntentID) (domain.PaymentIntent, error) {
+	return s.getPaymentIntent(ctx, `
+		SELECT id, user_id, letter_id, rendered_artifact_id, idempotency_key, provider, provider_intent_id, status, currency, amount_cents, artifact_hash, page_count, created_at, updated_at
+		FROM payment_intents
+		WHERE id = $1
+	`, id)
+}
+
+func (s *Store) GetPaymentIntentByIdempotencyKey(ctx context.Context, userID domain.UserID, idempotencyKey string) (domain.PaymentIntent, error) {
+	idempotencyKey = strings.TrimSpace(idempotencyKey)
+	if userID == "" || idempotencyKey == "" {
+		return domain.PaymentIntent{}, storage.ErrInvalidArgument
+	}
+
+	return s.getPaymentIntent(ctx, `
+		SELECT id, user_id, letter_id, rendered_artifact_id, idempotency_key, provider, provider_intent_id, status, currency, amount_cents, artifact_hash, page_count, created_at, updated_at
+		FROM payment_intents
+		WHERE user_id = $1
+		  AND idempotency_key = $2
+	`, userID, idempotencyKey)
+}
+
+func (s *Store) getPaymentIntent(ctx context.Context, query string, args ...any) (domain.PaymentIntent, error) {
+	var intent domain.PaymentIntent
+	err := s.db.QueryRowContext(ctx, query, args...).Scan(
+		&intent.ID,
+		&intent.UserID,
+		&intent.LetterID,
+		&intent.ArtifactID,
+		&intent.IdempotencyKey,
+		&intent.Provider,
+		&intent.ProviderIntentID,
+		&intent.Status,
+		&intent.Currency,
+		&intent.AmountCents,
+		&intent.ArtifactHash,
+		&intent.PageCount,
+		&intent.CreatedAt,
+		&intent.UpdatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.PaymentIntent{}, storage.ErrNotFound
+	}
+	if err != nil {
+		return domain.PaymentIntent{}, err
+	}
+	return intent, nil
+}
+
 func (s *Store) AppendMailEvent(ctx context.Context, event domain.MailEvent) (domain.MailEvent, error) {
 	if event.LetterID == "" || event.Type == "" {
 		return domain.MailEvent{}, storage.ErrInvalidArgument

@@ -145,15 +145,22 @@ Slice 4: pricing, payment, and review foundation.
   artifact hashes.
 - Added an explicit TUI review step: preview shows price, first `ctrl+s` moves
   to review, second `ctrl+s` creates the fake payment intent.
+- Added durable payment intent domain/storage primitives with in-memory and
+  Postgres implementations.
+- Added `migrations/0004_payment_intents.sql` and verified it against the local
+  Docker Postgres contract suite.
+- Changed live SSH sessions to use persistent checkout: identified users now
+  save a letter, store the rendered PDF artifact, and record a payment intent
+  under an idempotency key.
 
 ## Next Slice
 
 Continue Slice 4: payment hardening and real-provider readiness.
 
-- Persist payment intents and connect them to saved letters/rendered artifacts.
-- Add idempotency keys for checkout creation and eventual send submission.
 - Add Stripe-shaped request/response interfaces and webhook event ingestion
   behind the payment provider boundary.
+- Add payment-intent status update storage for webhook processing.
+- Add idempotency keys for eventual final send submission.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment
   boundary.
 - Keep Postgres `BYTEA` artifact storage for local/invite beta; revisit

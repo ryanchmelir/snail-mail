@@ -182,6 +182,42 @@ func TestCtrlSFromReviewCreatesPaymentIntentAndTransitionsToSent(t *testing.T) {
 	}
 }
 
+func TestCtrlSFromReviewPersistsPaymentIntentForIdentifiedUser(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithCheckoutService(app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), app.NewFakePaymentProvider())),
+	)
+	m.step = stepReview
+	fillCompleteDraft(m)
+	m.sendReview = m.buildSendReview()
+
+	updateForTest(t, m, controlKey(tea.KeyCtrlS))
+	if m.step != stepSent {
+		t.Fatalf("step after ctrl+s = %v, want %v", m.step, stepSent)
+	}
+	if m.checkoutReview.StoredPaymentIntent.ID == "" {
+		t.Fatal("stored payment intent should be populated")
+	}
+
+	got, err := store.GetPaymentIntent(context.Background(), m.checkoutReview.StoredPaymentIntent.ID)
+	if err != nil {
+		t.Fatalf("get payment intent: %v", err)
+	}
+	if got.UserID != user.ID {
+		t.Fatalf("payment user = %s, want %s", got.UserID, user.ID)
+	}
+	if view := m.View(); !strings.Contains(view, "Stored:") {
+		t.Fatalf("sent view missing stored payment id: %q", view)
+	}
+}
+
 func TestPreviewUsesRenderArtifactMetadata(t *testing.T) {
 	m := newTestModel()
 	m.step = stepPreview

@@ -193,7 +193,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.step = stepReview
 				return m, nil
 			case stepReview:
-				review, err := m.checkoutService.CreatePaymentIntent(context.Background(), m.draftInput())
+				review, err := m.checkoutService.CreatePaymentIntentForUser(
+					context.Background(),
+					m.userID,
+					m.checkoutIdempotencyKey(),
+					m.draftInput(),
+				)
 				if err != nil {
 					m.checkoutStatus = "checkout failed"
 					return m, nil
@@ -412,12 +417,16 @@ func (m *Model) sentText() string {
 	if intent.ID == "" {
 		return "Payment intent unavailable.\n\nSend is still stubbed."
 	}
-	return fmt.Sprintf(
+	text := fmt.Sprintf(
 		"Payment intent ready (fake).\n\nIntent: %s\nAmount: %s\nStatus: %s\n\nSend is still stubbed.",
 		intent.ID,
 		intent.Amount.Display(),
 		intent.Status,
 	)
+	if m.checkoutReview.StoredPaymentIntent.ID != "" {
+		text += fmt.Sprintf("\n\nStored: %s", m.checkoutReview.StoredPaymentIntent.ID)
+	}
+	return text
 }
 
 func shortHash(hash string) string {
@@ -444,6 +453,14 @@ func (m *Model) previewLineLimit(preview app.DraftPreview) int {
 	chromeLines := 8
 	available := m.height - fixedPreviewLines - chromeLines
 	return clamp(available, 2, 14)
+}
+
+func (m *Model) checkoutIdempotencyKey() string {
+	review := m.sendReview
+	if review.Preview.Artifact.ContentHash == "" {
+		review = m.buildSendReview()
+	}
+	return app.DefaultCheckoutIdempotencyKey(m.userID, review.Preview.Artifact.ContentHash)
 }
 
 func (m *Model) movePreviewPage(delta int) {

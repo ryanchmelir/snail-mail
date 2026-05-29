@@ -222,10 +222,13 @@ Resolved so far:
   TUI to storage.
 - Preview now shows a price quote, and `ctrl+s` moves through an explicit review
   step before creating a fake payment intent.
+- Identified sessions now persist fake payment intents with checkout
+  idempotency keys and references to saved letters/rendered artifacts.
 
 Still open:
 
-- Fake payment intents are not persisted yet and have no idempotency key.
+- Fake payment intents still need persisted status updates for webhook-style
+  processing.
 - The body preview now budgets lines for short terminals, but it is not a full
   scrollable viewport.
 - Identity now has durable storage primitives and optional invite enforcement,
@@ -561,9 +564,12 @@ Production readiness checks:
   hashes.
 - Completed: add explicit TUI review/confirm screen before fake payment intent
   creation.
-- Remaining: persist payment intents and connect them to saved letters/rendered
+- Completed: persist payment intents connected to saved letters and rendered
   artifacts.
-- Remaining: add idempotency keys around checkout creation and final send.
+- Completed: add checkout idempotency keys for persistent payment-intent
+  creation.
+- Remaining: add persisted payment status updates for webhook processing.
+- Remaining: add idempotency keys around final send.
 - Remaining: add Stripe-shaped provider implementation and webhook ingestion.
 
 ### Slice 5: Fulfillment

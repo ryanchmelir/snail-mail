@@ -13,13 +13,16 @@ const (
 )
 
 type PaymentIntentRequest struct {
-	Amount       Money
-	ArtifactHash string
-	PageCount    int
+	Amount         Money
+	IdempotencyKey string
+	ArtifactID     string
+	ArtifactHash   string
+	PageCount      int
 }
 
 type PaymentIntent struct {
 	ID           string
+	Provider     string
 	Amount       Money
 	Status       PaymentIntentStatus
 	ArtifactHash string
@@ -50,6 +53,7 @@ func (p *FakePaymentProvider) CreatePaymentIntent(ctx context.Context, request P
 	p.next++
 	return PaymentIntent{
 		ID:           fmt.Sprintf("pi_fake_%06d", p.next),
+		Provider:     "fake",
 		Amount:       request.Amount,
 		Status:       PaymentIntentRequiresConfirmation,
 		ArtifactHash: request.ArtifactHash,

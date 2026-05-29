@@ -21,6 +21,7 @@ type Store struct {
 	nextEventID    int
 	nextInviteID   int
 	nextArtifactID int
+	nextPaymentID  int
 
 	users                map[domain.UserID]domain.User
 	identities           map[string]domain.SSHIdentity
@@ -29,6 +30,9 @@ type Store struct {
 	letters              map[domain.LetterID]domain.Letter
 	artifacts            map[domain.RenderedArtifactID]domain.RenderedArtifact
 	artifactByLetterHash map[string]domain.RenderedArtifactID
+	paymentIntents       map[domain.PaymentIntentID]domain.PaymentIntent
+	paymentByUserKey     map[string]domain.PaymentIntentID
+	paymentByProviderID  map[string]domain.PaymentIntentID
 	events               map[domain.LetterID][]domain.MailEvent
 }
 
@@ -54,6 +58,9 @@ func NewStoreWithClock(now func() time.Time) *Store {
 		letters:              make(map[domain.LetterID]domain.Letter),
 		artifacts:            make(map[domain.RenderedArtifactID]domain.RenderedArtifact),
 		artifactByLetterHash: make(map[string]domain.RenderedArtifactID),
+		paymentIntents:       make(map[domain.PaymentIntentID]domain.PaymentIntent),
+		paymentByUserKey:     make(map[string]domain.PaymentIntentID),
+		paymentByProviderID:  make(map[string]domain.PaymentIntentID),
 		events:               make(map[domain.LetterID][]domain.MailEvent),
 	}
 }
@@ -402,6 +409,98 @@ func (s *Store) GetRenderedArtifact(ctx context.Context, id domain.RenderedArtif
 	return artifact.Clone(), nil
 }
 
+func (s *Store) CreatePaymentIntent(ctx context.Context, intent domain.PaymentIntent) (domain.PaymentIntent, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.PaymentIntent{}, err
+	}
+	if !intent.Valid() {
+		return domain.PaymentIntent{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.users[intent.UserID]; !ok {
+		return domain.PaymentIntent{}, storage.ErrNotFound
+	}
+	letter, ok := s.letters[intent.LetterID]
+	if !ok {
+		return domain.PaymentIntent{}, storage.ErrNotFound
+	}
+	if letter.UserID != intent.UserID {
+		return domain.PaymentIntent{}, storage.ErrInvalidArgument
+	}
+	artifact, ok := s.artifacts[intent.ArtifactID]
+	if !ok {
+		return domain.PaymentIntent{}, storage.ErrNotFound
+	}
+	if artifact.UserID != intent.UserID || artifact.LetterID != intent.LetterID {
+		return domain.PaymentIntent{}, storage.ErrInvalidArgument
+	}
+	if artifact.ContentHash != intent.ArtifactHash {
+		return domain.PaymentIntent{}, storage.ErrInvalidArgument
+	}
+
+	userKey := paymentUserKey(intent.UserID, intent.IdempotencyKey)
+	if _, ok := s.paymentByUserKey[userKey]; ok {
+		return domain.PaymentIntent{}, storage.ErrConflict
+	}
+	providerKey := paymentProviderKey(intent.Provider, intent.ProviderIntentID)
+	if _, ok := s.paymentByProviderID[providerKey]; ok {
+		return domain.PaymentIntent{}, storage.ErrConflict
+	}
+	if intent.ID != "" {
+		if _, ok := s.paymentIntents[intent.ID]; ok {
+			return domain.PaymentIntent{}, storage.ErrConflict
+		}
+	} else {
+		s.nextPaymentID++
+		intent.ID = domain.PaymentIntentID(formatID("payment", s.nextPaymentID))
+	}
+
+	now := s.now()
+	intent.CreatedAt = now
+	intent.UpdatedAt = now
+
+	s.paymentIntents[intent.ID] = intent
+	s.paymentByUserKey[userKey] = intent.ID
+	s.paymentByProviderID[providerKey] = intent.ID
+	return intent, nil
+}
+
+func (s *Store) GetPaymentIntent(ctx context.Context, id domain.PaymentIntentID) (domain.PaymentIntent, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.PaymentIntent{}, err
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	intent, ok := s.paymentIntents[id]
+	if !ok {
+		return domain.PaymentIntent{}, storage.ErrNotFound
+	}
+	return intent, nil
+}
+
+func (s *Store) GetPaymentIntentByIdempotencyKey(ctx context.Context, userID domain.UserID, idempotencyKey string) (domain.PaymentIntent, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.PaymentIntent{}, err
+	}
+	if userID == "" || strings.TrimSpace(idempotencyKey) == "" {
+		return domain.PaymentIntent{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	id, ok := s.paymentByUserKey[paymentUserKey(userID, idempotencyKey)]
+	if !ok {
+		return domain.PaymentIntent{}, storage.ErrNotFound
+	}
+	return s.paymentIntents[id], nil
+}
+
 func (s *Store) AppendMailEvent(ctx context.Context, event domain.MailEvent) (domain.MailEvent, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.MailEvent{}, err
@@ -460,4 +559,12 @@ func normalizeFingerprint(fingerprint string) string {
 
 func artifactStorageKey(letterID domain.LetterID, contentHash string) string {
 	return string(letterID) + "\x00" + contentHash
+}
+
+func paymentUserKey(userID domain.UserID, idempotencyKey string) string {
+	return string(userID) + "\x00" + strings.TrimSpace(idempotencyKey)
+}
+
+func paymentProviderKey(provider, providerIntentID string) string {
+	return strings.TrimSpace(provider) + "\x00" + strings.TrimSpace(providerIntentID)
 }

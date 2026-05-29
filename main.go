@@ -50,6 +50,7 @@ func main() {
 
 	identityService := app.NewIdentityService(store)
 	draftService := app.NewDraftService(store)
+	checkoutService := app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), app.NewFakePaymentProvider())
 	inviteService := app.NewInviteService(store)
 	if err := inviteService.BootstrapCodes(context.Background(), envCSV("SNAILMAIL_INVITE_CODES")); err != nil {
 		log.Fatal(err)
@@ -64,7 +65,10 @@ func main() {
 		}),
 		wish.WithMiddleware(
 			bubbletea.Middleware(func(s ssh.Session) (tea.Model, []tea.ProgramOption) {
-				opts := []tui.Option{tui.WithDraftService(draftService)}
+				opts := []tui.Option{
+					tui.WithDraftService(draftService),
+					tui.WithCheckoutService(checkoutService),
+				}
 				inviteCode := ""
 				if invitePolicy.Required {
 					inviteCode = app.InviteCodeFromSSHUser(s.User())

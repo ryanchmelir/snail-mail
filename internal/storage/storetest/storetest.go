@@ -262,6 +262,79 @@ func Run(t *testing.T, factory Factory) {
 		}
 	})
 
+	t.Run("payment intent lifecycle", func(t *testing.T) {
+		store := factory(t)
+		ctx := context.Background()
+
+		user, err := store.CreateUser(ctx)
+		if err != nil {
+			t.Fatalf("create user: %v", err)
+		}
+
+		letter := domain.NewLetterDraft("Ada", "Grace", domain.NewAddress("123 Main St"), "Hello from checkout")
+		letter.UserID = user.ID
+		letter, err = store.SaveLetter(ctx, letter)
+		if err != nil {
+			t.Fatalf("save letter: %v", err)
+		}
+
+		pdf := render.RenderPDFLetter(letter, render.PDFOptions{})
+		artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedArtifact(
+			letter,
+			pdf.Format,
+			pdf.ContentHash,
+			pdf.PageCount,
+			pdf.Content,
+			render.PreviewLines(pdf, 6),
+		))
+		if err != nil {
+			t.Fatalf("create artifact: %v", err)
+		}
+
+		intent := domain.NewPaymentIntent(user.ID, letter.ID, artifact.ID, "checkout-"+artifact.ContentHash)
+		intent.Provider = "fake"
+		intent.ProviderIntentID = "pi_fake_contract"
+		intent.Status = domain.PaymentIntentRequiresConfirmation
+		intent.Currency = "USD"
+		intent.AmountCents = 299
+		intent.ArtifactHash = artifact.ContentHash
+		intent.PageCount = artifact.PageCount
+
+		intent, err = store.CreatePaymentIntent(ctx, intent)
+		if err != nil {
+			t.Fatalf("create payment intent: %v", err)
+		}
+		if intent.ID == "" {
+			t.Fatal("payment intent id should be assigned")
+		}
+		if intent.CreatedAt.IsZero() || intent.UpdatedAt.IsZero() {
+			t.Fatal("payment intent timestamps should be assigned")
+		}
+
+		got, err := store.GetPaymentIntent(ctx, intent.ID)
+		if err != nil {
+			t.Fatalf("get payment intent: %v", err)
+		}
+		if got.ProviderIntentID != "pi_fake_contract" {
+			t.Fatalf("provider intent id = %q", got.ProviderIntentID)
+		}
+		got, err = store.GetPaymentIntentByIdempotencyKey(ctx, user.ID, intent.IdempotencyKey)
+		if err != nil {
+			t.Fatalf("get payment intent by idempotency key: %v", err)
+		}
+		if got.ID != intent.ID {
+			t.Fatalf("intent id = %s, want %s", got.ID, intent.ID)
+		}
+
+		duplicate := intent
+		duplicate.ID = ""
+		duplicate.ProviderIntentID = "pi_fake_contract_retry"
+		_, err = store.CreatePaymentIntent(ctx, duplicate)
+		if !errors.Is(err, storage.ErrConflict) {
+			t.Fatalf("duplicate idempotency error = %v, want ErrConflict", err)
+		}
+	})
+
 	t.Run("cross-user draft overwrite rejected", func(t *testing.T) {
 		store := factory(t)
 		ctx := context.Background()

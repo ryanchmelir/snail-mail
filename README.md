@@ -15,7 +15,7 @@ An SSH-only terminal UI that turns keystrokes into **real USPS mail**.
 - Initial deterministic PDF render artifact with page count, word count, byte
   count, content hash, and terminal preview
 - Immutable rendered artifact storage in memory and Postgres
-- Price quote and fake payment-intent review flow
+- Price quote and durable fake payment-intent review flow with idempotency
 - Final mail submission is currently **stubbed** (no real Stripe + no mail API
   yet)
 
@@ -42,7 +42,8 @@ To preview the current rendering and payment-review work, compose a longer
 letter and advance to the preview screen. The preview shows PDF artifact
 metadata, generated page text, and a price quote; use left/right arrows to move
 between pages, then `ctrl+s` to review and `ctrl+s` again to create a fake
-payment intent.
+payment intent. When connected with an SSH key, the fake payment intent is
+persisted with the saved letter and rendered artifact.
 
 The local server accepts any SSH public key and uses its SHA256 fingerprint as a
 temporary account identity. If your SSH client has no key to offer, create one
@@ -74,9 +75,10 @@ The server stores an SSH host key at `.ssh/snailmail_ed25519` (created by Wish o
 
 ## Next slices (suggested)
 
-- Pricing and fake Stripe provider boundary for the paid send review flow
+- Stripe-shaped provider and webhook ingestion behind the existing payment
+  boundary
 - Address validation and correction UX
-- Real Stripe Payment Intent + webhook handling
+- Idempotent final send submission
 - Integrate a mail provider, likely Lob first
 - Invite creation and mailed invite fulfillment
 

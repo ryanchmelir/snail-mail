@@ -5,6 +5,9 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/ryanchmelir/snail-mail/internal/storage"
+	"github.com/ryanchmelir/snail-mail/internal/storage/memory"
 )
 
 func TestCheckoutServiceCreatesFakePaymentIntentFromRenderedArtifact(t *testing.T) {
@@ -40,5 +43,79 @@ func TestCheckoutServiceRejectsIncompleteDraft(t *testing.T) {
 	_, err := service.CreatePaymentIntent(context.Background(), DraftInput{})
 	if !errors.Is(err, ErrIncompleteDraft) {
 		t.Fatalf("error = %v, want ErrIncompleteDraft", err)
+	}
+}
+
+func TestCheckoutServicePersistsPaymentIntentIdempotently(t *testing.T) {
+	store := memory.NewStore()
+	payments := NewFakePaymentProvider()
+	service := NewPersistentCheckoutService(store, DefaultPricingPolicy(), payments)
+	ctx := context.Background()
+
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+
+	input := DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 Main St",
+		Body:     "Hello from a durable checkout.",
+	}
+
+	first, err := service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", input)
+	if err != nil {
+		t.Fatalf("create first payment intent: %v", err)
+	}
+	if first.StoredPaymentIntent.ID == "" {
+		t.Fatal("stored payment intent id should be assigned")
+	}
+	if first.StoredPaymentIntent.LetterID == "" || first.StoredPaymentIntent.ArtifactID == "" {
+		t.Fatal("payment intent should reference saved letter and artifact")
+	}
+	if first.StoredPaymentIntent.ProviderIntentID != "pi_fake_000001" {
+		t.Fatalf("provider intent id = %q", first.StoredPaymentIntent.ProviderIntentID)
+	}
+
+	second, err := service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", input)
+	if err != nil {
+		t.Fatalf("create second payment intent: %v", err)
+	}
+	if second.StoredPaymentIntent.ID != first.StoredPaymentIntent.ID {
+		t.Fatalf("second stored intent = %s, want %s", second.StoredPaymentIntent.ID, first.StoredPaymentIntent.ID)
+	}
+	if second.PaymentIntent.ID != "pi_fake_000001" {
+		t.Fatalf("second provider intent = %s, want pi_fake_000001", second.PaymentIntent.ID)
+	}
+
+	got, err := store.GetPaymentIntentByIdempotencyKey(ctx, user.ID, "checkout-key")
+	if err != nil {
+		t.Fatalf("get payment intent by idempotency key: %v", err)
+	}
+	if got.ID != first.StoredPaymentIntent.ID {
+		t.Fatalf("stored id = %s, want %s", got.ID, first.StoredPaymentIntent.ID)
+	}
+}
+
+func TestCheckoutServiceRejectsIdempotencyKeyReuseWithDifferentArtifact(t *testing.T) {
+	store := memory.NewStore()
+	service := NewPersistentCheckoutService(store, DefaultPricingPolicy(), NewFakePaymentProvider())
+	ctx := context.Background()
+
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+
+	input := DraftInput{FromName: "Ada", ToName: "Grace", Address: "123 Main St", Body: "First body"}
+	if _, err := service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", input); err != nil {
+		t.Fatalf("create first payment intent: %v", err)
+	}
+
+	input.Body = "Different body"
+	_, err = service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", input)
+	if !errors.Is(err, storage.ErrConflict) {
+		t.Fatalf("error = %v, want ErrConflict", err)
 	}
 }
