@@ -22,6 +22,11 @@ type Store struct {
 
 var _ storage.Store = (*Store)(nil)
 
+const (
+	fulfillmentSubmissionSelectColumns = "id, user_id, letter_id, rendered_artifact_id, payment_intent_id, idempotency_key, provider, provider_submission_id, status, failure_code, failure_message, attempt_count, created_at, updated_at, last_attempt_at, next_attempt_at, lease_owner, lease_expires_at, submitted_at, accepted_at, mailed_at, cancelled_at"
+	fulfillmentSubmissionReturnColumns = "f.id, f.user_id, f.letter_id, f.rendered_artifact_id, f.payment_intent_id, f.idempotency_key, f.provider, f.provider_submission_id, f.status, f.failure_code, f.failure_message, f.attempt_count, f.created_at, f.updated_at, f.last_attempt_at, f.next_attempt_at, f.lease_owner, f.lease_expires_at, f.submitted_at, f.accepted_at, f.mailed_at, f.cancelled_at"
+)
+
 func NewStore(db *sql.DB) *Store {
 	return NewStoreWithClock(db, func() time.Time {
 		return time.Now().UTC()
@@ -976,9 +981,9 @@ func (s *Store) CreateFulfillmentSubmission(ctx context.Context, submission doma
 	stampFulfillmentStatus(&submission, now)
 
 	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO fulfillment_submissions (id, user_id, letter_id, rendered_artifact_id, payment_intent_id, idempotency_key, provider, provider_submission_id, status, failure_code, failure_message, created_at, updated_at, submitted_at, accepted_at, mailed_at, cancelled_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-	`, submission.ID, submission.UserID, submission.LetterID, submission.ArtifactID, submission.PaymentIntentID, submission.IdempotencyKey, submission.Provider, submission.ProviderSubmissionID, submission.Status, submission.FailureCode, submission.FailureMessage, submission.CreatedAt, submission.UpdatedAt, submission.SubmittedAt, submission.AcceptedAt, submission.MailedAt, submission.CancelledAt)
+		INSERT INTO fulfillment_submissions (id, user_id, letter_id, rendered_artifact_id, payment_intent_id, idempotency_key, provider, provider_submission_id, status, failure_code, failure_message, attempt_count, created_at, updated_at, last_attempt_at, next_attempt_at, lease_owner, lease_expires_at, submitted_at, accepted_at, mailed_at, cancelled_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
+	`, submission.ID, submission.UserID, submission.LetterID, submission.ArtifactID, submission.PaymentIntentID, submission.IdempotencyKey, submission.Provider, submission.ProviderSubmissionID, submission.Status, submission.FailureCode, submission.FailureMessage, submission.AttemptCount, submission.CreatedAt, submission.UpdatedAt, submission.LastAttemptAt, submission.NextAttemptAt, submission.LeaseOwner, submission.LeaseExpiresAt, submission.SubmittedAt, submission.AcceptedAt, submission.MailedAt, submission.CancelledAt)
 	if err != nil {
 		if isConstraintError(err) {
 			return domain.FulfillmentSubmission{}, storage.ErrConflict
@@ -993,7 +998,7 @@ func (s *Store) GetFulfillmentSubmission(ctx context.Context, id domain.Fulfillm
 		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
 	}
 	return s.getFulfillmentSubmission(ctx, `
-		SELECT id, user_id, letter_id, rendered_artifact_id, payment_intent_id, idempotency_key, provider, provider_submission_id, status, failure_code, failure_message, created_at, updated_at, submitted_at, accepted_at, mailed_at, cancelled_at
+		SELECT `+fulfillmentSubmissionSelectColumns+`
 		FROM fulfillment_submissions
 		WHERE id = $1
 	`, id)
@@ -1005,7 +1010,7 @@ func (s *Store) GetFulfillmentSubmissionByIdempotencyKey(ctx context.Context, us
 		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
 	}
 	return s.getFulfillmentSubmission(ctx, `
-		SELECT id, user_id, letter_id, rendered_artifact_id, payment_intent_id, idempotency_key, provider, provider_submission_id, status, failure_code, failure_message, created_at, updated_at, submitted_at, accepted_at, mailed_at, cancelled_at
+		SELECT `+fulfillmentSubmissionSelectColumns+`
 		FROM fulfillment_submissions
 		WHERE user_id = $1
 		  AND idempotency_key = $2
@@ -1019,7 +1024,7 @@ func (s *Store) GetFulfillmentSubmissionByProviderID(ctx context.Context, provid
 		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
 	}
 	return s.getFulfillmentSubmission(ctx, `
-		SELECT id, user_id, letter_id, rendered_artifact_id, payment_intent_id, idempotency_key, provider, provider_submission_id, status, failure_code, failure_message, created_at, updated_at, submitted_at, accepted_at, mailed_at, cancelled_at
+		SELECT `+fulfillmentSubmissionSelectColumns+`
 		FROM fulfillment_submissions
 		WHERE provider = $1
 		  AND provider_submission_id = $2
@@ -1034,7 +1039,7 @@ func (s *Store) GetFulfillmentSubmissionByLetter(ctx context.Context, letterID d
 		return domain.FulfillmentSubmission{}, err
 	}
 	return s.getFulfillmentSubmission(ctx, `
-		SELECT id, user_id, letter_id, rendered_artifact_id, payment_intent_id, idempotency_key, provider, provider_submission_id, status, failure_code, failure_message, created_at, updated_at, submitted_at, accepted_at, mailed_at, cancelled_at
+		SELECT `+fulfillmentSubmissionSelectColumns+`
 		FROM fulfillment_submissions
 		WHERE letter_id = $1
 		ORDER BY
@@ -1064,7 +1069,7 @@ func (s *Store) ListFulfillmentSubmissionsByStatus(ctx context.Context, statuses
 	args = append(args, limit)
 
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, user_id, letter_id, rendered_artifact_id, payment_intent_id, idempotency_key, provider, provider_submission_id, status, failure_code, failure_message, created_at, updated_at, submitted_at, accepted_at, mailed_at, cancelled_at
+		SELECT `+fulfillmentSubmissionSelectColumns+`
 		FROM fulfillment_submissions
 		WHERE status IN (`+strings.Join(placeholders, ", ")+`)
 		ORDER BY created_at ASC, id ASC
@@ -1087,6 +1092,141 @@ func (s *Store) ListFulfillmentSubmissionsByStatus(ctx context.Context, statuses
 		return nil, err
 	}
 	return submissions, nil
+}
+
+func (s *Store) ClaimFulfillmentSubmissions(ctx context.Context, statuses []domain.FulfillmentSubmissionStatus, owner string, leaseDuration time.Duration, limit int) ([]domain.FulfillmentSubmission, error) {
+	owner = strings.TrimSpace(owner)
+	if len(statuses) == 0 || owner == "" || leaseDuration <= 0 {
+		return nil, storage.ErrInvalidArgument
+	}
+	if limit <= 0 {
+		limit = 100
+	}
+	placeholders := make([]string, 0, len(statuses))
+	args := make([]any, 0, len(statuses)+4)
+	for i, status := range statuses {
+		if !status.Valid() {
+			return nil, storage.ErrInvalidArgument
+		}
+		placeholders = append(placeholders, fmt.Sprintf("$%d", i+1))
+		args = append(args, status)
+	}
+	now := s.now()
+	ownerIndex := len(args) + 1
+	expiresIndex := len(args) + 2
+	nowIndex := len(args) + 3
+	limitIndex := len(args) + 4
+	args = append(args, owner, now.Add(leaseDuration), now, limit)
+
+	rows, err := s.db.QueryContext(ctx, `
+		WITH claimed AS (
+			SELECT id
+			FROM fulfillment_submissions
+			WHERE status IN (`+strings.Join(placeholders, ", ")+`)
+			  AND (next_attempt_at IS NULL OR next_attempt_at <= $`+fmt.Sprint(nowIndex)+`)
+			  AND (lease_expires_at IS NULL OR lease_expires_at <= $`+fmt.Sprint(nowIndex)+`)
+			ORDER BY created_at ASC, id ASC
+			FOR UPDATE SKIP LOCKED
+			LIMIT $`+fmt.Sprint(limitIndex)+`
+		)
+		UPDATE fulfillment_submissions f
+		SET lease_owner = $`+fmt.Sprint(ownerIndex)+`,
+			lease_expires_at = $`+fmt.Sprint(expiresIndex)+`,
+			updated_at = $`+fmt.Sprint(nowIndex)+`
+		FROM claimed
+		WHERE f.id = claimed.id
+		RETURNING `+fulfillmentSubmissionReturnColumns+`
+	`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var submissions []domain.FulfillmentSubmission
+	for rows.Next() {
+		submission, err := scanFulfillmentSubmission(rows)
+		if err != nil {
+			return nil, err
+		}
+		submissions = append(submissions, submission)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return submissions, nil
+}
+
+func (s *Store) MarkFulfillmentSubmissionAttempted(ctx context.Context, id domain.FulfillmentSubmissionID, owner string) (domain.FulfillmentSubmission, error) {
+	owner = strings.TrimSpace(owner)
+	if id == "" || owner == "" {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+	now := s.now()
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE fulfillment_submissions
+		SET attempt_count = attempt_count + 1,
+			last_attempt_at = $3,
+			updated_at = $3
+		WHERE id = $1
+		  AND lease_owner = $2
+		  AND lease_expires_at > $3
+		  AND status = $4
+	`, id, owner, now, domain.FulfillmentStatusPending)
+	if err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	if rows == 0 {
+		if _, getErr := s.GetFulfillmentSubmission(ctx, id); errors.Is(getErr, storage.ErrNotFound) {
+			return domain.FulfillmentSubmission{}, storage.ErrNotFound
+		} else if getErr != nil {
+			return domain.FulfillmentSubmission{}, getErr
+		}
+		return domain.FulfillmentSubmission{}, storage.ErrConflict
+	}
+	return s.GetFulfillmentSubmission(ctx, id)
+}
+
+func (s *Store) ScheduleFulfillmentSubmissionRetry(ctx context.Context, id domain.FulfillmentSubmissionID, owner string, nextAttemptAt time.Time, failureCode string, failureMessage string) (domain.FulfillmentSubmission, error) {
+	owner = strings.TrimSpace(owner)
+	failureCode = strings.TrimSpace(failureCode)
+	failureMessage = strings.TrimSpace(failureMessage)
+	if id == "" || owner == "" || nextAttemptAt.IsZero() {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+	now := s.now()
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE fulfillment_submissions
+		SET next_attempt_at = $4,
+			lease_owner = '',
+			lease_expires_at = NULL,
+			failure_code = $5,
+			failure_message = $6,
+			updated_at = $3
+		WHERE id = $1
+		  AND status = $7
+		  AND lease_owner = $2
+		  AND lease_expires_at > $3
+	`, id, owner, now, nextAttemptAt, failureCode, failureMessage, domain.FulfillmentStatusPending)
+	if err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	if rows == 0 {
+		if _, getErr := s.GetFulfillmentSubmission(ctx, id); errors.Is(getErr, storage.ErrNotFound) {
+			return domain.FulfillmentSubmission{}, storage.ErrNotFound
+		} else if getErr != nil {
+			return domain.FulfillmentSubmission{}, getErr
+		}
+		return domain.FulfillmentSubmission{}, storage.ErrConflict
+	}
+	return s.GetFulfillmentSubmission(ctx, id)
 }
 
 func (s *Store) UpdateFulfillmentSubmissionStatus(ctx context.Context, id domain.FulfillmentSubmissionID, status domain.FulfillmentSubmissionStatus, providerSubmissionID string, failureCode string, failureMessage string) (domain.FulfillmentSubmission, error) {
@@ -1116,6 +1256,9 @@ func (s *Store) UpdateFulfillmentSubmissionStatus(ctx context.Context, id domain
 			failure_code = $4,
 			failure_message = $5,
 			updated_at = $6,
+			next_attempt_at = NULL,
+			lease_owner = '',
+			lease_expires_at = NULL,
 			submitted_at = COALESCE(submitted_at, $7),
 			accepted_at = COALESCE(accepted_at, $8),
 			mailed_at = COALESCE(mailed_at, $9),
@@ -1489,11 +1632,14 @@ func (s *Store) getFulfillmentSubmission(ctx context.Context, query string, args
 
 func scanFulfillmentSubmission(scanner rowScanner) (domain.FulfillmentSubmission, error) {
 	var (
-		submission domain.FulfillmentSubmission
-		submitted  sql.NullTime
-		accepted   sql.NullTime
-		mailed     sql.NullTime
-		cancelled  sql.NullTime
+		submission   domain.FulfillmentSubmission
+		lastAttempt  sql.NullTime
+		nextAttempt  sql.NullTime
+		leaseExpires sql.NullTime
+		submitted    sql.NullTime
+		accepted     sql.NullTime
+		mailed       sql.NullTime
+		cancelled    sql.NullTime
 	)
 	err := scanner.Scan(
 		&submission.ID,
@@ -1507,8 +1653,13 @@ func scanFulfillmentSubmission(scanner rowScanner) (domain.FulfillmentSubmission
 		&submission.Status,
 		&submission.FailureCode,
 		&submission.FailureMessage,
+		&submission.AttemptCount,
 		&submission.CreatedAt,
 		&submission.UpdatedAt,
+		&lastAttempt,
+		&nextAttempt,
+		&submission.LeaseOwner,
+		&leaseExpires,
 		&submitted,
 		&accepted,
 		&mailed,
@@ -1516,6 +1667,15 @@ func scanFulfillmentSubmission(scanner rowScanner) (domain.FulfillmentSubmission
 	)
 	if err != nil {
 		return domain.FulfillmentSubmission{}, err
+	}
+	if lastAttempt.Valid {
+		submission.LastAttemptAt = &lastAttempt.Time
+	}
+	if nextAttempt.Valid {
+		submission.NextAttemptAt = &nextAttempt.Time
+	}
+	if leaseExpires.Valid {
+		submission.LeaseExpiresAt = &leaseExpires.Time
 	}
 	if submitted.Valid {
 		submission.SubmittedAt = &submitted.Time

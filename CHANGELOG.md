@@ -128,6 +128,17 @@
 - Added `migrations/0011_fulfillment_unknown_active_index.sql` so databases
   that already applied `0009_fulfillment.sql` keep `submission_unknown`
   submissions inside the active per-letter uniqueness rule.
+- Added `migrations/0012_fulfillment_worker_ops.sql` for fulfillment attempt
+  counts, retry due-times, and worker lease fields.
+- Added storage-backed fulfillment worker claims, retry scheduling, and
+  exponential backoff policy.
+- Added an app-layer `submission_unknown` recovery boundary for
+  post-reconciliation retry release or manual failure.
+- Added `docs/fulfillment-worker-operations.md` to define lease behavior,
+  retry scheduling, and provider-reconciliation-first handling for
+  `submission_unknown`.
+- Added `docs/fulfillment-unknown-recovery.md` to document unknown-submission
+  recovery policy and non-goals.
 - Added first-party checkout-link and fulfillment variables to `.env.example`
   so local setup matches the new runtime surfaces.
 - Added TUI payment status refresh/polling after checkout creation, including
@@ -200,6 +211,12 @@
 - Changed fulfillment submission error handling so ambiguous provider/network
   errors become nonterminal `submission_unknown` outcomes and keep letters
   queued for recovery instead of marking them terminally failed.
+- Changed `cmd/snailmail-worker` to claim due pending submissions with leases
+  before submitting and to schedule retryable pending errors through shared
+  storage.
+- Changed fulfillment workers to validate provider submit config before
+  claiming rows, and clarified `attempt_count` as claimed worker submission
+  attempts rather than provider webhook updates.
 
 ### Fixed
 
@@ -223,6 +240,8 @@
 - Kept the TUI shell height stable across welcome, account, and preview tabs.
 - Prevented checkout resume from stealing focus when the user already has a
   complete draft ready for review.
+- Prevented duplicate fulfillment workers from claiming and submitting the same
+  pending fulfillment submission concurrently.
 
 ### Verified
 

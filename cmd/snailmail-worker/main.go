@@ -2,14 +2,13 @@ package main
 
 import (
 	"context"
-	"errors"
 	"log"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/ryanchmelir/snail-mail/internal/app"
-	"github.com/ryanchmelir/snail-mail/internal/domain"
 	runtimecfg "github.com/ryanchmelir/snail-mail/internal/runtime"
 )
 
@@ -42,21 +41,18 @@ func main() {
 		}
 	}
 
-	limit := runtimecfg.Int("SNAILMAIL_FULFILLMENT_WORKER_LIMIT", 25)
-	submissions, err := store.Store.ListFulfillmentSubmissionsByStatus(ctx, []domain.FulfillmentSubmissionStatus{domain.FulfillmentStatusPending}, limit)
+	worker := app.NewFulfillmentWorker(store.Store, provider, app.FulfillmentWorkerOptions{
+		Owner:         runtimecfg.String("SNAILMAIL_FULFILLMENT_WORKER_OWNER", "worker"),
+		BatchSize:     runtimecfg.Int("SNAILMAIL_FULFILLMENT_WORKER_LIMIT", 25),
+		LeaseDuration: time.Duration(runtimecfg.Int("SNAILMAIL_FULFILLMENT_LEASE_SECONDS", 120)) * time.Second,
+		RetryPolicy: app.FulfillmentRetryPolicy{
+			BaseDelay: time.Duration(runtimecfg.Int("SNAILMAIL_FULFILLMENT_RETRY_BASE_SECONDS", 60)) * time.Second,
+			MaxDelay:  time.Duration(runtimecfg.Int("SNAILMAIL_FULFILLMENT_RETRY_MAX_SECONDS", 3600)) * time.Second,
+		},
+	})
+	result, err := worker.RunOnce(ctx)
 	if err != nil {
 		log.Fatal(err)
 	}
-	service := app.NewFulfillmentService(store.Store, provider)
-	for _, submission := range submissions {
-		updated, err := service.SubmitQueuedLetter(ctx, submission.ID)
-		if err != nil {
-			if errors.Is(err, app.ErrLiveFulfillmentDisabled) {
-				log.Fatalf("live fulfillment blocked for submission %s: %v", submission.ID, err)
-			}
-			log.Printf("submit fulfillment %s failed: %v", submission.ID, err)
-			continue
-		}
-		log.Printf("submitted fulfillment %s status=%s provider_id=%s", updated.ID, updated.Status, updated.ProviderSubmissionID)
-	}
+	log.Printf("fulfillment worker claimed=%d submitted=%d retry_scheduled=%d unknown=%d failed=%d skipped=%d", result.Claimed, result.Submitted, result.RetryScheduled, result.Unknown, result.Failed, result.Skipped)
 }

@@ -1,0 +1,186 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/ryanchmelir/snail-mail/internal/domain"
+	"github.com/ryanchmelir/snail-mail/internal/storage"
+)
+
+type FulfillmentWorkerOptions struct {
+	Owner         string
+	BatchSize     int
+	LeaseDuration time.Duration
+	RetryPolicy   FulfillmentRetryPolicy
+}
+
+type FulfillmentRetryPolicy struct {
+	BaseDelay time.Duration
+	MaxDelay  time.Duration
+}
+
+type FulfillmentWorkerResult struct {
+	Claimed        int
+	Submitted      int
+	RetryScheduled int
+	Unknown        int
+	Failed         int
+	Skipped        int
+}
+
+type FulfillmentWorker struct {
+	store   storage.Store
+	service *FulfillmentService
+	options FulfillmentWorkerOptions
+	now     func() time.Time
+}
+
+func NewFulfillmentWorker(store storage.Store, provider FulfillmentProvider, options FulfillmentWorkerOptions) *FulfillmentWorker {
+	options = normalizeFulfillmentWorkerOptions(options)
+	return &FulfillmentWorker{
+		store:   store,
+		service: NewFulfillmentService(store, provider),
+		options: options,
+		now:     time.Now,
+	}
+}
+
+func (w *FulfillmentWorker) RunOnce(ctx context.Context) (FulfillmentWorkerResult, error) {
+	if w == nil || w.store == nil || w.service == nil || w.options.Owner == "" {
+		return FulfillmentWorkerResult{}, storage.ErrInvalidArgument
+	}
+	if err := w.validateSubmitConfig(); err != nil {
+		return FulfillmentWorkerResult{}, err
+	}
+	claimed, err := w.store.ClaimFulfillmentSubmissions(
+		ctx,
+		[]domain.FulfillmentSubmissionStatus{domain.FulfillmentStatusPending},
+		w.options.Owner,
+		w.options.LeaseDuration,
+		w.options.BatchSize,
+	)
+	if err != nil {
+		return FulfillmentWorkerResult{}, err
+	}
+
+	result := FulfillmentWorkerResult{Claimed: len(claimed)}
+	for _, submission := range claimed {
+		attempted, err := w.store.MarkFulfillmentSubmissionAttempted(ctx, submission.ID, w.options.Owner)
+		if err != nil {
+			if errors.Is(err, storage.ErrConflict) {
+				result.Skipped++
+				continue
+			}
+			return result, err
+		}
+		updated, err := w.service.SubmitQueuedLetter(ctx, submission.ID)
+		if err == nil {
+			result.Submitted++
+			continue
+		}
+		if workerFatalSubmitError(err) {
+			return result, err
+		}
+		if updated.AttemptCount == 0 {
+			updated.AttemptCount = attempted.AttemptCount
+		}
+		switch updated.Status {
+		case domain.FulfillmentStatusPending:
+			nextAttemptAt := w.nextAttemptAt(updated.AttemptCount)
+			if _, scheduleErr := w.store.ScheduleFulfillmentSubmissionRetry(ctx, updated.ID, w.options.Owner, nextAttemptAt, retryFailureCode(err), err.Error()); scheduleErr != nil {
+				return result, scheduleErr
+			}
+			result.RetryScheduled++
+		case domain.FulfillmentStatusSubmissionUnknown:
+			result.Unknown++
+		case domain.FulfillmentStatusFailed:
+			result.Failed++
+		default:
+			if updated.ID == "" {
+				return result, err
+			}
+			result.Skipped++
+		}
+	}
+	return result, nil
+}
+
+func (w *FulfillmentWorker) validateSubmitConfig() error {
+	if w.service == nil || w.service.provider == nil {
+		return storage.ErrInvalidArgument
+	}
+	if validator, ok := w.service.provider.(FulfillmentSubmitConfigValidator); ok {
+		return validator.ValidateSubmitConfig()
+	}
+	return nil
+}
+
+func (w *FulfillmentWorker) nextAttemptAt(attemptCount int) time.Time {
+	now := time.Now
+	if w.now != nil {
+		now = w.now
+	}
+	return now().Add(w.options.RetryPolicy.DelayForAttempt(attemptCount))
+}
+
+func (p FulfillmentRetryPolicy) DelayForAttempt(attempt int) time.Duration {
+	p = normalizeFulfillmentRetryPolicy(p)
+	if attempt <= 1 {
+		return p.BaseDelay
+	}
+	delay := p.BaseDelay
+	for i := 1; i < attempt; i++ {
+		delay *= 2
+		if delay >= p.MaxDelay {
+			return p.MaxDelay
+		}
+	}
+	return delay
+}
+
+func normalizeFulfillmentWorkerOptions(options FulfillmentWorkerOptions) FulfillmentWorkerOptions {
+	if options.Owner == "" {
+		options.Owner = "worker"
+	}
+	if options.BatchSize <= 0 {
+		options.BatchSize = 25
+	}
+	if options.LeaseDuration <= 0 {
+		options.LeaseDuration = 2 * time.Minute
+	}
+	options.RetryPolicy = normalizeFulfillmentRetryPolicy(options.RetryPolicy)
+	return options
+}
+
+func normalizeFulfillmentRetryPolicy(policy FulfillmentRetryPolicy) FulfillmentRetryPolicy {
+	if policy.BaseDelay <= 0 {
+		policy.BaseDelay = time.Minute
+	}
+	if policy.MaxDelay <= 0 {
+		policy.MaxDelay = time.Hour
+	}
+	if policy.MaxDelay < policy.BaseDelay {
+		policy.MaxDelay = policy.BaseDelay
+	}
+	return policy
+}
+
+func workerFatalSubmitError(err error) bool {
+	return errors.Is(err, ErrFulfillmentConfigurationInvalid) ||
+		errors.Is(err, ErrLiveFulfillmentDisabled)
+}
+
+func retryFailureCode(err error) string {
+	if errors.Is(err, ErrFulfillmentConfigurationInvalid) {
+		return "configuration_invalid"
+	}
+	if errors.Is(err, ErrLiveFulfillmentDisabled) {
+		return "live_sends_disabled"
+	}
+	if errors.Is(err, storage.ErrInvalidArgument) {
+		return "invalid_argument"
+	}
+	return "retryable_error"
+}

@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/ryanchmelir/snail-mail/internal/domain"
 	"github.com/ryanchmelir/snail-mail/internal/render"
@@ -190,6 +192,286 @@ func TestFulfillmentServiceConfigFailureDoesNotMutateSubmission(t *testing.T) {
 	}
 }
 
+func TestFulfillmentServiceRecoversUnknownSubmissionAfterReconciliation(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("release for retry", func(t *testing.T) {
+		store := memory.NewStore()
+		fixture := createPaidFulfillmentFixture(t, store)
+		provider := &countingFailingFulfillmentProvider{}
+		service := NewFulfillmentService(store, provider)
+		queued, err := service.QueuePaidLetter(ctx, fixture.letter.ID)
+		if err != nil {
+			t.Fatalf("queue: %v", err)
+		}
+		if _, err := service.SubmitQueuedLetter(ctx, queued.ID); err == nil {
+			t.Fatal("expected provider error")
+		}
+
+		recovered, err := service.RecoverUnknownSubmission(ctx, FulfillmentUnknownRecoveryRequest{
+			SubmissionID: queued.ID,
+			Action:       FulfillmentUnknownRecoveryRetry,
+		})
+		if err != nil {
+			t.Fatalf("recover unknown for retry: %v", err)
+		}
+		if recovered.Status != domain.FulfillmentStatusPending || recovered.FailureCode != "" || recovered.FailureMessage != "" {
+			t.Fatalf("recovered submission = %#v", recovered)
+		}
+		letter, err := store.GetLetter(ctx, fixture.letter.ID)
+		if err != nil {
+			t.Fatalf("get letter: %v", err)
+		}
+		if letter.State != domain.StateQueued {
+			t.Fatalf("letter state = %s, want queued", letter.State)
+		}
+		if got := provider.Count(); got != 1 {
+			t.Fatalf("provider calls = %d, want recovery to avoid provider calls", got)
+		}
+	})
+
+	t.Run("mark failed", func(t *testing.T) {
+		store := memory.NewStore()
+		fixture := createPaidFulfillmentFixture(t, store)
+		service := NewFulfillmentService(store, failingFulfillmentProvider{})
+		queued, err := service.QueuePaidLetter(ctx, fixture.letter.ID)
+		if err != nil {
+			t.Fatalf("queue: %v", err)
+		}
+		if _, err := service.SubmitQueuedLetter(ctx, queued.ID); err == nil {
+			t.Fatal("expected provider error")
+		}
+
+		recovered, err := service.RecoverUnknownSubmission(ctx, FulfillmentUnknownRecoveryRequest{
+			SubmissionID: queued.ID,
+			Action:       FulfillmentUnknownRecoveryMarkFailed,
+			Message:      "reconciled with provider: no retry",
+		})
+		if err != nil {
+			t.Fatalf("recover unknown as failed: %v", err)
+		}
+		if recovered.Status != domain.FulfillmentStatusFailed || recovered.FailureCode != "submission_unknown_reconciled" {
+			t.Fatalf("recovered submission = %#v", recovered)
+		}
+		letter, err := store.GetLetter(ctx, fixture.letter.ID)
+		if err != nil {
+			t.Fatalf("get letter: %v", err)
+		}
+		if letter.State != domain.StateFailed {
+			t.Fatalf("letter state = %s, want failed", letter.State)
+		}
+	})
+
+	t.Run("reject non-unknown", func(t *testing.T) {
+		store := memory.NewStore()
+		fixture := createPaidFulfillmentFixture(t, store)
+		service := NewFulfillmentService(store, NewFakeFulfillmentProvider())
+		queued, err := service.QueuePaidLetter(ctx, fixture.letter.ID)
+		if err != nil {
+			t.Fatalf("queue: %v", err)
+		}
+		_, err = service.RecoverUnknownSubmission(ctx, FulfillmentUnknownRecoveryRequest{
+			SubmissionID: queued.ID,
+			Action:       FulfillmentUnknownRecoveryRetry,
+		})
+		if !errors.Is(err, storage.ErrConflict) {
+			t.Fatalf("recover pending error = %v, want ErrConflict", err)
+		}
+	})
+}
+
+func TestFulfillmentWorkerLeasePreventsDuplicateProviderSubmission(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createPaidFulfillmentFixture(t, store)
+	provider := newBlockingFulfillmentProvider()
+	service := NewFulfillmentService(store, provider)
+	if _, err := service.QueuePaidLetter(ctx, fixture.letter.ID); err != nil {
+		t.Fatalf("queue: %v", err)
+	}
+
+	workerOne := NewFulfillmentWorker(store, provider, FulfillmentWorkerOptions{
+		Owner:         "worker-one",
+		LeaseDuration: time.Minute,
+		BatchSize:     1,
+	})
+	workerTwo := NewFulfillmentWorker(store, provider, FulfillmentWorkerOptions{
+		Owner:         "worker-two",
+		LeaseDuration: time.Minute,
+		BatchSize:     1,
+	})
+
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := workerOne.RunOnce(ctx)
+		errCh <- err
+	}()
+	<-provider.started
+
+	second, err := workerTwo.RunOnce(ctx)
+	if err != nil {
+		t.Fatalf("worker two run: %v", err)
+	}
+	if second.Claimed != 0 {
+		t.Fatalf("worker two claimed = %d, want 0", second.Claimed)
+	}
+	close(provider.release)
+	if err := <-errCh; err != nil {
+		t.Fatalf("worker one run: %v", err)
+	}
+	if got := provider.Count(); got != 1 {
+		t.Fatalf("provider submissions = %d, want 1", got)
+	}
+	queued, err := store.GetFulfillmentSubmissionByLetter(ctx, fixture.letter.ID)
+	if err != nil {
+		t.Fatalf("get submission: %v", err)
+	}
+	if queued.AttemptCount != 1 || queued.LastAttemptAt == nil {
+		t.Fatalf("attempt count = %d last_attempt_at = %v, want one recorded worker attempt", queued.AttemptCount, queued.LastAttemptAt)
+	}
+}
+
+func TestFulfillmentWorkerInvalidConfigDoesNotClaimOrSchedule(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
+	store := memory.NewStoreWithClock(func() time.Time { return now })
+	fixture := createPaidFulfillmentFixture(t, store)
+	service := NewFulfillmentService(store, invalidConfigFulfillmentProvider{})
+	queued, err := service.QueuePaidLetter(ctx, fixture.letter.ID)
+	if err != nil {
+		t.Fatalf("queue: %v", err)
+	}
+
+	worker := NewFulfillmentWorker(store, invalidConfigFulfillmentProvider{}, FulfillmentWorkerOptions{
+		Owner:         "worker",
+		LeaseDuration: time.Minute,
+		BatchSize:     1,
+	})
+
+	result, err := worker.RunOnce(ctx)
+	if !errors.Is(err, ErrFulfillmentConfigurationInvalid) {
+		t.Fatalf("worker error = %v, want ErrFulfillmentConfigurationInvalid", err)
+	}
+	if result != (FulfillmentWorkerResult{}) {
+		t.Fatalf("result = %#v, want zero result", result)
+	}
+	got, err := store.GetFulfillmentSubmission(ctx, queued.ID)
+	if err != nil {
+		t.Fatalf("get submission: %v", err)
+	}
+	if got.Status != domain.FulfillmentStatusPending ||
+		got.LeaseOwner != "" ||
+		got.LeaseExpiresAt != nil ||
+		got.AttemptCount != 0 ||
+		got.LastAttemptAt != nil ||
+		got.NextAttemptAt != nil {
+		t.Fatalf("invalid config mutated submission = %#v", got)
+	}
+}
+
+func TestFulfillmentWorkerSchedulesPendingRetryWithBackoff(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
+	store := memory.NewStoreWithClock(func() time.Time { return now })
+	fixture := createPaidFulfillmentFixture(t, store)
+	provider := &retryableFulfillmentProvider{}
+	service := NewFulfillmentService(store, provider)
+	queued, err := service.QueuePaidLetter(ctx, fixture.letter.ID)
+	if err != nil {
+		t.Fatalf("queue: %v", err)
+	}
+
+	worker := NewFulfillmentWorker(store, provider, FulfillmentWorkerOptions{
+		Owner:         "worker",
+		LeaseDuration: time.Minute,
+		BatchSize:     1,
+		RetryPolicy: FulfillmentRetryPolicy{
+			BaseDelay: 10 * time.Minute,
+			MaxDelay:  time.Hour,
+		},
+	})
+	worker.now = func() time.Time { return now }
+
+	result, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatalf("worker run: %v", err)
+	}
+	if result.Claimed != 1 || result.RetryScheduled != 1 {
+		t.Fatalf("result = %#v", result)
+	}
+	got, err := store.GetFulfillmentSubmission(ctx, queued.ID)
+	if err != nil {
+		t.Fatalf("get submission: %v", err)
+	}
+	if got.AttemptCount != 1 || got.NextAttemptAt == nil || !got.NextAttemptAt.Equal(now.Add(10*time.Minute)) {
+		t.Fatalf("scheduled submission = %#v", got)
+	}
+	if got.LastAttemptAt == nil || !got.LastAttemptAt.Equal(now) {
+		t.Fatalf("last attempt at = %v, want %v", got.LastAttemptAt, now)
+	}
+
+	second, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatalf("worker run before due: %v", err)
+	}
+	if second.Claimed != 0 {
+		t.Fatalf("claimed before due = %d, want 0", second.Claimed)
+	}
+
+	now = now.Add(11 * time.Minute)
+	third, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatalf("worker run after due: %v", err)
+	}
+	if third.Claimed != 1 || third.RetryScheduled != 1 {
+		t.Fatalf("after due result = %#v", third)
+	}
+	got, err = store.GetFulfillmentSubmission(ctx, queued.ID)
+	if err != nil {
+		t.Fatalf("get submission after retry: %v", err)
+	}
+	if got.AttemptCount != 2 || got.NextAttemptAt == nil || !got.NextAttemptAt.Equal(now.Add(20*time.Minute)) {
+		t.Fatalf("second scheduled submission = %#v", got)
+	}
+}
+
+func TestFulfillmentWorkerDoesNotAutoRetrySubmissionUnknown(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
+	store := memory.NewStoreWithClock(func() time.Time { return now })
+	fixture := createPaidFulfillmentFixture(t, store)
+	provider := &countingFailingFulfillmentProvider{}
+	service := NewFulfillmentService(store, provider)
+	if _, err := service.QueuePaidLetter(ctx, fixture.letter.ID); err != nil {
+		t.Fatalf("queue: %v", err)
+	}
+	worker := NewFulfillmentWorker(store, provider, FulfillmentWorkerOptions{
+		Owner:         "worker",
+		LeaseDuration: time.Minute,
+		BatchSize:     1,
+	})
+	worker.now = func() time.Time { return now }
+
+	result, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatalf("worker run: %v", err)
+	}
+	if result.Unknown != 1 {
+		t.Fatalf("result = %#v, want one unknown", result)
+	}
+	now = now.Add(24 * time.Hour)
+	second, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatalf("worker run again: %v", err)
+	}
+	if second.Claimed != 0 {
+		t.Fatalf("claimed unknown submission = %d, want 0", second.Claimed)
+	}
+	if got := provider.Count(); got != 1 {
+		t.Fatalf("provider submissions = %d, want 1", got)
+	}
+}
+
 type paidFulfillmentFixture struct {
 	user     domain.User
 	letter   domain.Letter
@@ -274,4 +556,97 @@ func (invalidConfigFulfillmentProvider) SubmitLetter(context.Context, Fulfillmen
 
 func (invalidConfigFulfillmentProvider) ParseWebhook(context.Context, []byte, Header) (FulfillmentProviderEvent, error) {
 	return FulfillmentProviderEvent{}, ErrWebhookEventUnsupported
+}
+
+type retryableFulfillmentProvider struct {
+	mu    sync.Mutex
+	count int
+}
+
+func (p *retryableFulfillmentProvider) ProviderName() string {
+	return FulfillmentProviderFake
+}
+
+func (p *retryableFulfillmentProvider) SubmitLetter(context.Context, FulfillmentRequest) (FulfillmentProviderSubmission, error) {
+	p.mu.Lock()
+	p.count++
+	p.mu.Unlock()
+	return FulfillmentProviderSubmission{}, storage.ErrInvalidArgument
+}
+
+func (p *retryableFulfillmentProvider) ParseWebhook(context.Context, []byte, Header) (FulfillmentProviderEvent, error) {
+	return FulfillmentProviderEvent{}, ErrWebhookEventUnsupported
+}
+
+func (p *retryableFulfillmentProvider) Count() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.count
+}
+
+type blockingFulfillmentProvider struct {
+	startedOnce sync.Once
+	started     chan struct{}
+	release     chan struct{}
+	mu          sync.Mutex
+	count       int
+}
+
+func newBlockingFulfillmentProvider() *blockingFulfillmentProvider {
+	return &blockingFulfillmentProvider{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+}
+
+func (p *blockingFulfillmentProvider) ProviderName() string {
+	return FulfillmentProviderFake
+}
+
+func (p *blockingFulfillmentProvider) SubmitLetter(context.Context, FulfillmentRequest) (FulfillmentProviderSubmission, error) {
+	p.mu.Lock()
+	p.count++
+	p.mu.Unlock()
+	p.startedOnce.Do(func() { close(p.started) })
+	<-p.release
+	return FulfillmentProviderSubmission{
+		ProviderSubmissionID: "ltr_fake_blocking",
+		Status:               domain.FulfillmentStatusSubmitted,
+	}, nil
+}
+
+func (p *blockingFulfillmentProvider) ParseWebhook(context.Context, []byte, Header) (FulfillmentProviderEvent, error) {
+	return FulfillmentProviderEvent{}, ErrWebhookEventUnsupported
+}
+
+func (p *blockingFulfillmentProvider) Count() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.count
+}
+
+type countingFailingFulfillmentProvider struct {
+	mu    sync.Mutex
+	count int
+}
+
+func (p *countingFailingFulfillmentProvider) ProviderName() string {
+	return FulfillmentProviderFake
+}
+
+func (p *countingFailingFulfillmentProvider) SubmitLetter(context.Context, FulfillmentRequest) (FulfillmentProviderSubmission, error) {
+	p.mu.Lock()
+	p.count++
+	p.mu.Unlock()
+	return FulfillmentProviderSubmission{}, errors.New("provider unavailable")
+}
+
+func (p *countingFailingFulfillmentProvider) ParseWebhook(context.Context, []byte, Header) (FulfillmentProviderEvent, error) {
+	return FulfillmentProviderEvent{}, ErrWebhookEventUnsupported
+}
+
+func (p *countingFailingFulfillmentProvider) Count() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.count
 }

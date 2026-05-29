@@ -617,6 +617,46 @@ func Run(t *testing.T, factory Factory) {
 			t.Fatalf("listed submissions = %#v, want %s", listed, submission.ID)
 		}
 
+		claimed, err := store.ClaimFulfillmentSubmissions(ctx, []domain.FulfillmentSubmissionStatus{domain.FulfillmentStatusPending}, "worker-one", time.Minute, 10)
+		if err != nil {
+			t.Fatalf("claim fulfillment submissions: %v", err)
+		}
+		if len(claimed) != 1 || claimed[0].ID != submission.ID {
+			t.Fatalf("claimed submissions = %#v, want %s", claimed, submission.ID)
+		}
+		if claimed[0].LeaseOwner != "worker-one" || claimed[0].LeaseExpiresAt == nil {
+			t.Fatalf("claim lease = owner %q expires %v", claimed[0].LeaseOwner, claimed[0].LeaseExpiresAt)
+		}
+		claimedAgain, err := store.ClaimFulfillmentSubmissions(ctx, []domain.FulfillmentSubmissionStatus{domain.FulfillmentStatusPending}, "worker-two", time.Minute, 10)
+		if err != nil {
+			t.Fatalf("claim fulfillment submissions again: %v", err)
+		}
+		if len(claimedAgain) != 0 {
+			t.Fatalf("claimed leased submissions = %#v, want none", claimedAgain)
+		}
+		attempted, err := store.MarkFulfillmentSubmissionAttempted(ctx, submission.ID, "worker-one")
+		if err != nil {
+			t.Fatalf("mark fulfillment submission attempted: %v", err)
+		}
+		if attempted.AttemptCount != 1 || attempted.LastAttemptAt == nil || attempted.LeaseOwner != "worker-one" {
+			t.Fatalf("attempted submission = %#v", attempted)
+		}
+		nextAttempt := time.Now().UTC().Add(time.Hour)
+		scheduled, err := store.ScheduleFulfillmentSubmissionRetry(ctx, submission.ID, "worker-one", nextAttempt, "configuration_invalid", "return address missing")
+		if err != nil {
+			t.Fatalf("schedule fulfillment retry: %v", err)
+		}
+		if scheduled.AttemptCount != 1 || scheduled.NextAttemptAt == nil || scheduled.LeaseOwner != "" || scheduled.LeaseExpiresAt != nil {
+			t.Fatalf("scheduled retry = %#v", scheduled)
+		}
+		notDue, err := store.ClaimFulfillmentSubmissions(ctx, []domain.FulfillmentSubmissionStatus{domain.FulfillmentStatusPending}, "worker-three", time.Minute, 10)
+		if err != nil {
+			t.Fatalf("claim not-due fulfillment submissions: %v", err)
+		}
+		if len(notDue) != 0 {
+			t.Fatalf("claimed not-due submissions = %#v, want none", notDue)
+		}
+
 		duplicateActive := domain.NewFulfillmentSubmission(user.ID, letter.ID, artifact.ID, intent.ID, "fulfill-retry")
 		duplicateActive.Provider = "fake"
 		_, err = store.CreateFulfillmentSubmission(ctx, duplicateActive)

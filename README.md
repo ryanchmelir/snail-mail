@@ -91,10 +91,12 @@ SNAILMAIL_FULFILLMENT_ENABLED=true go run ./cmd/snailmail-worker
 Fulfillment defaults to the fake provider. Lob test-mode submission requires
 `SNAILMAIL_FULFILLMENT_PROVIDER=lob`, `LOB_API_KEY`, `SNAILMAIL_RETURN_NAME`,
 and `SNAILMAIL_RETURN_ADDRESS`. Live Lob keys are blocked unless
-`SNAILMAIL_FULFILLMENT_LIVE_SENDS=true` is also set. The current worker is a
-one-shot pending-submission runner; ambiguous submit errors are recorded as
-`submission_unknown` and worker leases/backoff are still required before
-multiple workers or always-on deployment.
+`SNAILMAIL_FULFILLMENT_LIVE_SENDS=true` is also set. The worker claims due
+pending submissions with storage-backed leases, schedules retryable pending
+errors with exponential backoff, and treats `submission_unknown` as
+provider-reconciliation-first rather than automatically retrying. The app layer
+has a manual unknown-recovery boundary for future admin tooling after provider
+reconciliation.
 
 To verify Stripe credentials against the real test-mode API without charging a
 card, run the opt-in Checkout smoke test:
@@ -150,6 +152,10 @@ Optional environment variables:
 - `SNAILMAIL_FULFILLMENT_LIVE_SENDS` (default `false`; required before live Lob
   keys can submit physical mail)
 - `SNAILMAIL_FULFILLMENT_WORKER_LIMIT` (default `25`)
+- `SNAILMAIL_FULFILLMENT_WORKER_OWNER` (default `worker`; stored on leases)
+- `SNAILMAIL_FULFILLMENT_LEASE_SECONDS` (default `120`)
+- `SNAILMAIL_FULFILLMENT_RETRY_BASE_SECONDS` (default `60`)
+- `SNAILMAIL_FULFILLMENT_RETRY_MAX_SECONDS` (default `3600`)
 - `LOB_API_KEY` (required when `SNAILMAIL_FULFILLMENT_PROVIDER=lob`)
 - `LOB_WEBHOOK_SECRET` (required for Lob webhook verification)
 - `SNAILMAIL_RETURN_NAME` and `SNAILMAIL_RETURN_ADDRESS` (required for Lob
@@ -160,7 +166,8 @@ The server stores an SSH host key at `.ssh/snailmail_ed25519` (created by Wish o
 ## Next slices (suggested)
 
 - Checkout coordinator design for token-specific Stripe return URLs
-- Fulfillment worker leases, retry scheduling, and backoff
+- Fulfillment provider reconciliation command/admin surface for
+  `submission_unknown`
 - TUI checkout polish around short links, copy, and terminal hyperlinks
 - Wire the TUI final-send/status path to fulfillment services
 - Address validation and correction before fulfillment
@@ -177,6 +184,12 @@ for the short checkout URL and future web/API checkout bridge direction.
 
 See [`docs/lob-fulfillment-slice-plan.md`](docs/lob-fulfillment-slice-plan.md)
 for the fulfillment/Lob integration slice plan.
+
+See [`docs/fulfillment-worker-operations.md`](docs/fulfillment-worker-operations.md)
+for worker lease, retry, and `submission_unknown` recovery policy.
+
+See [`docs/fulfillment-unknown-recovery.md`](docs/fulfillment-unknown-recovery.md)
+for the provider-reconciliation-first recovery boundary.
 
 See [`docs/agent-welcome-and-role-handoff.md`](docs/agent-welcome-and-role-handoff.md)
 for the two-agent role split and onboarding assignments.
