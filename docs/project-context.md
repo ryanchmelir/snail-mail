@@ -785,6 +785,25 @@ Slice 7P: staging Stripe checkout/webhook proof success.
 - No `--apply` command was run, no payment read model was flipped, no `/pay`
   behavior was changed, and fulfillment/live sends stayed disabled.
 
+Slice 7Q: controlled payment read-model flip plan.
+
+- Added `docs/payment-read-model-flip-plan-2026-05-30.md` as the design and
+  rollout plan for moving payment reads from legacy `payment_intents` to
+  `MailOrder` plus `PaymentAttempt`.
+- Captured the accepted staging proof evidence: SSH/TUI created a first-party
+  `/pay/<redacted-token>` link, Stripe test Checkout completed as paid,
+  signed webhook events were recorded, legacy payment status converged to
+  `succeeded`, order/attempt status converged to `paid`, TUI refreshed to paid,
+  and `/pay` stopped redirecting after payment.
+- Documented current legacy dependencies across `PaymentStatusService`, TUI
+  refresh/reconnect/retry/history, `/pay` routes, checkout links, payment
+  events, Stripe webhooks, admin backfill, and fulfillment.
+- Defined the target order/attempt read model, affected surfaces, backfill and
+  dry-run gates, stop-the-line mismatches, rollback posture, observability and
+  support checks, and exact criteria for when runtime reads may flip.
+- No runtime reads were flipped, no `/pay` behavior changed, no `--apply`
+  command was run, and fulfillment/live sends stayed disabled.
+
 Slice P1: platform staging/release foundation.
 
 - Added `docs/staging-release-foundation.md` as the minimum staging target and
