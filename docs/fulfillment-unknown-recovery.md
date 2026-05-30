@@ -117,9 +117,14 @@ retry. Wait for provider webhooks or handle it through manual remediation.
 7. If a `retry_exhausted` row has no provider mailpiece and the repeated failure
    cause is fixed, use `fulfillment submissions release-retry
    --confirm-operator-reviewed`.
+8. When worker loop mode emits `fulfillment_repeated_submit_errors`, inspect
+   worker logs and pending/exhausted rows before releasing anything. Repeated
+   submit errors usually mean a provider, network, data, or configuration
+   problem is still active.
 
 ## Non-Goals
 
 - No TUI behavior in this slice.
 - No live-send behavior changes.
-- No retry exhaustion or alerting policy.
+- No delivered Slack, PagerDuty, or email alerts yet; the current sink is
+  structured log delivery behind an app alert interface.

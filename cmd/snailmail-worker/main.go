@@ -18,31 +18,29 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	store, err := runtimecfg.OpenStore(ctx)
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer store.Close()
-	log.Printf("snail-mail worker storage: %s", store.Name)
-
+	owner := runtimecfg.String("SNAILMAIL_FULFILLMENT_WORKER_OWNER", "worker")
+	alertSink := logFulfillmentAlertSink{}
 	if !runtimecfg.Bool("SNAILMAIL_FULFILLMENT_ENABLED", false) {
 		log.Print("fulfillment disabled; set SNAILMAIL_FULFILLMENT_ENABLED=true to submit mail")
 		return
 	}
 
+	store, err := runtimecfg.OpenStore(ctx)
+	if err != nil {
+		logFatalFulfillmentWorkerError(ctx, owner, alertSink, err)
+	}
+	defer store.Close()
+	log.Printf("snail-mail worker storage: %s", store.Name)
+
 	provider, name, err := runtimecfg.FulfillmentProviderFromEnv()
 	if err != nil {
-		log.Fatal(err)
+		logFatalFulfillmentWorkerError(ctx, owner, alertSink, err)
 	}
 	log.Printf("snail-mail fulfillment provider: %s", name)
-	if validator, ok := provider.(app.FulfillmentSubmitConfigValidator); ok {
-		if err := validator.ValidateSubmitConfig(); err != nil {
-			log.Fatalf("fulfillment provider config invalid: %v", err)
-		}
-	}
 
+	alertObserver := app.FulfillmentAlertSinkObserver{Sink: alertSink}
 	worker := app.NewFulfillmentWorker(store.Store, provider, app.FulfillmentWorkerOptions{
-		Owner:         runtimecfg.String("SNAILMAIL_FULFILLMENT_WORKER_OWNER", "worker"),
+		Owner:         owner,
 		BatchSize:     runtimecfg.Int("SNAILMAIL_FULFILLMENT_WORKER_LIMIT", 25),
 		LeaseDuration: time.Duration(runtimecfg.Int("SNAILMAIL_FULFILLMENT_LEASE_SECONDS", 120)) * time.Second,
 		RetryPolicy: app.FulfillmentRetryPolicy{
@@ -50,7 +48,7 @@ func main() {
 			MaxDelay:    time.Duration(runtimecfg.Int("SNAILMAIL_FULFILLMENT_RETRY_MAX_SECONDS", 3600)) * time.Second,
 			MaxAttempts: runtimecfg.Int("SNAILMAIL_FULFILLMENT_RETRY_MAX_ATTEMPTS", 6),
 		},
-		Observer: app.FulfillmentWorkerObserverFunc(func(_ context.Context, observation app.FulfillmentWorkerRunObservation) {
+		Observer: app.FulfillmentWorkerObserverFunc(func(ctx context.Context, observation app.FulfillmentWorkerRunObservation) {
 			log.Printf(
 				"fulfillment worker outcome owner=%s claimed=%d submitted=%d retry_scheduled=%d retry_exhausted=%d unknown=%d failed=%d skipped=%d lease_conflicts=%d submit_errors=%d duration_ms=%d error=%q",
 				observation.Owner,
@@ -66,14 +64,80 @@ func main() {
 				observation.Duration.Milliseconds(),
 				observation.Error,
 			)
-			for _, alert := range observation.Alerts {
-				log.Printf("fulfillment worker alert code=%s severity=%s count=%d message=%q", alert.Code, alert.Severity, alert.Count, alert.Message)
+			if err := alertObserver.DeliverObservationAlerts(ctx, observation); err != nil {
+				log.Printf("fulfillment alert delivery error=%q", err)
 			}
 		}),
 	})
+	if runtimecfg.Bool("SNAILMAIL_FULFILLMENT_WORKER_LOOP", false) {
+		loopOptions := app.FulfillmentWorkerLoopOptions{
+			Owner:                        owner,
+			Interval:                     time.Duration(runtimecfg.Int("SNAILMAIL_FULFILLMENT_WORKER_LOOP_INTERVAL_SECONDS", 60)) * time.Second,
+			Jitter:                       time.Duration(runtimecfg.Int("SNAILMAIL_FULFILLMENT_WORKER_LOOP_JITTER_SECONDS", 0)) * time.Second,
+			ErrorBaseDelay:               time.Duration(runtimecfg.Int("SNAILMAIL_FULFILLMENT_WORKER_LOOP_ERROR_BASE_SECONDS", 60)) * time.Second,
+			ErrorMaxDelay:                time.Duration(runtimecfg.Int("SNAILMAIL_FULFILLMENT_WORKER_LOOP_ERROR_MAX_SECONDS", 300)) * time.Second,
+			RepeatedSubmitErrorThreshold: runtimecfg.Int("SNAILMAIL_FULFILLMENT_ALERT_SUBMIT_ERROR_RUNS", 3),
+			AlertSink:                    alertSink,
+		}
+		log.Printf(
+			"fulfillment worker loop starting owner=%s interval_seconds=%d jitter_seconds=%d error_base_seconds=%d error_max_seconds=%d repeated_submit_error_runs=%d",
+			owner,
+			int(loopOptions.Interval.Seconds()),
+			int(loopOptions.Jitter.Seconds()),
+			int(loopOptions.ErrorBaseDelay.Seconds()),
+			int(loopOptions.ErrorMaxDelay.Seconds()),
+			loopOptions.RepeatedSubmitErrorThreshold,
+		)
+		result, err := app.NewFulfillmentWorkerLoop(worker, loopOptions).Run(ctx)
+		if err != nil {
+			log.Fatal(err)
+		}
+		log.Printf("fulfillment worker loop stopped runs=%d last_error=%q", result.Runs, result.LastError)
+		return
+	}
 	result, err := worker.RunOnce(ctx)
 	if err != nil {
 		log.Fatal(err)
 	}
 	log.Printf("fulfillment worker completed claimed=%d submitted=%d retry_scheduled=%d retry_exhausted=%d unknown=%d failed=%d skipped=%d lease_conflicts=%d submit_errors=%d", result.Claimed, result.Submitted, result.RetryScheduled, result.RetryExhausted, result.Unknown, result.Failed, result.Skipped, result.LeaseConflicts, result.SubmitErrors)
+}
+
+type logFulfillmentAlertSink struct{}
+
+func (logFulfillmentAlertSink) DeliverFulfillmentAlert(_ context.Context, alert app.FulfillmentAlertRecord) error {
+	log.Printf(
+		"fulfillment alert source=%s owner=%s code=%s severity=%s count=%d consecutive_runs=%d started_at=%s finished_at=%s message=%q",
+		alert.Source,
+		alert.Owner,
+		alert.Code,
+		alert.Severity,
+		alert.Count,
+		alert.ConsecutiveRuns,
+		formatFulfillmentAlertTime(alert.StartedAt),
+		formatFulfillmentAlertTime(alert.FinishedAt),
+		alert.Message,
+	)
+	return nil
+}
+
+func formatFulfillmentAlertTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
+func logFatalFulfillmentWorkerError(ctx context.Context, owner string, sink app.FulfillmentAlertSink, err error) {
+	now := time.Now()
+	_ = sink.DeliverFulfillmentAlert(ctx, app.FulfillmentAlertRecord{
+		Owner:      owner,
+		Source:     "worker_startup",
+		Code:       "fulfillment_worker_error",
+		Severity:   "page",
+		Count:      1,
+		Message:    err.Error(),
+		StartedAt:  now,
+		FinishedAt: now,
+	})
+	log.Fatal(err)
 }
