@@ -161,6 +161,10 @@ The command rejects live Lob keys, forces live sends off for the verification
 path, submits only synthetic test data, and does not touch queued fulfillment
 rows.
 
+Live Lob sends are not approved yet. See the controlled readiness checklist for
+the address-validation, alerting, pilot, and principal/product approval gates
+that must be complete before `SNAILMAIL_FULFILLMENT_LIVE_SENDS=true` is used.
+
 To verify Stripe credentials against the real test-mode API without charging a
 card, run the opt-in Checkout smoke test:
 
@@ -258,6 +262,9 @@ for the fulfillment/Lob integration slice plan.
 
 See [`docs/lob-test-mode-fulfillment-verification.md`](docs/lob-test-mode-fulfillment-verification.md)
 for the safe Lob test-mode submission runbook.
+
+See [`docs/fulfillment-live-send-readiness-checklist.md`](docs/fulfillment-live-send-readiness-checklist.md)
+for the gated checklist that must be completed before any live Lob send.
 
 See [`docs/fulfillment-worker-operations.md`](docs/fulfillment-worker-operations.md)
 for worker lease, retry, and `submission_unknown` recovery policy.

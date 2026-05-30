@@ -1,0 +1,175 @@
+# Fulfillment Live-Send Readiness Checklist
+
+This checklist prepares the path to controlled live Lob fulfillment without
+authorizing live sends yet. It is a gate document, not an approval. Live mail
+must remain blocked until every hard gate is complete and principal/product
+approval is recorded.
+
+## Current Status
+
+As of 2026-05-30, live sends are not approved.
+
+Known blockers:
+
+- Lob test-mode fulfillment verification has passed against Lob's real test
+  API, but test mode proves request shape only.
+- Address validation foundation exists with a fake provider, but the Lob
+  address verification adapter is still a future slice.
+- Product gating is not wired: payment and fulfillment are not yet blocked on
+  approved validation snapshots for both recipient and return addresses.
+- Alert delivery is structured logs only; routed alerts need either a real sink
+  or an explicit written operational exception.
+- Principal/product approval for live mail has not been granted.
+
+## Non-Negotiable Gates
+
+Do not set `SNAILMAIL_FULFILLMENT_LIVE_SENDS=true` until all gates below are
+checked off.
+
+### Principal And Product Approval
+
+- [ ] Principal engineer signs off on the exact code commit.
+- [ ] Product signs off on the exact pilot scope, copy/content policy, and
+  acceptable recipient list.
+- [ ] Approval record includes date, approver names, commit hash, environment,
+  pilot size, and rollback/stop owner.
+- [ ] Approval explicitly states that real physical mail may be submitted.
+- [ ] The first live-send window is scheduled with an operator present.
+
+### Address Validation And Correction
+
+- [ ] Lob Address Verification adapter is implemented behind
+  `internal/address`, not inside the TUI or fulfillment adapter.
+- [ ] Unknown provider statuses and provider failures fail closed as
+  `provider_unavailable`.
+- [ ] Recipient address validation is required before payment.
+- [ ] Return address validation is required before fulfillment.
+- [ ] Corrected or ambiguous addresses require explicit user/operator approval
+  of the normalized address.
+- [ ] The approved validation snapshot IDs are persisted on the order/letter
+  boundary used by fulfillment.
+- [ ] Fulfillment refuses to submit when recipient or return validation is
+  missing, stale, unapproved, undeliverable, or provider-unavailable.
+- [ ] Tests prove fulfillment cannot submit with missing/stale validation
+  snapshots.
+
+### Payment And Artifact Integrity
+
+- [ ] The submitted PDF artifact is exactly the artifact approved before
+  payment.
+- [ ] The payment attempt/order selected for fulfillment is paid and not
+  superseded, failed, canceled, or expired.
+- [ ] Retry checkout flows cannot accidentally create multiple active
+  fulfillment submissions for the same letter.
+- [ ] Operator detail output can show the paid order/payment attempt and
+  rendered artifact used for the fulfillment submission.
+
+### Fulfillment Worker Safety
+
+- [ ] Fake provider remains the default.
+- [ ] `SNAILMAIL_FULFILLMENT_ENABLED=false` remains the safe default.
+- [ ] `SNAILMAIL_FULFILLMENT_LIVE_SENDS=false` remains the safe default.
+- [ ] Lob live keys are still rejected unless the live-send guard is explicitly
+  true.
+- [ ] Provider submit config validation runs before worker claims.
+- [ ] Multiple workers cannot claim and submit the same pending submission.
+- [ ] `submission_unknown` remains provider-reconciliation-first and is not
+  auto-retried.
+- [ ] `retry_exhausted` remains nonterminal and operator-reviewed.
+- [ ] First live send uses one-shot worker mode with batch size `1`; no
+  always-on loop for the first live submission.
+
+### Lob Production Account And Webhooks
+
+- [ ] Lob production account, billing, postage, and mail-use settings are
+  reviewed.
+- [ ] Production API key is stored only in the deployment secret manager.
+- [ ] Test and live Lob keys are clearly separated in deployment config.
+- [ ] Lob webhook endpoint is reachable from Lob and signature verification is
+  configured with the production webhook secret.
+- [ ] Webhook duplicate handling and unsupported-event handling are verified in
+  the target environment.
+- [ ] Return address on the Lob account/config matches the approved validated
+  return address.
+
+### Observability And Alerting
+
+- [ ] Worker logs are centrally collected with retention.
+- [ ] Routed alert delivery exists for `fulfillment_retry_exhausted`,
+  `fulfillment_submission_unknown`, `fulfillment_worker_error`, and repeated
+  submit failures, or principal/product explicitly accepts log-only alerting for
+  the pilot.
+- [ ] Operator can list/detail/inspect provider state for pending, unknown,
+  exhausted, and failed submissions.
+- [ ] On-call/owner knows the recovery commands and stop conditions.
+
+### Privacy And Audit
+
+- [ ] Logs and alert records do not include full addresses or letter bodies.
+- [ ] Provider payloads stored locally are redacted.
+- [ ] Operator run notes redact provider IDs when shared outside the operator
+  environment.
+- [ ] The audit trail can answer who approved the address, who approved live
+  sending, which artifact was sent, and which provider id was returned.
+
+## Final Preflight
+
+Run these before requesting final live-send approval:
+
+- [ ] `git diff --check`
+- [ ] `go test ./...`
+- [ ] `go vet ./...`
+- [ ] Lob test-mode fulfillment verification succeeds on the exact commit.
+- [ ] Address validation tests and smoke checks pass on the exact commit.
+- [ ] Worker one-shot dry run with fake provider is green.
+- [ ] Admin list/detail/inspect-provider commands are verified in the target
+  environment.
+
+## First Live-Send Plan
+
+This section is intentionally a template. Do not execute it until all gates and
+approvals are complete.
+
+Pilot constraints:
+
+- One known consenting recipient.
+- One approved return address.
+- One paid order/letter.
+- One rendered artifact.
+- One worker pass.
+- One operator watching logs and Lob dashboard/API state.
+
+Execution posture:
+
+- Set live-send secrets only in the target operator/deployment environment.
+- Use `SNAILMAIL_FULFILLMENT_WORKER_LIMIT=1`.
+- Use one-shot `cmd/snailmail-worker`; do not enable loop mode.
+- Stop immediately if the worker returns `submission_unknown`, provider errors,
+  retry scheduling, unexpected status, duplicate provider id, or missing
+  webhook delivery.
+
+Post-send checks:
+
+- Record local submission id, redacted provider id, provider status, and
+  webhook/event timeline.
+- Verify no second active submission exists for the letter.
+- Verify no queued rows were claimed unexpectedly.
+- Keep live loop mode disabled until the first live send is reviewed.
+
+## Approval Record Template
+
+```text
+Live-send approval status: NOT APPROVED
+Date:
+Commit:
+Environment:
+Pilot size:
+Principal approver:
+Product approver:
+Operator:
+Address validation gate complete: yes/no
+Routed alerting complete or exception approved: yes/no
+Live-send window:
+Rollback/stop owner:
+Notes:
+```
