@@ -323,6 +323,10 @@ Slice 7A: fulfillment worker operations.
 - Added `FulfillmentAlertSink` and structured alert records so alerts can be
   delivered to logs now and later routed to Slack, PagerDuty, or email without
   moving provider logic into commands or the TUI.
+- Added a minimal routed HTTPS webhook implementation behind
+  `FulfillmentAlertSink`. `SNAILMAIL_FULFILLMENT_ALERT_SINK=webhook` preserves
+  structured log delivery and also posts redacted alert JSON to
+  `SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_URL`.
 - Added opt-in `cmd/snailmail-worker` loop mode with configurable interval,
   jitter, worker-error backoff, graceful signal shutdown, and loop-level
   alerting when submit errors repeat across consecutive runs.
@@ -340,6 +344,19 @@ Slice 7A: fulfillment worker operations.
   validation/correction is wired into payment and fulfillment, routed alerting
   exists or receives an explicit exception, a one-shot pilot is scoped, and
   principal/product approval is recorded.
+- Added `docs/fulfillment-live-send-preflight-runbook-2026-05-30.md` for the
+  exact-command preflight. The runbook requires the final merge/integration
+  owner to set the target release commit from the actual approval commit, then
+  covers commit verification, Lob test-mode submit verification, an isolated
+  fake-provider one-shot worker startup, target admin list/detail/provider
+  inspection checks, and stop/rollback procedure while keeping
+  `SNAILMAIL_FULFILLMENT_LIVE_SENDS=false`.
+- Added `docs/fulfillment-alert-routing-decision.md` to frame the pending
+  choice between implementing a real `FulfillmentAlertSink` delivery target and
+  approving a written log-only pilot exception. Without one of those decisions,
+  alert routing remains a live-send blocker.
+  The webhook sink is now implemented, so the remaining decision is target
+  webhook verification versus an explicit log-only pilot exception.
 - Changed `cmd/snailmail-worker` to use the app worker orchestration instead of
   directly listing and submitting pending rows.
 
@@ -705,14 +722,16 @@ false promises:
 - Worker operations: `cmd/snailmail-worker` now has storage-backed leases,
   pre-claim provider config validation, retry scheduling for due pending
   submissions, retry exhaustion escalation, structured outcome logging,
-  structured alert log delivery, opt-in loop cadence/backoff, read-only
-  provider inspection, and `cmd/snailmail-admin` recovery commands for
-  reconciled `submission_unknown` and operator-reviewed `retry_exhausted` rows.
+  structured alert log delivery, optional routed webhook alert delivery, opt-in
+  loop cadence/backoff, read-only provider inspection, and `cmd/snailmail-admin`
+  recovery commands for reconciled `submission_unknown` and operator-reviewed
+  `retry_exhausted` rows.
 - Lob verification: `cmd/snailmail-admin fulfillment lob verify-test-submit`
   can create a synthetic Lob test-mode letter with a `test_...` key while
   rejecting live keys and avoiding storage/worker queues.
 - Live sends: not approved. The readiness checklist requires address
-  validation/correction product gating and explicit principal/product approval
+  validation cost/usage observability, exact-release preflight, alert routing
+  or an explicit operational exception, and explicit principal/product approval
   before live Lob mail can be submitted.
 - Address parsing: Lob address splitting is intentionally temporary and should
   be replaced by a dedicated address validation/correction slice.

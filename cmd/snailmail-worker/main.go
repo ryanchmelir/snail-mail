@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -19,11 +22,16 @@ func main() {
 	defer stop()
 
 	owner := runtimecfg.String("SNAILMAIL_FULFILLMENT_WORKER_OWNER", "worker")
-	alertSink := logFulfillmentAlertSink{}
 	if !runtimecfg.Bool("SNAILMAIL_FULFILLMENT_ENABLED", false) {
 		log.Print("fulfillment disabled; set SNAILMAIL_FULFILLMENT_ENABLED=true to submit mail")
 		return
 	}
+	alertSink, alertSinkName, err := fulfillmentAlertSinkFromEnv()
+	if err != nil {
+		log.Fatal(err)
+	}
+	alertSink = loggingFulfillmentAlertDeliverySink{Sink: alertSink}
+	log.Printf("snail-mail fulfillment alert sink: %s", alertSinkName)
 
 	store, err := runtimecfg.OpenStore(ctx)
 	if err != nil {
@@ -125,6 +133,54 @@ func formatFulfillmentAlertTime(t time.Time) string {
 		return ""
 	}
 	return t.UTC().Format(time.RFC3339)
+}
+
+type multiFulfillmentAlertSink []app.FulfillmentAlertSink
+
+func (s multiFulfillmentAlertSink) DeliverFulfillmentAlert(ctx context.Context, alert app.FulfillmentAlertRecord) error {
+	var deliverErr error
+	for _, sink := range s {
+		if sink == nil {
+			continue
+		}
+		deliverErr = errors.Join(deliverErr, sink.DeliverFulfillmentAlert(ctx, alert))
+	}
+	return deliverErr
+}
+
+type loggingFulfillmentAlertDeliverySink struct {
+	Sink app.FulfillmentAlertSink
+}
+
+func (s loggingFulfillmentAlertDeliverySink) DeliverFulfillmentAlert(ctx context.Context, alert app.FulfillmentAlertRecord) error {
+	if s.Sink == nil {
+		return nil
+	}
+	if err := s.Sink.DeliverFulfillmentAlert(ctx, alert); err != nil {
+		log.Printf("fulfillment alert delivery error=%q", err)
+	}
+	return nil
+}
+
+func fulfillmentAlertSinkFromEnv() (app.FulfillmentAlertSink, string, error) {
+	logSink := logFulfillmentAlertSink{}
+	sink := strings.ToLower(strings.TrimSpace(runtimecfg.String("SNAILMAIL_FULFILLMENT_ALERT_SINK", "log")))
+	switch sink {
+	case "", "log":
+		return logSink, "log", nil
+	case "webhook":
+		webhook, err := app.NewFulfillmentWebhookAlertSink(app.FulfillmentWebhookAlertSinkConfig{
+			URL:         runtimecfg.String("SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_URL", ""),
+			BearerToken: runtimecfg.String("SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TOKEN", ""),
+			Timeout:     time.Duration(runtimecfg.Int("SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TIMEOUT_SECONDS", 5)) * time.Second,
+		})
+		if err != nil {
+			return nil, "", err
+		}
+		return multiFulfillmentAlertSink{logSink, webhook}, "log,webhook", nil
+	default:
+		return nil, "", fmt.Errorf("unknown SNAILMAIL_FULFILLMENT_ALERT_SINK %q", sink)
+	}
 }
 
 func logFatalFulfillmentWorkerError(ctx context.Context, owner string, sink app.FulfillmentAlertSink, err error) {
