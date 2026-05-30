@@ -6,47 +6,63 @@ contacts persist across reconnects.
 ## Account Dashboard
 
 1. Launch the TUI and press `a`.
-2. Expect the Account tab to show `account`, `address book`, `recent mail`, and
-   `selected detail` sections.
-3. Expect identity/access state to be visible. Invite state should read as
-   unavailable until an account summary read model exists.
-4. Press `tab` or right arrow.
-5. Expect focus to move from `account` to `recent mail`, then `address book`, without
-   leaving Account.
-6. Expect the Account footer to show local actions only; `w write` and `q quit`
+2. Expect Account to open on a single active menu focus. Wide terminals show a
+   left Account menu and a right content area; compact terminals show the
+   selected menu item above the content.
+3. Expect the menu to contain `overview`, `address book`, `recent mail`,
+   `access`, and `settings`.
+4. Expect the overview content to show identity/access state, saved-recipient
+   count, recent-mail count, and invite/preferences as unavailable until account
+   read models exist.
+5. Press up/down or `tab`/`shift+tab`.
+6. Expect only the Account menu selection to move. The content area should
+   change to match the selected section, but saved-recipient and recent-mail rows
+   should not show an active row cursor until the section is opened.
+7. Stop on `address book` or `recent mail`; expect the footer to show
+   `enter/right open`.
+8. Stop on `overview`, `access`, or `settings`; expect no open action because
+   those sections have no deeper list focus yet.
+9. Expect the Account footer to show local actions only; `w write` and `q quit`
    should not be repeated in the footer even though those shortcuts still work.
 
 ## Order Detail
 
 1. Create at least one checkout from Write, then return to Account with `a`.
-2. Use up/down to select a recent mail row.
-3. Press `enter`.
-4. Expect an in-account `order detail` screen with recipient, amount, payment,
+2. Use up/down or `tab` to select `recent mail` in the Account menu.
+3. Press `enter` or right arrow.
+4. Expect focus to enter the recent-mail list. Only the active order row should
+   show the strong selection cursor.
+5. Use up/down to select a recent mail row.
+6. Press `enter`.
+7. Expect an in-account `order detail` screen with recipient, amount, payment,
    mail status when available, address, and order id.
-5. Expect no navigation to Checkout and no explanatory implementation copy.
-6. Press up/down.
-7. Expect the detail view to stay open while moving to the previous/next order.
-8. Press right or `tab`.
-9. Expect focus to move to the next Account section.
-10. Reopen order detail, then press `esc`.
-11. Expect to return to the recent-mail section.
+8. Expect no navigation to Checkout and no explanatory implementation copy.
+9. Press up/down.
+10. Expect the detail view to stay open while moving to the previous/next order.
+11. Press `esc` or left arrow.
+12. Expect to return to the recent-mail list.
+13. Press `esc` or left arrow again.
+14. Expect to return to the Account menu with `recent mail` still selected.
 
 ## Payment Actions
 
-1. Select an unpaid/open order in Account.
-2. Expect the footer and detail to show `p continue payment`.
-3. Press `p`.
-4. Expect Checkout to open for that explicit payment action.
-5. Expect the payment footer to show `esc account`, not `esc review`.
-6. Press `esc`.
-7. Expect to return to Account with recent mail/order focus intact.
-8. Select a failed, canceled, or expired order.
-9. Expect `p retry payment`.
-10. Press `p`.
-11. Expect a fresh first-party payment link and `retry payment ready`.
-12. Expect `esc account`; press `esc` and confirm Account order focus returns.
-13. Select a paid order.
-14. Expect no `p` payment action.
+1. Open Account, select `recent mail`, and press `enter` or right arrow.
+2. Select an unpaid/open order.
+3. Expect the footer and detail to show `p continue payment`.
+4. Press `p`.
+5. Expect Payment to open for that explicit payment action.
+6. Expect the payment footer to show `esc account`, not `esc review`.
+7. Press `esc`.
+8. Expect to return to Account with recent-mail/order focus intact.
+9. Select a failed, canceled, or expired order.
+10. Expect `p retry payment`.
+11. Press `p`.
+12. Expect a fresh first-party payment link and `retry payment ready`.
+13. Expect `esc account`; press `esc` and confirm Account order focus returns.
+14. Select a paid order.
+15. Expect no `p` payment action.
+16. Return to the Account menu, select `address book`, `overview`, `access`, or
+    `settings`, and confirm no payment action appears.
 
 ## Save Recipient
 
@@ -68,20 +84,26 @@ contacts persist across reconnects.
 
 ## Address Book Reuse
 
-1. Press `a`, then focus `address book` with `tab` or right arrow.
-2. Use up/down to select a saved recipient.
-3. Press `enter`.
-4. Expect an in-account `recipient detail` screen.
-5. Expect up/down to move through saved recipients while keeping detail open.
-6. Expect right or `tab` to move to the next Account section.
-7. Reopen recipient detail.
-8. Expect `e edit in Write` and `Delete: not available` to be visible.
-9. Press `u`.
-10. Expect Write recipient compose to open with the selected name and address.
+1. Press `a`, then select `address book` in the Account menu.
+2. Press `enter` or right arrow.
+3. Expect focus to enter the saved-recipient list. Only the active recipient row
+   should show the strong selection cursor.
+4. Use up/down to select a saved recipient.
+5. Press `enter`.
+6. Expect an in-account `recipient detail` screen.
+7. Expect up/down to move through saved recipients while keeping detail open.
+8. Press `esc` or left arrow.
+9. Expect to return to the address-book list.
+10. Press `esc` or left arrow again.
+11. Expect to return to the Account menu with `address book` still selected.
+12. Reopen recipient detail.
+13. Expect `e edit in Write` and `Delete: not available` to be visible.
+14. Press `u`.
+15. Expect Write recipient compose to open with the selected name and address.
 
 ## Edit Recipient
 
-1. Press `a`, focus `address book`, and select a saved recipient.
+1. Press `a`, open `address book`, and select a saved recipient.
 2. Press `e`.
 3. Expect Write recipient compose to open with the selected name/address filled
    and footer copy showing `ctrl+s update recipient`.
@@ -112,12 +134,17 @@ contract yet. The required backend contract is:
    selected.
 3. Expect the selected recipient to remain visible, with an `↑` cue for earlier
    rows.
-4. Press `a`, focus `address book`, and again select the sixth recipient.
-5. Expect the selected address-book row and detail panel to remain visible.
-6. Create at least six checkout attempts or sent letters.
-7. In Account `recent mail`, use down arrow past the fourth row.
-8. Expect the selected order to remain visible, with an `↑` cue for earlier
-   rows and the selected detail updating to the same order.
+4. Press `a`, select `address book` in the Account menu, and press `enter` or
+   right arrow.
+5. Select the sixth recipient.
+6. Expect the selected address-book row to remain visible, with an `↑` cue for
+   earlier rows and no competing selected row in another Account section.
+7. Create at least six checkout attempts or sent letters.
+8. In Account, return to the menu, select `recent mail`, and press `enter` or
+   right arrow.
+9. Use down arrow past the fourth row.
+10. Expect the selected order to remain visible, with an `↑` cue for earlier rows
+   and no separate selected-detail panel.
 
 ## Navigation Keymap Regression
 
@@ -147,9 +174,11 @@ contract yet. The required backend contract is:
   show `Already saved ...` and must not add another address-book row.
 - No orders: Account should show an empty recent-mail state without hiding the
   address book.
-- Narrow terminal: Account should open on the focused dashboard section, then
-  `tab`/right should reveal recent mail and address book. Selected rows must stay
-  visible, there should be no extra selected-detail panel, and every rendered
-  line should stay within terminal width.
+- Narrow terminal: Account should open on the menu-selected overview. Up/down
+  or `tab`/`shift+tab` should cycle the compact menu label through overview,
+  address book, recent mail, access, and settings. `enter`/right should open
+  address book or recent mail. Selected rows must stay visible, there should be
+  no extra selected-detail panel, and every rendered line should stay within
+  terminal width.
 - Unsupported OSC 52/OSC 8 terminals: Checkout must still show a copyable
   first-party URL and keep raw provider URLs hidden until `R`.

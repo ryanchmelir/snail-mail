@@ -34,11 +34,10 @@ Current status:
 
 ## Account Navigation Model
 
-The current Account section model is hard to navigate because the page has
-multiple panels with header focus, row focus, and selection memory competing for
-attention.
+Status: initial implementation landed. Account now uses one active focus at a
+time with an Account menu and one content section.
 
-Preferred direction to explore:
+Implemented direction:
 
 ```text
 account
@@ -54,12 +53,19 @@ Then the right/content panel changes based on menu selection.
 Suggested behavior:
 
 - Up/down moves the left menu.
-- Right or enter enters the selected section.
-- Left or escape returns from the section to the menu.
+- Right or enter enters address book or recent mail.
+- Left or escape returns from address book, recent mail, or detail views to the
+  previous Account focus.
 - Only one thing on the screen should look actively focused.
 - Inactive sections may remember selection, but their remembered row should be
   visually subdued and should not show the same strong `>` cursor as the active
   focus.
+
+Remaining follow-up:
+
+- Internal IDs and draft/autosave copy still need a customer-facing pass.
+- Contact delete/merge still needs app/storage contracts before TUI controls can
+  become real.
 
 ## Saved Recipient Picker
 
