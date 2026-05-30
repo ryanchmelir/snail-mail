@@ -179,11 +179,10 @@ Canonicalization must not weaken the cost contract:
 - If the user edits after approval, the app must fail closed and ask for a new
   explicit validation action instead of background revalidating.
 
-## Implementation Boundary
+## Implementation Status
 
-This design slice stops at documentation.
-
-The implementation slice should include:
+The recipient canonicalization implementation landed after this design. It now
+includes:
 
 - an app/domain helper for deriving approved canonical address data from a
   validation snapshot;
@@ -198,3 +197,6 @@ The implementation slice should include:
   payment fails against stale artifacts, fulfillment uses the canonical
   address, audit preserves entered and normalized forms, and no non-explicit
   path calls the provider.
+
+Return-address/account canonicalization remains future work and should use the
+same invariants once that UX exists.

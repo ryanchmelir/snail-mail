@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ryanchmelir/snail-mail/internal/domain"
+	"github.com/ryanchmelir/snail-mail/internal/render"
 	"github.com/ryanchmelir/snail-mail/internal/storage"
 )
 
@@ -188,6 +189,9 @@ func (s *FulfillmentService) QueuePaidLetter(ctx context.Context, letterID domai
 	if artifact.UserID != letter.UserID || artifact.LetterID != letter.ID || artifact.ContentHash != intent.ArtifactHash {
 		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
 	}
+	if !renderedArtifactMatchesLetter(letter, artifact) {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
 	letter, err = s.persistLetterRecipientAddressValidation(ctx, letter, recipientValidation)
 	if err != nil {
 		return domain.FulfillmentSubmission{}, err
@@ -292,6 +296,9 @@ func (s *FulfillmentService) SubmitQueuedLetter(ctx context.Context, submissionI
 		return domain.FulfillmentSubmission{}, err
 	}
 	if artifact.ContentHash != intent.ArtifactHash {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+	if !renderedArtifactMatchesLetter(letter, artifact) {
 		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
 	}
 
@@ -545,13 +552,17 @@ func (s *FulfillmentService) requireRecipientAddressValidation(ctx context.Conte
 	if s.addressValidation == nil {
 		return AddressValidationGateView{}, nil
 	}
-	return s.addressValidation.CheckAndRequireApprovedAddress(ctx, AddressValidationInput{
+	input := AddressValidationInput{
 		UserID:  letter.UserID,
 		Purpose: domain.AddressValidationPurposeRecipient,
 		Name:    letter.ToName,
 		Address: letter.ToAddress,
 		Country: "US",
-	})
+	}
+	if letter.RecipientAddressValidationID != "" {
+		return s.addressValidation.CheckAndRequireApprovedAddressValidation(ctx, input, letter.RecipientAddressValidationID)
+	}
+	return s.addressValidation.CheckAndRequireApprovedAddress(ctx, input)
 }
 
 func (s *FulfillmentService) requireReturnAddressValidation(ctx context.Context, userID domain.UserID) (AddressValidationGateView, error) {
@@ -587,6 +598,16 @@ func (s *FulfillmentService) persistLetterRecipientAddressValidation(ctx context
 	}
 	letter.RecipientAddressValidationID = view.ValidationID
 	return s.store.SaveLetter(ctx, letter)
+}
+
+func renderedArtifactMatchesLetter(letter domain.Letter, artifact domain.RenderedArtifact) bool {
+	if artifact.ID == "" || artifact.LetterID != letter.ID || artifact.UserID != letter.UserID {
+		return false
+	}
+	rendered := render.RenderPDFLetter(letter, render.PDFOptions{})
+	return artifact.ContentHash == rendered.ContentHash &&
+		artifact.PageCount == rendered.PageCount &&
+		artifact.Format == rendered.Format
 }
 
 func (s *FulfillmentService) latestPaidPaymentIntent(ctx context.Context, letter domain.Letter) (domain.PaymentIntent, error) {

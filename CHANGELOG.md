@@ -288,6 +288,10 @@
   principal invariant that approved normalized corrections become the canonical
   address used for preview, rendering, pricing, payment audit, and fulfillment,
   while preserving entered and normalized forms for support.
+- Added recipient address canonicalization behavior: approving a normalized
+  validation result updates the TUI draft, checkout renders/pays only canonical
+  recipient input, and fulfillment rejects exact validation-ID or artifact
+  mismatches before provider submission.
 - Added checkout/webhook dual-write for new `MailOrder` and `PaymentAttempt`
   records while keeping legacy `payment_intents` as the active TUI/API read
   model.
