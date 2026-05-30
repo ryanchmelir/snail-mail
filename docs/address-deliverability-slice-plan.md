@@ -85,9 +85,9 @@ implementation detail.
   matches instead of revalidating the same input.
 - Keep the fake provider as the default for local development, tests, demos, and
   any environment where real deliverability is not being intentionally checked.
-- Before invite beta, add observability for validation request counts, provider,
-  purpose, result status, and rough cost attribution per sent letter. Do not log
-  full addresses.
+- Before public launch, add observability for validation request counts,
+  provider, purpose, result status, and rough cost attribution per sent letter.
+  Do not log full addresses.
 - Treat autocomplete as a separate paid product decision. Do not add it as a
   convenience layer unless pricing, rate limits, and UX value are explicitly
   accepted.

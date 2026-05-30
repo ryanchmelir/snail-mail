@@ -177,7 +177,7 @@ The local server accepts any SSH public key and uses its SHA256 fingerprint as a
 temporary account identity. If your SSH client has no key to offer, create one
 with `ssh-keygen -t ed25519`.
 
-For invite-gated local access:
+For optional local/operator access-code gating:
 
 ```bash
 SNAILMAIL_REQUIRE_INVITE=true SNAILMAIL_INVITE_CODES=abc123 go run .
@@ -199,8 +199,9 @@ Optional environment variables:
 - `SNAILMAIL_DATABASE_URL` or `DATABASE_URL` for Postgres
 - `SNAILMAIL_RUN_MIGRATIONS` (default `true` for Postgres)
 - `SNAILMAIL_MIGRATIONS_DIR` (default `migrations`)
-- `SNAILMAIL_REQUIRE_INVITE` (default `false`)
-- `SNAILMAIL_INVITE_CODES` (comma-separated one-time invite codes bootstrapped
+- `SNAILMAIL_REQUIRE_INVITE` (default `false`; optional local/operator access
+  gate, not the product launch model)
+- `SNAILMAIL_INVITE_CODES` (comma-separated one-time access codes bootstrapped
   into storage)
 - `SNAILMAIL_PAYMENT_PROVIDER` (`fake` or `stripe`; default `fake`)
 - `STRIPE_SECRET_KEY` (required when `SNAILMAIL_PAYMENT_PROVIDER=stripe`)
@@ -246,7 +247,7 @@ The server stores an SSH host key at `.ssh/snailmail_ed25519` (created by Wish o
 - Save recipients from compose into contacts and add full receipt/order views
 - Fulfillment queue/submission commands surfaced through app services
 - Address validation and correction before fulfillment
-- Invite creation and mailed invite fulfillment
+- Public launch hardening for the irreversible path
 
 ## Product and architecture direction
 

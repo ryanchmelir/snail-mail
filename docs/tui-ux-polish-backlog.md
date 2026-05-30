@@ -45,7 +45,7 @@ account
 > overview
   address book
   recent mail
-  invites
+  access
   settings
 ```
 

@@ -224,7 +224,7 @@ Account is the user's durable account surface, not order history with extras.
 It owns:
 
 - identity/session state;
-- access/invite state;
+- access state;
 - saved recipients/address book;
 - recent mail/orders;
 - selected detail for the focused list item;
@@ -234,7 +234,7 @@ Account sections:
 
 | Section | Purpose | Focus Behavior |
 | --- | --- | --- |
-| Dashboard | Identity, access, invite/preference summary, counts, local-session copy | Opens first. `enter` does nothing unless a focused dashboard action exists. |
+| Dashboard | Identity, access/preference summary, counts, local-session copy | Opens first. `enter` does nothing unless a focused dashboard action exists. |
 | Address book | Saved recipients, visible reuse/edit path | `up/down` select, `enter` opens recipient detail, `u` uses in Write, `e` edits in Write. |
 | Recent mail | Orders/payment/mail status | `up/down` select, `enter` opens order detail, `p` only for relevant payment actions. |
 | Selected detail | Focused order or recipient detail | Entered from a list. `esc` returns to parent list. |

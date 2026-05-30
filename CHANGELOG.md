@@ -281,6 +281,9 @@
 - Added a novelty-first business scope decision: optimize for delightful
   one-off terminal sends and low operating cost, not professional mail,
   CRM/accounting integrations, bulk-send workflows, or WYSIWYG document design.
+- Changed launch planning to drop invite-only, whitelist, and mailed-invite
+  mechanics from the MVP roadmap. Existing access-code support remains only as
+  an optional local/operator control.
 - Added checkout/webhook dual-write for new `MailOrder` and `PaymentAttempt`
   records while keeping legacy `payment_intents` as the active TUI/API read
   model.

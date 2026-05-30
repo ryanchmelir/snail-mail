@@ -262,7 +262,7 @@ cmd/snailmail-worker
 ```
 
 Avoid adding Redis until job semantics need it. A Postgres-backed polling worker
-is sufficient for invite-only beta if idempotency is strong.
+is sufficient for low-volume launch if idempotency is strong.
 
 ## Storage Additions
 
@@ -452,7 +452,7 @@ This slice is done when:
 
 - Should return address be required before payment, before fulfillment, or both?
 - Do we add a separate `orders` concept before fulfillment, or let letters act
-  as the order for invite beta?
+  as the order for low-volume launch?
 - Should payment capture happen before fulfillment submission or after provider
   acceptance once capture/authorization semantics are fully modeled?
 - How much of Lob's status timeline do we expose in the first user-facing TUI?

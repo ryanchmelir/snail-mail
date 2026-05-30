@@ -181,8 +181,8 @@ Assignment:
 - If yes, design a `CheckoutCoordinator` that can create the `CheckoutLink`
   before creating the Stripe Checkout Session.
 - Keep raw Stripe URLs as fallback only.
-- Keep route rate limiting documented as beta-only unless shared rate limiting
-  is implemented.
+- Keep route rate limiting documented as local/low-volume only unless shared
+  rate limiting is implemented.
 
 Expected output:
 

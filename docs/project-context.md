@@ -16,11 +16,10 @@ future work can resume without reconstructing the whole conversation.
   payment/private content/real mail. Do not build toward professional mail,
   CRM, marketing, sales, accounting, bulk-send, or WYSIWYG workflows unless
   post-launch demand clearly pulls the product there.
-- Launch style: private beta for capacity, safety, and live-mail control, not
-  permanent artificial scarcity.
-- Signature launch loop: mailed invites are an optional scarce ritual/founder
-  batch, not the default acquisition funnel. Digital invite codes are the cheap
-  default.
+- Launch style: public launch only when the irreversible path is trusted.
+  Do not build invite-only, whitelist, or mailed-invite mechanics as product
+  strategy. Optional access codes may remain as local/operator controls, not as
+  growth or MVP requirements.
 - Payment default: Stripe.
 - Mail provider default: Lob, unless evaluation reveals a better fit.
 
@@ -49,7 +48,7 @@ Why:
 - Go binaries, workers, and webhook/API processes can deploy cleanly.
 - Private networking is useful once the SSH app, worker, API, Postgres, and
   Redis/queue live as separate processes.
-- It supports small, invite-only beta economics without overbuilding.
+- It supports small, low-volume launch economics without overbuilding.
 
 Likely early topology:
 
@@ -112,11 +111,12 @@ Slice 2: persistence and identity foundation.
 - Added configurable runtime storage: `memory` for local/dev and `postgres`
   when `SNAILMAIL_DATABASE_URL` or `DATABASE_URL` is configured.
 - Added startup migrations for Postgres via `SNAILMAIL_RUN_MIGRATIONS`.
-- Added durable invite records. `SNAILMAIL_INVITE_CODES` are bootstrapped into
-  storage as one-time codes.
-- Added invite-code gating: when `SNAILMAIL_REQUIRE_INVITE=true`, unknown SSH
-  keys must use an unclaimed invite code as the SSH username. The first
-  successful session claims the invite; known keys can reconnect without it.
+- Added durable invite/access-code records. `SNAILMAIL_INVITE_CODES` are
+  bootstrapped into storage as one-time access codes.
+- Added optional access-code gating: when `SNAILMAIL_REQUIRE_INVITE=true`,
+  unknown SSH keys must use an unclaimed code as the SSH username. The first
+  successful session claims the code; known keys can reconnect without it. This
+  remains a local/operator access-control tool, not the public launch model.
 - Added a reusable storage contract test suite. Memory runs it by default;
   Postgres runs the same suite when `SNAILMAIL_TEST_DATABASE_URL` is configured.
 - Added `docker-compose.yml` and `docs/postgres-smoke-test.md` for local durable
@@ -569,10 +569,10 @@ false promises:
   recipients, recent payment-backed mail, and selected detail. `enter` opens an
   in-account order or recipient detail; `p` is reserved for relevant payment
   actions such as `continue payment` or `retry payment`.
-- Invites/preferences: Account shows the invite surface as unavailable because
-  there is no app read model yet for invite state, access grants, preferences,
-  or settings. The missing contract is an account summary read model that can
-  report invite status, plan/access level, and editable preferences.
+- Access/preferences: Account shows some access surfaces as unavailable because
+  there is no app read model yet for access grants, preferences, or settings.
+  The missing contract is an account summary read model that can report access
+  level and editable preferences without implying an invite-only product.
 - Saved recipients: recipient compose can save the current recipient via
   `ContactService.SaveFromDraft`, Account shows the durable address book, and
   saved recipients can be applied from compose after the user explicitly tabs
@@ -691,11 +691,10 @@ Current downstream role split:
 - Wire saved-contact selection into compose.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment
   boundary.
-- Keep Postgres `BYTEA` artifact storage for local/invite beta; revisit
-  encrypted object storage before public paid scale.
-- Add invite creation from the TUI and deliver those invites through the mail
-  flow only as an optional launch ritual; keep digital invite codes as the
-  default low-cost beta path.
+- Keep Postgres `BYTEA` artifact storage for local/low-volume launch; revisit
+  encrypted object storage before broader paid scale.
+- Drop mailed invite creation/fulfillment from the MVP roadmap. Keep existing
+  access-code support only as an optional local/operator control.
 - Add account recovery/re-linking for revoked or rotated SSH keys.
 - Add visible recovery for autosave failures.
 - Keep the TUI calling app services; do not let it talk directly to storage.

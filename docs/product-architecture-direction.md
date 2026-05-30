@@ -131,12 +131,12 @@ skin. It is the way the TUI behaves like a durable application:
 For snail-mail, the equivalent shape should be:
 
 - `w write`: compose, recipient, preview, review, payment, receipt.
-- `a account`: mail history, saved addresses, SSH keys, invites, settings.
+- `a account`: mail history, saved addresses, SSH keys, access, settings.
 - `c checkout`: current letter, price, payment URL/status, confirmation.
 - Future command palette: jump quickly without forcing a linear wizard.
 
 This does not mean terminal card entry should be our default. Hosted Stripe
-Checkout is the right beta path because it preserves trust and keeps card data
+Checkout is the right launch path because it preserves trust and keeps card data
 out of SSH while still letting the TUI own the product experience around it.
 
 ### Make Physicality Visible
@@ -180,7 +180,7 @@ connect -> identify -> compose -> recipient -> render -> price -> pay -> send
         -> track -> receipt/archive
 ```
 
-For an early beta, the happy path should feel like:
+For public launch, the happy path should feel like:
 
 1. User connects over SSH.
 2. App recognizes SSH key or offers a short account bootstrap.
@@ -215,10 +215,11 @@ The prototype is intentionally small:
   through the app/storage boundary.
 - Runtime storage is configurable with `SNAILMAIL_STORAGE=memory|postgres`; a
   configured database URL selects Postgres automatically.
-- Invite gating can be enabled with `SNAILMAIL_REQUIRE_INVITE=true`.
+- Optional local/operator access gating can be enabled with `SNAILMAIL_REQUIRE_INVITE=true`.
   Comma-separated `SNAILMAIL_INVITE_CODES` are bootstrapped into storage as
-  one-time invite records. Unknown SSH keys must connect with an unclaimed
-  invite code as the SSH username, while known keys can reconnect.
+  one-time access records. Unknown SSH keys must connect with an unclaimed
+  access code as the SSH username, while known keys can reconnect. This is not
+  the launch or growth model.
 - A reusable storage contract suite defines expected storage behavior; memory
   runs it by default, and Postgres runs it when `SNAILMAIL_TEST_DATABASE_URL` is
   configured.
@@ -229,7 +230,7 @@ The prototype is intentionally small:
 - `app.RenderService` renders a saved letter into a persisted artifact so
   payment and fulfillment can later depend on stored artifact IDs and hashes.
 - The TUI is a paged wizard: welcome, from, to, address, body, preview, sent.
-- There is durable storage, invite-gated SSH identity, draft autosave,
+- There is durable storage, optional access-code-gated SSH identity, draft autosave,
   deterministic artifact persistence, payment/fulfillment foundations, and an
   address-validation provider boundary with app-layer payment/fulfillment
   gates plus a recipient validation approval flow in the SSH preview. The
@@ -290,15 +291,15 @@ Still open:
   "waiting for payment" and resume experience.
 - The body preview now budgets lines for short terminals, but it is not a full
   scrollable viewport.
-- Identity now has durable storage primitives and optional invite enforcement,
+- Identity now has durable storage primitives and optional access-code enforcement,
   but account linking, key rotation, revocation UI, and user-visible recovery
   are still future work.
 
 ### Production Gaps
 
 - User and SSH identity domain/storage primitives exist, and the local SSH flow
-  can enforce one-time invite codes. There is no account linking, key rotation,
-  or invite creation UI yet.
+  can enforce one-time access codes when operators need it. There is no account
+  linking, key rotation, or recovery UI yet.
 - Storage interfaces, in-memory storage, and configurable Postgres storage now
   exist, but production backup/restore, retention, and migration operations are
   not designed yet.
@@ -538,7 +539,7 @@ Important screens:
 - Review: deploy-style confirmation.
 - Checkout: current letter, price, payment URL/status, confirmation.
 - Sent: timeline, receipt, copyable mail ID.
-- Account: order history, saved addresses, SSH keys, invites, payment state,
+- Account: order history, saved addresses, SSH keys, access, payment state,
   receipts, limits.
 - Help: compact, terminal-native command reference.
 
@@ -614,13 +615,13 @@ Production readiness checks:
 - Completed: add initial durable Postgres schema and storage implementation.
 - Completed: wire configurable runtime storage with optional Postgres
   migrations.
-- Completed: add initial durable invite records and one-time invite claiming for
+- Completed: add initial durable access-code records and one-time claiming for
   unknown SSH keys.
 - Completed: add local Postgres smoke-test scaffold and shared storage contract
   tests.
 - Completed: run the Postgres smoke test against local Docker Postgres.
-- Remaining: add account bootstrap, invite creation from the TUI, mailed invite
-  fulfillment, and account linking in the live SSH flow.
+- Remaining: add account bootstrap, account linking, and key recovery in the
+  live SSH flow. Do not build mailed invites as an MVP dependency.
 
 ### Slice 3: Rendering
 
@@ -634,8 +635,8 @@ Production readiness checks:
   fallback.
 - Completed: add golden tests for stable render outputs and artifact metadata.
 - Completed: add small-terminal preview line budgeting.
-- Deferred: keep Postgres `BYTEA` artifact storage for local/invite beta;
-  revisit encrypted object storage before public paid scale.
+- Deferred: keep Postgres `BYTEA` artifact storage for local/low-volume launch;
+  revisit encrypted object storage before broader paid scale.
 
 ### Slice 4: Pricing, Payment, And Review
 
@@ -670,15 +671,15 @@ Production readiness checks:
 - Add status webhook handling.
 - Add cancellation/refund paths where supported.
 
-### Slice 6: Private Beta
+### Slice 6: Public Launch Readiness
 
 - Add rate limits and abuse controls.
 - Add admin/support tooling.
 - Add monitoring and runbooks.
-- Invite a small group of terminal-native users. Use invite gating for capacity
-  and live-mail safety, not as a permanent growth gimmick.
+- Launch publicly only after the irreversible path is trusted. Do not depend on
+  invite gating or allowlists as product mechanics.
 
-## 16. Product Bar For Private Beta
+## 16. Product Bar For Public Launch
 
 Do not charge real users until these are true:
 
@@ -703,9 +704,9 @@ Do not charge real users until these are true:
 - Spend and scope like a novelty microbusiness: enough engineering to protect
   users, money, private content, and real mail, but no professional-platform
   expansion until the market earns it.
-- Treat mailed invites as an optional launch ritual or founder batch, not the
-  default acquisition funnel. Digital invite codes should be the cheap default
-  during beta.
+- Drop mailed invites from the MVP roadmap. They can remain brand lore or a
+  future stunt, but they should not consume engineering until there is an actual
+  audience waiting for them.
 - Preserve the command-line romance, but make the irreversible moments sober.
 - Choose a narrow first mailing format and make it flawless.
 - Make receipts and timelines beautiful. They are the emotional proof that the

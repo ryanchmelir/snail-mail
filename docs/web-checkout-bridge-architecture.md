@@ -35,7 +35,7 @@ Web/API ----/
 ```
 
 The website can later grow into account history, receipts, saved addresses,
-invites, and marketing pages. The first production-critical web feature is the
+access settings, and marketing pages. The first production-critical web feature is the
 checkout bridge:
 
 - `GET /pay/{token}` redirects to the provider checkout.
@@ -154,7 +154,7 @@ resolve old token hashes while minting new links with the primary secret.
 Near-term, the link still points at the existing `payment_intents` table so
 current TUI/API reads stay stable. New checkout, retry, and webhook writes now
 also create and update explicit `MailOrder` and `PaymentAttempt` records. Until
-the backfill/read-model flip lands, the beta read model still treats each
+the backfill/read-model flip lands, the transitional read model still treats each
 `payment_intents` row as a local payment attempt: a failed, canceled, or
 expired attempt can create a new row for the same letter/artifact with a new
 provider Checkout Session and checkout link.
@@ -198,7 +198,7 @@ Rules:
   `expired` attempts in the read model.
 - The TUI and `/pay/{token}` pages should consume this same app read model so
   canceled, expired, superseded, processing, and paid states tell one story.
-- This remains beta-scale. Before public account history/support tooling, move
+- This remains low-volume-launch scale. Before public account history/support tooling, move
   from payment-row-as-attempt to an explicit order/payment-attempt model.
   The current design proposal lives in
   `docs/order-payment-attempt-schema-design.md`; the schema foundation and
@@ -228,7 +228,7 @@ Policy:
 - Missing, expired, completed, and revoked tokens must not reveal whether a
   letter exists.
 - `/pay/{token}` must be rate-limited.
-- The current process-local rate limiter is beta-only. Multi-instance
+- The current process-local rate limiter is local/low-volume only. Multi-instance
   production deployments need shared rate limiting such as Redis, Postgres, or
   edge/WAF controls keyed by IP and token prefix.
 - The token authorizes redirect only. It must not reveal full names, addresses,
@@ -497,7 +497,7 @@ Useful metrics:
 - Unique checkout-link secrets outside local development.
 - Redact tokens and provider URLs in logs.
 - Rate-limit token lookup by IP and token prefix. The in-process limiter is
-  acceptable for beta and local development only.
+  acceptable for local and low-volume development only.
 - Do not show PII on unauthenticated pay pages.
 - Keep payment card data entirely inside Stripe-hosted Checkout.
 - Treat webhooks as provider input, not user input, but still verify

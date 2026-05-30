@@ -41,6 +41,5 @@ Then connect:
 ssh -p 23234 invite-abc123@localhost
 ```
 
-After the first successful login, the invite is claimed and that SSH key can
-reconnect without the invite username.
-
+After the first successful login, the access code is claimed and that SSH key
+can reconnect without the code username.

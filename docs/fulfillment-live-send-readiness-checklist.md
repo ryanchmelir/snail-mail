@@ -58,7 +58,7 @@ checked off.
 - [ ] Real Lob Address Verification calls happen only on explicit
   user/operator validation actions; autosave, reconnect, preview rendering,
   account pages, and polling reuse snapshots only.
-- [ ] Validation request counts and outcomes are observable before beta,
+- [ ] Validation request counts and outcomes are observable before public launch,
   without logging full addresses.
 - [ ] Address autocomplete is either explicitly out of scope or separately
   approved with pricing/rate-limit awareness.
@@ -93,7 +93,7 @@ checked off.
 
 - [ ] Lob production account, billing, postage, and mail-use settings are
   reviewed.
-- [ ] Lob Address Verification pricing and expected beta usage are reviewed
+- [ ] Lob Address Verification pricing and expected launch usage are reviewed
   alongside print/mail pricing.
 - [ ] Production API key is stored only in the deployment secret manager.
 - [ ] Test and live Lob keys are clearly separated in deployment config.

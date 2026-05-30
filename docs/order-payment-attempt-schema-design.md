@@ -1,6 +1,6 @@
 # Order And Payment Attempt Schema Design
 
-This is the design note for replacing the current beta retry model with an
+This is the design note for replacing the current transitional retry model with an
 explicit order/payment-attempt boundary. The schema foundation now exists in
 `migrations/0015_mail_orders_payment_attempts.sql`. Checkout creation, retry,
 and payment webhooks now dual-write `MailOrder` and `PaymentAttempt` records,
