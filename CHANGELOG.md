@@ -257,6 +257,9 @@
 - Added a dry-run-first admin backfill for historical `payment_intents` into
   `mail_orders` / `payment_attempts`, with consistency reporting before
   `--apply`.
+- Added an operator rollout checklist for staging the order/attempt backfill,
+  including dry-run report interpretation, apply gates, and stop-the-line
+  mismatch codes.
 - Added TUI payment status refresh/polling after checkout creation, including
   paid, processing, failed, canceled, and waiting copy.
 - Added TUI resume behavior for the latest open hosted Checkout when a known

@@ -205,7 +205,8 @@ Rules:
   forward dual-write exist, and historical backfill is available through
   `snailmail-admin payments order-attempts backfill`. Payment status and
   checkout-link reads still use legacy payment intents until the read-model
-  flip.
+  flip. Operators should use `docs/order-attempt-backfill-rollout.md` for the
+  dry-run/apply rollout checklist.
 
 ## Token Policy
 

@@ -458,6 +458,16 @@ Slice A1: address validation foundation.
   `SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=fake|lob`. `fake` is wired now;
   `lob` intentionally errors until Slice A2 implements the adapter.
 
+Slice 7H: operator checklist for order/payment-attempt backfill rollout.
+
+- Added `docs/order-attempt-backfill-rollout.md` as the staging/operator runbook
+  for `snailmail-admin payments order-attempts backfill --dry-run`.
+- The checklist explains report fields, acceptable `--apply` gates,
+  stop-the-line mismatch codes, post-apply verification, and rollback posture.
+- The checklist explicitly keeps TUI/API reads, `/pay/{token}`, checkout links,
+  payment events, and fulfillment on legacy `payment_intents` until a later
+  read-model flip.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
