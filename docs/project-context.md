@@ -749,6 +749,21 @@ Slice 7N: staging Stripe checkout/webhook proof rerun.
 - No `--apply` command was run, no payment read model was flipped, no `/pay`
   behavior was changed, and fulfillment/live sends stayed disabled.
 
+Slice 7O: staging Stripe webhook endpoint configured.
+
+- Preserved
+  `docs/staging-stripe-webhook-endpoint-config-2026-05-30.md`.
+- Created the Stripe test-mode webhook endpoint for
+  `https://snailmail-staging.fly.dev/webhooks/stripe` with the README
+  checkout/payment event set.
+- Updated Fly staging `STRIPE_WEBHOOK_SECRET` from the endpoint signing secret
+  without recording the secret value in repo docs, logs, or handoff.
+- Verified the endpoint is enabled with `livemode=false`, staging API health is
+  `ok`, the Stripe key mode is test, and fulfillment/live-send/worker-loop
+  guardrails remain false.
+- Web Checkout should rerun the SSH/TUI proof with a fresh checkout; the
+  previous completed Checkout happened before the endpoint existed.
+
 Slice P1: platform staging/release foundation.
 
 - Added `docs/staging-release-foundation.md` as the minimum staging target and

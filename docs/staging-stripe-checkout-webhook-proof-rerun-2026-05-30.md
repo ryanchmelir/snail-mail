@@ -270,3 +270,9 @@ After that, rerun the same SSH/TUI proof with a fresh synthetic checkout.
 
 Do not run `--apply`, flip payment read models, alter `/pay` behavior, enable
 fulfillment, or enable live sends before the webhook proof is accepted.
+
+Resolution note: Platform configured the Stripe test-mode endpoint and updated
+Fly's `STRIPE_WEBHOOK_SECRET` on 2026-05-30. See
+`docs/staging-stripe-webhook-endpoint-config-2026-05-30.md`. Web Checkout
+should rerun with a fresh checkout because the accepted endpoint did not exist
+when this proof's Stripe Checkout completed.
