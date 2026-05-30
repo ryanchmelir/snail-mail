@@ -590,7 +590,10 @@ false promises:
   Sender back navigation, removed `tab` as the letter-body preview command, and
   dropped the noisy payment-screen `enter close` footer action. Account-origin
   payment surfaces now use `esc account` and return to Account instead of
-  Review.
+  Review. The final planned navigation polish slice gave Account detail views
+  up/down row movement plus tab/arrow section movement, and made Account
+  footers local by hiding repeated global `w write` / `q quit` labels while
+  preserving those shortcuts.
 - Address validation: fake and Lob provider adapters, persisted snapshots,
   app-layer checkout/fulfillment gates, and the recipient TUI
   validation/approval preview path exist. Remaining product gaps are

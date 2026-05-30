@@ -25,6 +25,13 @@ Preferred rule:
 - Top nav shows app-level destinations.
 - Hard-global escape/quit behavior can exist without being repeated everywhere.
 
+Current status:
+
+- Account footers no longer repeat `w write` or `q quit`; those keys still work
+  as hidden app-level shortcuts.
+- Broader footer cleanup remains for other surfaces after Account focus/model
+  polish.
+
 ## Account Navigation Model
 
 The current Account section model is hard to navigate because the page has
@@ -105,7 +112,8 @@ behavior.
 TUI/UX Account And Focus Model Polish:
 
 - Redesign Account around one active focus model.
-- Remove global/top-nav clutter from local footers.
+- Continue removing global/top-nav clutter from local footers beyond the first
+  Account footer pass.
 - Ensure only one active selection indicator is visually dominant.
 - Propose recipient picker key behavior before implementation.
 - Hide internal IDs and dev strings from customer surfaces.

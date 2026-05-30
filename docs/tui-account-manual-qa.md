@@ -13,6 +13,8 @@ contacts persist across reconnects.
 4. Press `tab` or right arrow.
 5. Expect focus to move from `account` to `recent mail`, then `address book`, without
    leaving Account.
+6. Expect the Account footer to show local actions only; `w write` and `q quit`
+   should not be repeated in the footer even though those shortcuts still work.
 
 ## Order Detail
 
@@ -22,8 +24,12 @@ contacts persist across reconnects.
 4. Expect an in-account `order detail` screen with recipient, amount, payment,
    mail status when available, address, and order id.
 5. Expect no navigation to Checkout and no explanatory implementation copy.
-6. Press `esc`.
-7. Expect to return to the Account dashboard.
+6. Press up/down.
+7. Expect the detail view to stay open while moving to the previous/next order.
+8. Press right or `tab`.
+9. Expect focus to move to the next Account section.
+10. Reopen order detail, then press `esc`.
+11. Expect to return to the recent-mail section.
 
 ## Payment Actions
 
@@ -66,9 +72,12 @@ contacts persist across reconnects.
 2. Use up/down to select a saved recipient.
 3. Press `enter`.
 4. Expect an in-account `recipient detail` screen.
-5. Expect `e edit in Write` and `Delete: not available` to be visible.
-6. Press `u`.
-7. Expect Write recipient compose to open with the selected name and address.
+5. Expect up/down to move through saved recipients while keeping detail open.
+6. Expect right or `tab` to move to the next Account section.
+7. Reopen recipient detail.
+8. Expect `e edit in Write` and `Delete: not available` to be visible.
+9. Press `u`.
+10. Expect Write recipient compose to open with the selected name and address.
 
 ## Edit Recipient
 

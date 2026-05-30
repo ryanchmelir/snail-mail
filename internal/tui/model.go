@@ -935,6 +935,8 @@ func (m *Model) accountActions() []tuiAction {
 		}
 	case accountFocusRecipientDetail:
 		actions = append(actions,
+			m.accountDetailSectionAction(accountFocusRecipients),
+			m.accountDetailSelectionAction("recipients"),
 			action("esc recipients", []string{"esc"}, func(m *Model, _ string) tea.Cmd {
 				m.accountFocus = accountFocusRecipients
 				return nil
@@ -954,6 +956,8 @@ func (m *Model) accountActions() []tuiAction {
 		}
 	case accountFocusOrderDetail:
 		actions = append(actions,
+			m.accountDetailSectionAction(accountFocusOrders),
+			m.accountDetailSelectionAction("orders"),
 			action("esc orders", []string{"esc"}, func(m *Model, _ string) tea.Cmd {
 				m.accountFocus = accountFocusOrders
 				return nil
@@ -995,11 +999,11 @@ func (m *Model) accountActions() []tuiAction {
 		}))
 	}
 	actions = append(actions,
-		action("w write", []string{"w"}, func(m *Model, _ string) tea.Cmd {
+		hiddenAction([]string{"w"}, func(m *Model, _ string) tea.Cmd {
 			m.openWrite()
 			return nil
 		}),
-		action("q quit", []string{"q"}, func(*Model, string) tea.Cmd {
+		hiddenAction([]string{"q"}, func(*Model, string) tea.Cmd {
 			return tea.Quit
 		}),
 	)
@@ -1013,6 +1017,30 @@ func (m *Model) accountSectionAction() tuiAction {
 			m.moveAccountFocus(-1)
 		default:
 			m.moveAccountFocus(1)
+		}
+		return nil
+	})
+}
+
+func (m *Model) accountDetailSectionAction(parent accountFocus) tuiAction {
+	return action("tab sections", []string{"tab", "right", "l", "shift+tab", "left", "h"}, func(m *Model, key string) tea.Cmd {
+		m.accountFocus = parent
+		switch key {
+		case "shift+tab", "left", "h":
+			m.moveAccountFocus(-1)
+		default:
+			m.moveAccountFocus(1)
+		}
+		return nil
+	})
+}
+
+func (m *Model) accountDetailSelectionAction(label string) tuiAction {
+	return action("up/down "+label, []string{"down", "j", "up", "k"}, func(m *Model, key string) tea.Cmd {
+		if key == "down" || key == "j" {
+			m.moveAccountSelection(1)
+		} else {
+			m.moveAccountSelection(-1)
 		}
 		return nil
 	})
