@@ -412,8 +412,14 @@ false promises:
   `ContactService.SaveFromDraft`, Account shows the durable address book, and
   saved recipients can be applied from compose or reused from Account. There is
   visible list windowing for over-capacity address books. Repeated saves of the
-  same normalized recipient are treated as already saved in the TUI. There is
-  still no edit/delete/merge flow for stale contacts.
+  same normalized recipient are treated as already saved in the TUI. Account can
+  edit a selected recipient through `ContactService.SaveContact` with the
+  existing contact ID. Delete is intentionally not wired yet because there is no
+  app/storage delete boundary; the missing contract is
+  `ContactService.DeleteContact(ctx, userID, contactID)` backed by
+  `storage.Store.DeleteContact(ctx, userID, contactID)`, memory/Postgres
+  implementations, and storage/app contract tests that enforce user ownership
+  and idempotent not-found behavior.
 - Manual QA: use `docs/tui-account-manual-qa.md` for Account, order detail,
   payment action, and address-book verification.
 - Address validation: the recipient panel promises validation before payment,

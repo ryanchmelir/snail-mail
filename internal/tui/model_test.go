@@ -138,6 +138,18 @@ func TestAccountTabReturnsToPreviousScreen(t *testing.T) {
 	}
 }
 
+func TestAccountLocalSessionStatesAreIntentional(t *testing.T) {
+	m := newTestModel()
+
+	updateForTest(t, m, runeKey('a'))
+	view := m.View()
+	for _, want := range []string{"identity: local session", "access: compose only", "SSH key required", "Write works here"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("local account view missing %q: %q", want, view)
+		}
+	}
+}
+
 func TestCtrlCAlwaysQuits(t *testing.T) {
 	m := newTestModel()
 	m.step = stepBody
@@ -468,8 +480,10 @@ func TestAccountAddressBookCanUseSavedRecipient(t *testing.T) {
 	)
 
 	updateForTest(t, m, runeKey('a'))
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	updateForTest(t, m, controlKey(tea.KeyRight))
 	if m.accountFocus != accountFocusRecipients {
-		t.Fatalf("account focus = %v, want recipients when address book has data and no orders", m.accountFocus)
+		t.Fatalf("account focus = %v, want recipients after tabbing to address book", m.accountFocus)
 	}
 	if view := m.View(); !strings.Contains(view, "u use") || !strings.Contains(view, "Grace Hopper") {
 		t.Fatalf("account address book should expose use action: %q", view)
@@ -484,6 +498,108 @@ func TestAccountAddressBookCanUseSavedRecipient(t *testing.T) {
 	}
 	if got := m.address.Value(); !strings.Contains(got, "Arlington, VA 22201") {
 		t.Fatalf("recipient address = %q", got)
+	}
+}
+
+func TestAccountCanEditSavedRecipient(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	contacts := app.NewContactService(store)
+	original, err := contacts.SaveContact(context.Background(), user.ID, "", app.ContactInput{
+		Name:    "Grace Hopper",
+		Address: "123 Main St\nArlington, VA 22201",
+	})
+	if err != nil {
+		t.Fatalf("save contact: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithContactService(contacts),
+	)
+	updateForTest(t, m, runeKey('a'))
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	if view := m.View(); !strings.Contains(view, "e edit") {
+		t.Fatalf("account address book should expose edit action: %q", view)
+	}
+
+	updateForTest(t, m, runeKey('e'))
+	if m.step != stepTo || m.editingContact != original.ID {
+		t.Fatalf("edit should open recipient compose with contact id, step=%v edit=%q", m.step, m.editingContact)
+	}
+	if got := m.toName.Value(); got != "Grace Hopper" {
+		t.Fatalf("edit name = %q", got)
+	}
+	if view := m.View(); !strings.Contains(view, "ctrl+s update recipient") || !strings.Contains(view, "Editing Grace Hopper") {
+		t.Fatalf("edit compose view missing update affordance: %q", view)
+	}
+
+	m.toName.SetValue("Grace Hopper-Murray")
+	m.address.SetValue("456 Compiler Way\nArlington, VA 22202")
+	updateForTest(t, m, controlKey(tea.KeyCtrlS))
+
+	saved, err := contacts.ListContacts(context.Background(), user.ID)
+	if err != nil {
+		t.Fatalf("list contacts: %v", err)
+	}
+	if len(saved) != 1 {
+		t.Fatalf("edit should update existing contact only, got %#v", saved)
+	}
+	if saved[0].ID != original.ID || saved[0].Name != "Grace Hopper-Murray" || !strings.Contains(saved[0].Address.String(), "22202") {
+		t.Fatalf("updated contact = %#v", saved[0])
+	}
+	if m.editingContact != "" {
+		t.Fatalf("editing contact should clear after update, got %q", m.editingContact)
+	}
+	if !strings.Contains(m.contactStatus, "Updated Grace Hopper-Murray") {
+		t.Fatalf("edit status = %q", m.contactStatus)
+	}
+}
+
+func TestEditingSavedRecipientEnterDoesNotReapplyPicker(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	contacts := app.NewContactService(store)
+	original, err := contacts.SaveContact(context.Background(), user.ID, "", app.ContactInput{
+		Name:    "Grace Hopper",
+		Address: "123 Main St\nArlington, VA 22201",
+	})
+	if err != nil {
+		t.Fatalf("save contact: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithContactService(contacts),
+	)
+	updateForTest(t, m, runeKey('a'))
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	updateForTest(t, m, runeKey('e'))
+
+	m.toName.SetValue("Grace Hopper-Murray")
+	updateForTest(t, m, controlKey(tea.KeyEnter))
+
+	if m.step != stepTo || m.recipientField != 1 {
+		t.Fatalf("enter while editing should advance to address field, step=%v field=%d", m.step, m.recipientField)
+	}
+	if m.editingContact != original.ID {
+		t.Fatalf("editing contact = %q, want %q", m.editingContact, original.ID)
+	}
+	if got := m.toName.Value(); got != "Grace Hopper-Murray" {
+		t.Fatalf("enter while editing reapplied saved recipient, name=%q", got)
+	}
+	if got := m.address.Value(); !strings.Contains(got, "Arlington, VA 22201") {
+		t.Fatalf("editing address was not preserved: %q", got)
 	}
 }
 
@@ -613,6 +729,8 @@ func TestAccountAddressBookWindowsSelectedRecipient(t *testing.T) {
 		WithContactService(contacts),
 	)
 	updateForTest(t, m, runeKey('a'))
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	updateForTest(t, m, controlKey(tea.KeyRight))
 	for range 5 {
 		updateForTest(t, m, controlKey(tea.KeyDown))
 	}
@@ -626,6 +744,53 @@ func TestAccountAddressBookWindowsSelectedRecipient(t *testing.T) {
 	}
 	if !strings.Contains(view, "↑") {
 		t.Fatalf("account address book should show previous-page cue: %q", view)
+	}
+}
+
+func TestAccountNarrowLayoutShowsFocusedAddressBook(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	contacts := app.NewContactService(store)
+	for i := 1; i <= 6; i++ {
+		if _, err := contacts.SaveContact(context.Background(), user.ID, "", app.ContactInput{
+			Name:    fmt.Sprintf("Recipient %02d", i),
+			Address: fmt.Sprintf("%d Narrow Ln\nPortland, OR 972%02d", i, i),
+		}); err != nil {
+			t.Fatalf("save contact %d: %v", i, err)
+		}
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithContactService(contacts),
+	)
+	m.width = 54
+	m.height = 24
+	updateForTest(t, m, runeKey('a'))
+	if view := m.View(); !strings.Contains(view, "› account") || !strings.Contains(view, "identity:") {
+		t.Fatalf("narrow account should open on dashboard: %q", view)
+	}
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	for range 5 {
+		updateForTest(t, m, controlKey(tea.KeyDown))
+	}
+
+	view := m.View()
+	if !strings.Contains(view, "› address book") || !strings.Contains(view, "› Recipient 06") {
+		t.Fatalf("narrow account should show focused address book and selected row: %q", view)
+	}
+	if strings.Contains(view, "selected detail") {
+		t.Fatalf("narrow account dashboard should avoid extra selected-detail panel: %q", view)
+	}
+	for i, line := range renderedLines(view) {
+		if got := lipgloss.Width(line); got > m.width {
+			t.Fatalf("line %d width = %d, want <= %d: %q", i, got, m.width, line)
+		}
 	}
 }
 
@@ -666,6 +831,7 @@ func TestAccountOrderNavigationShowsSelectedOrderDetail(t *testing.T) {
 		t.Fatalf("account dashboard should show selected latest order: %q", view)
 	}
 
+	updateForTest(t, m, controlKey(tea.KeyRight))
 	updateForTest(t, m, controlKey(tea.KeyDown))
 	if view := m.View(); !strings.Contains(view, "To: Grace Hopper") {
 		t.Fatalf("down should select the next order detail: %q", view)
@@ -712,6 +878,7 @@ func TestAccountRecentMailWindowsSelectedOrder(t *testing.T) {
 		WithPaymentStatusService(app.NewPaymentStatusService(store)),
 	)
 	updateForTest(t, m, runeKey('a'))
+	updateForTest(t, m, controlKey(tea.KeyRight))
 	for range 5 {
 		updateForTest(t, m, controlKey(tea.KeyDown))
 	}
@@ -770,6 +937,7 @@ func TestAccountRetryPaymentActionUsesAppBoundary(t *testing.T) {
 		WithPaymentStatusService(statuses),
 	)
 	updateForTest(t, m, runeKey('a'))
+	updateForTest(t, m, controlKey(tea.KeyRight))
 	if view := m.View(); !strings.Contains(view, "p retry payment") || !strings.Contains(view, "Payment: failed") {
 		t.Fatalf("account failed order should expose retry action: %q", view)
 	}
