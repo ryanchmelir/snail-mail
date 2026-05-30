@@ -1340,8 +1340,20 @@ func TestPaymentStatusRefreshUpdatesCheckoutPanel(t *testing.T) {
 	updateForTest(t, m, paymentStatusLoadedMsg{
 		view: app.BuildPaymentStatusView(paid, letter),
 	})
-	if view := m.View(); !strings.Contains(view, "Payment received.") || strings.Contains(view, "Send is still stubbed") {
+	view := m.View()
+	if !strings.Contains(view, "Payment received.") || !strings.Contains(view, "Payment complete. Mail is waiting for the mailing queue.") || strings.Contains(view, "Send is still stubbed") {
 		t.Fatalf("paid checkout view did not reflect refreshed status: %q", view)
+	}
+	if strings.Contains(view, "Payment link:") || strings.Contains(view, "Backup payment link") {
+		t.Fatalf("paid checkout should hide checkout links: %q", view)
+	}
+	if status := m.statusText(); strings.Contains(status, "p retry payment") || strings.Contains(status, "p continue payment") || strings.Contains(status, "y copy") || strings.Contains(status, "R backup link") {
+		t.Fatalf("paid checkout footer should not expose payment/link actions: %q", status)
+	}
+	updateForTest(t, m, runeKey('p'))
+	updateForTest(t, m, runeKey('R'))
+	if m.checkoutStatus != "" {
+		t.Fatalf("paid checkout should ignore retry/backup keys, got status %q", m.checkoutStatus)
 	}
 }
 
@@ -2180,8 +2192,21 @@ func TestAccountPaidOrdersDoNotExposeCheckoutPaymentAction(t *testing.T) {
 		t.Fatalf("account focus = %v, want orders", m.accountFocus)
 	}
 	assertNoCheckoutPaymentAction(t, m)
-	if view := m.View(); strings.Contains(view, "Payment link:") {
+	view := m.View()
+	if !strings.Contains(view, "paid") || !strings.Contains(view, "paid, not queued yet") {
+		t.Fatalf("paid recent mail should show paid mail state: %q", view)
+	}
+	if strings.Contains(view, "Payment link:") {
 		t.Fatalf("paid order should not expose a payment link: %q", view)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyEnter))
+	detail := m.View()
+	if !strings.Contains(detail, "Payment: paid") || !strings.Contains(detail, "Mail: paid, not queued yet") {
+		t.Fatalf("paid order detail should show payment and mail state: %q", detail)
+	}
+	if strings.Contains(detail, "Action: p") || strings.Contains(detail, "Payment link:") {
+		t.Fatalf("paid order detail should not expose payment actions or links: %q", detail)
 	}
 }
 
@@ -2703,7 +2728,7 @@ func TestCheckoutShowsPaidNotQueuedMailState(t *testing.T) {
 	m := newModel(lipgloss.DefaultRenderer(), WithSessionIdentity(app.SessionIdentity{User: user}))
 	m.step = stepSent
 	updateForTest(t, m, paymentStatusLoadedMsg{view: app.BuildPaymentStatusView(paid, letter)})
-	if view := m.View(); !strings.Contains(view, "Mail: paid, not queued yet") {
+	if view := m.View(); !strings.Contains(view, "Mail: paid, not queued yet") || !strings.Contains(view, "Mail is waiting for the mailing queue.") {
 		t.Fatalf("paid checkout should show honest unqueued mail state: %q", view)
 	}
 }
