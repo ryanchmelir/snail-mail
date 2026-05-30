@@ -558,9 +558,11 @@ false promises:
   or use it yet.
 - Return address: the sender panel says return address is not set. There is no
   return-address domain model, storage, or account setting yet.
-- Account dashboard: the account tab now shows identity/access state, saved
-  recipients, recent payment-backed mail, and selected detail. `enter` opens an
-  in-account order or recipient detail; `p` is reserved for relevant payment
+- Account dashboard: the account tab now uses a single-active-focus model. A
+  left Account menu selects overview, address book, recent mail, access, and
+  settings; the content area renders only the selected section. `enter`/right
+  enters address book or recent mail, `esc`/left returns to the menu, and
+  detail views stay inside Account. `p` is reserved for relevant order payment
   actions such as `continue payment` or `retry payment`.
 - Invites/preferences: Account shows the invite surface as unavailable because
   there is no app read model yet for invite state, access grants, preferences,
@@ -582,8 +584,10 @@ false promises:
 - Manual QA: use `docs/tui-account-manual-qa.md` for Account, order detail,
   payment action, and address-book verification.
 - Deferred TUI polish critique: `docs/tui-ux-polish-backlog.md` captures the
-  larger Account/focus/footer/internal-ID/draft-autosave critique to return to
-  after the current navigation-contract WIP clears.
+  remaining footer, saved-recipient picker, internal-ID, and draft/autosave
+  critique. The first Account/focus polish slice implemented the single active
+  Account menu/content model; internal-ID and autosave copy cleanup remain
+  separate follow-up slices.
 - Navigation/keymap direction: use `docs/tui-navigation-keymap-contract.md` as
   the source of truth before adding more TUI keybindings. The accepted model is
   fewer global controls, explicit focus states, `enter` for activation/progress,
@@ -595,10 +599,10 @@ false promises:
   Sender back navigation, removed `tab` as the letter-body preview command, and
   dropped the noisy payment-screen `enter close` footer action. Account-origin
   payment surfaces now use `esc account` and return to Account instead of
-  Review. The final planned navigation polish slice gave Account detail views
-  up/down row movement plus tab/arrow section movement, and made Account
-  footers local by hiding repeated global `w write` / `q quit` labels while
-  preserving those shortcuts.
+  Review. The planned Account navigation polish now uses one active Account
+  focus at a time: menu selection, address-book list, recent-mail list, or one
+  detail view. Account footers stay local and hide repeated global `w write` /
+  `q quit` labels while preserving those shortcuts.
 - Address validation: fake and Lob provider adapters, persisted snapshots,
   app-layer checkout/fulfillment gates, and the recipient TUI
   validation/approval preview path exist. Remaining product gaps are
@@ -681,7 +685,8 @@ Current downstream role split:
 - Preserve the address-validation cost contract: real Lob validation must stay
   explicit, snapshot-backed, and observable; do not add background validation or
   autocomplete without product approval on cost and UX.
-- Wire saved-contact selection into compose.
+- Continue saved-contact UX hardening with edit/delete/merge once the app
+  contracts exist.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment
   boundary.
 - Keep Postgres `BYTEA` artifact storage for local/invite beta; revisit

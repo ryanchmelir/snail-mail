@@ -522,8 +522,7 @@ func TestAccountContinuePaymentResumesOpenHostedPayment(t *testing.T) {
 		t.Fatalf("ambient checkout key should not leave welcome, got %v", m.step)
 	}
 
-	updateForTest(t, m, runeKey('a'))
-	updateForTest(t, m, controlKey(tea.KeyRight))
+	openAccountMenuSection(t, m, accountSectionOrders)
 	if view := m.View(); !strings.Contains(view, "p continue payment") {
 		t.Fatalf("open order should expose contextual payment action: %q", view)
 	}
@@ -659,13 +658,32 @@ func TestAccountTabShowsPaymentHistoryAndSavedAddresses(t *testing.T) {
 
 	updateForTest(t, m, runeKey('a'))
 	view := m.View()
-	for _, want := range []string{"account", "address book", "recent mail", "selected detail", "Grace Hopper", "saved recipients: 1"} {
+	for _, want := range []string{"account", "overview", "address book", "recent mail", "access", "settings", "saved recipients: 1"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("account view missing %q: %q", want, view)
 		}
 	}
+	if strings.Contains(view, "selected detail") || strings.Contains(view, "Grace Hopper") {
+		t.Fatalf("account overview should not render other section content: %q", view)
+	}
 	if strings.Contains(view, "s save current recipient") {
 		t.Fatalf("account should not offer save action without a complete current recipient: %q", view)
+	}
+	if status := m.statusText(); !strings.Contains(status, "up/down menu") || strings.Contains(status, "enter/right open") || strings.Contains(status, "w write") || strings.Contains(status, "q quit") {
+		t.Fatalf("account overview footer should stay menu-local: %q", status)
+	}
+
+	focusAccountMenuSection(t, m, accountSectionRecipients)
+	if status := m.statusText(); !strings.Contains(status, "enter/right open") {
+		t.Fatalf("address-book menu focus should expose open action: %q", status)
+	}
+	if view := m.View(); !strings.Contains(view, "Grace Hopper") || strings.Contains(view, "› Grace Hopper") {
+		t.Fatalf("address-book content should be visible but not row-focused from menu: %q", view)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyEnter))
+	if view := m.View(); !strings.Contains(view, "› Grace Hopper") {
+		t.Fatalf("address book section should render saved recipient: %q", view)
 	}
 }
 
@@ -688,11 +706,9 @@ func TestAccountAddressBookCanUseSavedRecipient(t *testing.T) {
 		WithContactService(app.NewContactService(store)),
 	)
 
-	updateForTest(t, m, runeKey('a'))
-	updateForTest(t, m, controlKey(tea.KeyRight))
-	updateForTest(t, m, controlKey(tea.KeyRight))
+	openAccountMenuSection(t, m, accountSectionRecipients)
 	if m.accountFocus != accountFocusRecipients {
-		t.Fatalf("account focus = %v, want recipients after tabbing to address book", m.accountFocus)
+		t.Fatalf("account focus = %v, want recipients after opening address book", m.accountFocus)
 	}
 	if view := m.View(); !strings.Contains(view, "u use") || !strings.Contains(view, "Grace Hopper") {
 		t.Fatalf("account address book should expose use action: %q", view)
@@ -735,14 +751,12 @@ func TestAccountRecipientDetailNavigationIsLocal(t *testing.T) {
 		WithSessionIdentity(app.SessionIdentity{User: user}),
 		WithContactService(contacts),
 	)
-	updateForTest(t, m, runeKey('a'))
-	updateForTest(t, m, controlKey(tea.KeyRight))
-	updateForTest(t, m, controlKey(tea.KeyRight))
+	openAccountMenuSection(t, m, accountSectionRecipients)
 	updateForTest(t, m, controlKey(tea.KeyEnter))
 	if m.accountFocus != accountFocusRecipientDetail {
 		t.Fatalf("enter should open recipient detail, got focus %v", m.accountFocus)
 	}
-	if status := m.statusText(); !strings.Contains(status, "tab sections") || !strings.Contains(status, "up/down recipients") || strings.Contains(status, "w write") || strings.Contains(status, "q quit") {
+	if status := m.statusText(); !strings.Contains(status, "up/down recipients") || !strings.Contains(status, "left/esc recipients") || strings.Contains(status, "w write") || strings.Contains(status, "q quit") {
 		t.Fatalf("recipient detail footer should be local to detail focus: %q", status)
 	}
 
@@ -754,9 +768,13 @@ func TestAccountRecipientDetailNavigationIsLocal(t *testing.T) {
 		t.Fatalf("down in recipient detail should show next recipient: %q", view)
 	}
 
-	updateForTest(t, m, controlKey(tea.KeyRight))
-	if m.accountFocus != accountFocusDashboard {
-		t.Fatalf("right from recipient detail should wrap to account dashboard, got %v", m.accountFocus)
+	updateForTest(t, m, controlKey(tea.KeyLeft))
+	if m.accountFocus != accountFocusRecipients {
+		t.Fatalf("left from recipient detail should return to address book, got %v", m.accountFocus)
+	}
+	updateForTest(t, m, controlKey(tea.KeyLeft))
+	if m.accountFocus != accountFocusDashboard || m.accountSection != accountSectionRecipients {
+		t.Fatalf("left from address book should return to menu on address book, focus=%v section=%v", m.accountFocus, m.accountSection)
 	}
 }
 
@@ -780,9 +798,7 @@ func TestAccountCanEditSavedRecipient(t *testing.T) {
 		WithSessionIdentity(app.SessionIdentity{User: user}),
 		WithContactService(contacts),
 	)
-	updateForTest(t, m, runeKey('a'))
-	updateForTest(t, m, controlKey(tea.KeyRight))
-	updateForTest(t, m, controlKey(tea.KeyRight))
+	openAccountMenuSection(t, m, accountSectionRecipients)
 	if view := m.View(); !strings.Contains(view, "e edit") {
 		t.Fatalf("account address book should expose edit action: %q", view)
 	}
@@ -840,9 +856,7 @@ func TestEditingSavedRecipientEnterDoesNotReapplyPicker(t *testing.T) {
 		WithSessionIdentity(app.SessionIdentity{User: user}),
 		WithContactService(contacts),
 	)
-	updateForTest(t, m, runeKey('a'))
-	updateForTest(t, m, controlKey(tea.KeyRight))
-	updateForTest(t, m, controlKey(tea.KeyRight))
+	openAccountMenuSection(t, m, accountSectionRecipients)
 	updateForTest(t, m, runeKey('e'))
 
 	m.toName.SetValue("Grace Hopper-Murray")
@@ -995,15 +1009,13 @@ func TestAccountAddressBookWindowsSelectedRecipient(t *testing.T) {
 		WithSessionIdentity(app.SessionIdentity{User: user}),
 		WithContactService(contacts),
 	)
-	updateForTest(t, m, runeKey('a'))
-	updateForTest(t, m, controlKey(tea.KeyRight))
-	updateForTest(t, m, controlKey(tea.KeyRight))
+	openAccountMenuSection(t, m, accountSectionRecipients)
 	for range 5 {
 		updateForTest(t, m, controlKey(tea.KeyDown))
 	}
 
 	view := m.View()
-	if !strings.Contains(view, "› Recipient 06") || !strings.Contains(view, "Name: Recipient 06") {
+	if !strings.Contains(view, "› Recipient 06") {
 		t.Fatalf("account address book should keep selected recipient visible: %q", view)
 	}
 	if strings.Contains(view, "› Recipient 01") {
@@ -1038,17 +1050,16 @@ func TestAccountNarrowLayoutShowsFocusedAddressBook(t *testing.T) {
 	m.width = 54
 	m.height = 24
 	updateForTest(t, m, runeKey('a'))
-	if view := m.View(); !strings.Contains(view, "› account") || !strings.Contains(view, "identity:") {
+	if view := m.View(); !strings.Contains(view, "› overview") || !strings.Contains(view, "identity:") {
 		t.Fatalf("narrow account should open on dashboard: %q", view)
 	}
-	updateForTest(t, m, controlKey(tea.KeyRight))
-	updateForTest(t, m, controlKey(tea.KeyRight))
+	openAccountMenuSection(t, m, accountSectionRecipients)
 	for range 5 {
 		updateForTest(t, m, controlKey(tea.KeyDown))
 	}
 
 	view := m.View()
-	if !strings.Contains(view, "› address book") || !strings.Contains(view, "› Recipient 06") {
+	if !strings.Contains(view, "address book") || !strings.Contains(view, "› Recipient 06") {
 		t.Fatalf("narrow account should show focused address book and selected row: %q", view)
 	}
 	if strings.Contains(view, "selected detail") {
@@ -1094,14 +1105,14 @@ func TestAccountOrderNavigationShowsSelectedOrderDetail(t *testing.T) {
 
 	updateForTest(t, m, runeKey('a'))
 	view := m.View()
-	if !strings.Contains(view, "selected detail") || !strings.Contains(view, "To: Katherine Johnson") {
-		t.Fatalf("account dashboard should show selected latest order: %q", view)
+	if !strings.Contains(view, "overview") || strings.Contains(view, "selected detail") || strings.Contains(view, "To: Katherine Johnson") {
+		t.Fatalf("account overview should not render recent-mail detail: %q", view)
 	}
 
-	updateForTest(t, m, controlKey(tea.KeyRight))
+	openAccountMenuSection(t, m, accountSectionOrders)
 	updateForTest(t, m, controlKey(tea.KeyDown))
-	if view := m.View(); !strings.Contains(view, "To: Grace Hopper") {
-		t.Fatalf("down should select the next order detail: %q", view)
+	if view := m.View(); !strings.Contains(view, "› Grace Hopper") {
+		t.Fatalf("down should select the next order row: %q", view)
 	}
 
 	updateForTest(t, m, controlKey(tea.KeyEnter))
@@ -1114,7 +1125,7 @@ func TestAccountOrderNavigationShowsSelectedOrderDetail(t *testing.T) {
 	if view := m.View(); !strings.Contains(view, "order detail") || !strings.Contains(view, "To: Grace Hopper") || strings.Contains(view, "order detail stays in account") {
 		t.Fatalf("account detail should be a real in-account detail surface: %q", view)
 	}
-	if status := m.statusText(); !strings.Contains(status, "tab sections") || !strings.Contains(status, "up/down orders") || strings.Contains(status, "w write") || strings.Contains(status, "q quit") {
+	if status := m.statusText(); !strings.Contains(status, "left/esc orders") || !strings.Contains(status, "up/down orders") || strings.Contains(status, "w write") || strings.Contains(status, "q quit") {
 		t.Fatalf("order detail footer should be local to detail focus: %q", status)
 	}
 
@@ -1126,17 +1137,17 @@ func TestAccountOrderNavigationShowsSelectedOrderDetail(t *testing.T) {
 		t.Fatalf("up in order detail should show previous order: %q", view)
 	}
 
-	updateForTest(t, m, controlKey(tea.KeyRight))
-	if m.accountFocus != accountFocusRecipients {
-		t.Fatalf("right from order detail should move to next account section, got %v", m.accountFocus)
+	updateForTest(t, m, controlKey(tea.KeyLeft))
+	if m.accountFocus != accountFocusOrders {
+		t.Fatalf("left from order detail should return to recent mail, got %v", m.accountFocus)
 	}
 	if status := m.statusText(); strings.Contains(status, "w write") || strings.Contains(status, "q quit") {
 		t.Fatalf("account section footer should not repeat global nav: %q", status)
 	}
 
 	updateForTest(t, m, controlKey(tea.KeyLeft))
-	if m.accountFocus != accountFocusOrders {
-		t.Fatalf("left from recipients should return to orders, got %v", m.accountFocus)
+	if m.accountFocus != accountFocusDashboard || m.accountSection != accountSectionOrders {
+		t.Fatalf("left from recent mail should return to menu on recent mail, focus=%v section=%v", m.accountFocus, m.accountSection)
 	}
 	updateForTest(t, m, controlKey(tea.KeyEnter))
 
@@ -1169,14 +1180,13 @@ func TestAccountRecentMailWindowsSelectedOrder(t *testing.T) {
 		WithSessionIdentity(app.SessionIdentity{User: user}),
 		WithPaymentStatusService(app.NewPaymentStatusService(store)),
 	)
-	updateForTest(t, m, runeKey('a'))
-	updateForTest(t, m, controlKey(tea.KeyRight))
+	openAccountMenuSection(t, m, accountSectionOrders)
 	for range 5 {
 		updateForTest(t, m, controlKey(tea.KeyDown))
 	}
 
 	view := m.View()
-	if !strings.Contains(view, "› Recipient 01") || !strings.Contains(view, "To: Recipient 01") {
+	if !strings.Contains(view, "› Recipient 01") {
 		t.Fatalf("recent mail should keep selected order visible past first page: %q", view)
 	}
 	if strings.Contains(view, "› Recipient 06") {
@@ -1228,9 +1238,8 @@ func TestAccountRetryPaymentActionUsesAppBoundary(t *testing.T) {
 		WithCheckoutService(checkout),
 		WithPaymentStatusService(statuses),
 	)
-	updateForTest(t, m, runeKey('a'))
-	updateForTest(t, m, controlKey(tea.KeyRight))
-	if view := m.View(); !strings.Contains(view, "p retry payment") || !strings.Contains(view, "Payment: failed") {
+	openAccountMenuSection(t, m, accountSectionOrders)
+	if view := m.View(); !strings.Contains(view, "p retry payment") || !strings.Contains(view, "failed") {
 		t.Fatalf("account failed order should expose retry action: %q", view)
 	}
 
@@ -1297,7 +1306,7 @@ func TestAccountDashboardDoesNotExposeAmbientCheckoutAction(t *testing.T) {
 		t.Fatalf("account dashboard footer should stay local to account focus: %q", status)
 	}
 
-	updateForTest(t, m, controlKey(tea.KeyRight))
+	openAccountMenuSection(t, m, accountSectionOrders)
 	if status := m.statusText(); !strings.Contains(status, "p continue payment") {
 		t.Fatalf("order focus should expose contextual payment action, status=%q", status)
 	}
@@ -1332,9 +1341,7 @@ func TestAccountSavedRecipientsDoNotExposeCheckoutPaymentAction(t *testing.T) {
 		WithSessionIdentity(app.SessionIdentity{User: user}),
 		WithContactService(app.NewContactService(store)),
 	)
-	updateForTest(t, m, runeKey('a'))
-	updateForTest(t, m, controlKey(tea.KeyRight))
-	updateForTest(t, m, controlKey(tea.KeyRight))
+	openAccountMenuSection(t, m, accountSectionRecipients)
 	if m.accountFocus != accountFocusRecipients {
 		t.Fatalf("account focus = %v, want recipients", m.accountFocus)
 	}
@@ -1366,8 +1373,7 @@ func TestAccountPaidOrdersDoNotExposeCheckoutPaymentAction(t *testing.T) {
 		WithSessionIdentity(app.SessionIdentity{User: user}),
 		WithPaymentStatusService(app.NewPaymentStatusService(store)),
 	)
-	updateForTest(t, m, runeKey('a'))
-	updateForTest(t, m, controlKey(tea.KeyRight))
+	openAccountMenuSection(t, m, accountSectionOrders)
 	if m.accountFocus != accountFocusOrders {
 		t.Fatalf("account focus = %v, want orders", m.accountFocus)
 	}
@@ -2075,6 +2081,33 @@ func updateForTest(t *testing.T, m *Model, msg tea.Msg) tea.Cmd {
 		t.Fatalf("update returned model %T, want original model pointer", got)
 	}
 	return cmd
+}
+
+func focusAccountMenuSection(t *testing.T, m *Model, section accountSection) {
+	t.Helper()
+
+	if m.step != stepAccount {
+		updateForTest(t, m, runeKey('a'))
+	}
+	for i := 0; i < 3 && m.accountFocus != accountFocusDashboard; i++ {
+		updateForTest(t, m, controlKey(tea.KeyLeft))
+	}
+	if m.accountFocus != accountFocusDashboard {
+		t.Fatalf("account focus = %v, want menu", m.accountFocus)
+	}
+	for i := 0; i < 5 && m.accountSection != section; i++ {
+		updateForTest(t, m, controlKey(tea.KeyDown))
+	}
+	if m.accountSection != section {
+		t.Fatalf("account section = %v, want %v", m.accountSection, section)
+	}
+}
+
+func openAccountMenuSection(t *testing.T, m *Model, section accountSection) {
+	t.Helper()
+
+	focusAccountMenuSection(t, m, section)
+	updateForTest(t, m, controlKey(tea.KeyEnter))
 }
 
 func runeKey(r rune) tea.KeyMsg {

@@ -415,6 +415,10 @@
 - Changed Account detail views so up/down move between sibling rows, tab/arrow
   moves to sibling sections, and local footers no longer repeat global
   `w write` / `q quit` actions.
+- Changed Account to a single-active-focus menu/content model with overview,
+  address book, recent mail, access, and settings sections. Address book and
+  recent mail now open from the menu into one active list or detail view instead
+  of showing multiple selected panels at once.
 
 ### Fixed
 

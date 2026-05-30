@@ -43,6 +43,16 @@ const (
 	accountFocusRecipientDetail
 )
 
+type accountSection int
+
+const (
+	accountSectionOverview accountSection = iota
+	accountSectionRecipients
+	accountSectionOrders
+	accountSectionAccess
+	accountSectionSettings
+)
+
 const (
 	senderFieldName = iota
 	senderFieldReceipt
@@ -121,6 +131,7 @@ type Model struct {
 	selectedOrder   int
 	selectedContact int
 	accountFocus    accountFocus
+	accountSection  accountSection
 	editingContact  domain.ContactID
 
 	fromName     textinput.Model
@@ -906,9 +917,24 @@ func (m *Model) accountActions() []tuiAction {
 	actions := []tuiAction{}
 	switch m.accountFocus {
 	case accountFocusDashboard:
-		actions = append(actions, m.accountSectionAction())
+		actions = append(actions,
+			action("up/down menu", []string{"down", "j", "tab", "up", "k", "shift+tab"}, func(m *Model, key string) tea.Cmd {
+				switch key {
+				case "up", "k", "shift+tab":
+					m.moveAccountMenu(-1)
+				default:
+					m.moveAccountMenu(1)
+				}
+				return nil
+			}),
+		)
+		if m.accountSectionOpenable() {
+			actions = append(actions, action("enter/right open", []string{"enter", "right", "l"}, func(m *Model, _ string) tea.Cmd {
+				m.enterAccountSection()
+				return nil
+			}))
+		}
 	case accountFocusRecipients:
-		actions = append(actions, m.accountSectionAction())
 		if len(m.accountContacts) > 0 {
 			actions = append(actions,
 				action("up/down recipients", []string{"down", "j", "up", "k"}, func(m *Model, key string) tea.Cmd {
@@ -933,11 +959,11 @@ func (m *Model) accountActions() []tuiAction {
 				}),
 			)
 		}
+		actions = append(actions, m.accountMenuReturnAction())
 	case accountFocusRecipientDetail:
 		actions = append(actions,
-			m.accountDetailSectionAction(accountFocusRecipients),
 			m.accountDetailSelectionAction("recipients"),
-			action("esc recipients", []string{"esc"}, func(m *Model, _ string) tea.Cmd {
+			action("left/esc recipients", []string{"left", "h", "esc"}, func(m *Model, _ string) tea.Cmd {
 				m.accountFocus = accountFocusRecipients
 				return nil
 			}),
@@ -956,9 +982,8 @@ func (m *Model) accountActions() []tuiAction {
 		}
 	case accountFocusOrderDetail:
 		actions = append(actions,
-			m.accountDetailSectionAction(accountFocusOrders),
 			m.accountDetailSelectionAction("orders"),
-			action("esc orders", []string{"esc"}, func(m *Model, _ string) tea.Cmd {
+			action("left/esc orders", []string{"left", "h", "esc"}, func(m *Model, _ string) tea.Cmd {
 				m.accountFocus = accountFocusOrders
 				return nil
 			}),
@@ -969,7 +994,6 @@ func (m *Model) accountActions() []tuiAction {
 			}))
 		}
 	default:
-		actions = append(actions, m.accountSectionAction())
 		if len(m.accountPayments) > 0 {
 			actions = append(actions,
 				action("up/down orders", []string{"down", "j", "up", "k"}, func(m *Model, key string) tea.Cmd {
@@ -991,8 +1015,9 @@ func (m *Model) accountActions() []tuiAction {
 				return m.runSelectedAccountPaymentAction()
 			}))
 		}
+		actions = append(actions, m.accountMenuReturnAction())
 	}
-	if m.accountFocus != accountFocusOrderDetail && m.accountFocus != accountFocusRecipientDetail {
+	if m.accountFocus == accountFocusDashboard {
 		actions = append(actions, action("esc back", []string{"esc"}, func(m *Model, _ string) tea.Cmd {
 			m.back()
 			return nil
@@ -1010,27 +1035,9 @@ func (m *Model) accountActions() []tuiAction {
 	return actions
 }
 
-func (m *Model) accountSectionAction() tuiAction {
-	return action("tab sections", []string{"tab", "right", "l", "shift+tab", "left", "h"}, func(m *Model, key string) tea.Cmd {
-		switch key {
-		case "shift+tab", "left", "h":
-			m.moveAccountFocus(-1)
-		default:
-			m.moveAccountFocus(1)
-		}
-		return nil
-	})
-}
-
-func (m *Model) accountDetailSectionAction(parent accountFocus) tuiAction {
-	return action("tab sections", []string{"tab", "right", "l", "shift+tab", "left", "h"}, func(m *Model, key string) tea.Cmd {
-		m.accountFocus = parent
-		switch key {
-		case "shift+tab", "left", "h":
-			m.moveAccountFocus(-1)
-		default:
-			m.moveAccountFocus(1)
-		}
+func (m *Model) accountMenuReturnAction() tuiAction {
+	return action("left/esc menu", []string{"left", "h", "esc", "shift+tab"}, func(m *Model, _ string) tea.Cmd {
+		m.accountFocus = accountFocusDashboard
 		return nil
 	})
 }
@@ -1792,47 +1799,91 @@ func (m *Model) sentText() string {
 }
 
 func (m *Model) accountText() string {
-	switch m.accountFocus {
-	case accountFocusOrderDetail:
-		return m.widePanel("order detail", m.orderDetailText())
-	case accountFocusRecipientDetail:
-		return m.widePanel("recipient detail", m.contactDetailText())
-	}
-
+	title, body := m.accountContent()
 	if m.compactAccount() {
-		switch m.accountFocus {
-		case accountFocusRecipients:
-			return m.widePanel("› address book", m.accountAddressBookText())
-		case accountFocusOrders:
-			return m.widePanel("› recent mail", m.mailHistoryText())
-		default:
-			return m.widePanel("› account", m.accountDashboardText())
-		}
+		return lipgloss.JoinVertical(
+			lipgloss.Left,
+			m.widePanel("account", m.accountCompactMenuText()),
+			"",
+			m.widePanel(title, body),
+		)
 	}
 
-	left := lipgloss.JoinVertical(
-		lipgloss.Left,
-		m.panel(m.accountSectionTitle("account", accountFocusDashboard), m.accountDashboardText()),
-		"",
-		m.panel(m.accountSectionTitle("address book", accountFocusRecipients), m.accountAddressBookText()),
-	)
-	right := lipgloss.JoinVertical(
-		lipgloss.Left,
-		m.panel(m.accountSectionTitle("recent mail", accountFocusOrders), m.mailHistoryText()),
-		"",
-		m.panel("selected detail", m.accountSelectedDetailText()),
-	)
-	return m.joinPanels(
-		left,
-		right,
+	menuWidth := clamp(m.appWidth()/4, 18, 24)
+	contentWidth := clamp(m.appWidth()-menuWidth-2, 24, 80)
+	return lipgloss.JoinHorizontal(
+		lipgloss.Top,
+		m.panelWithWidth("account", m.accountMenuText(), menuWidth),
+		m.gap(),
+		m.panelWithWidth(title, body, contentWidth),
 	)
 }
 
-func (m *Model) accountSectionTitle(title string, focus accountFocus) string {
-	if m.accountFocus == focus {
-		return "› " + title
+func (m *Model) accountMenuText() string {
+	items := []struct {
+		section accountSection
+		label   string
+	}{
+		{accountSectionOverview, "overview"},
+		{accountSectionRecipients, "address book"},
+		{accountSectionOrders, "recent mail"},
+		{accountSectionAccess, "access"},
+		{accountSectionSettings, "settings"},
 	}
-	return title
+
+	lines := make([]string, 0, len(items))
+	for _, item := range items {
+		prefix := "  "
+		style := m.r.NewStyle().Foreground(lipgloss.Color("244"))
+		if m.accountSection == item.section {
+			style = style.Bold(true).Foreground(lipgloss.Color("51"))
+			if m.accountFocus == accountFocusDashboard {
+				prefix = "› "
+			}
+		}
+		lines = append(lines, style.Render(prefix+item.label))
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, lines...)
+}
+
+func (m *Model) accountCompactMenuText() string {
+	prefix := "  "
+	if m.accountFocus == accountFocusDashboard {
+		prefix = "› "
+	}
+	return m.r.NewStyle().
+		Bold(true).
+		Foreground(lipgloss.Color("51")).
+		Render(prefix + m.accountSectionLabel(m.accountSection))
+}
+
+func (m *Model) accountContent() (string, string) {
+	switch m.accountFocus {
+	case accountFocusOrderDetail:
+		return "order detail", m.orderDetailText()
+	case accountFocusRecipientDetail:
+		return "recipient detail", m.contactDetailText()
+	}
+
+	switch m.accountSection {
+	case accountSectionRecipients:
+		return "address book", m.accountAddressBookText()
+	case accountSectionOrders:
+		return "recent mail", m.mailHistoryText()
+	case accountSectionAccess:
+		return "access", m.accountAccessText()
+	case accountSectionSettings:
+		return "settings", m.accountSettingsText()
+	default:
+		return "overview", m.accountDashboardText()
+	}
+}
+
+func (m *Model) accountListWindowSize() int {
+	if m.compactAccount() {
+		return 2
+	}
+	return accountListWindowSize
 }
 
 func (m *Model) currentPaymentIntent() app.PaymentIntent {
@@ -2041,6 +2092,7 @@ func (m *Model) accountDashboardText() string {
 
 func (m *Model) accountAddressBookText() string {
 	lines := []string{}
+	listActive := m.accountFocus == accountFocusRecipients
 	switch {
 	case m.userID == "":
 		lines = append(lines,
@@ -2053,7 +2105,7 @@ func (m *Model) accountAddressBookText() string {
 		lines = append(lines, "No saved recipients yet.")
 	default:
 		selected := m.selectedContactIndex()
-		start, end := visibleWindow(len(m.accountContacts), selected, accountListWindowSize)
+		start, end := visibleWindow(len(m.accountContacts), selected, m.accountListWindowSize())
 		if start > 0 {
 			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(fmt.Sprintf("↑ %d more", start)))
 		}
@@ -2061,7 +2113,7 @@ func (m *Model) accountAddressBookText() string {
 			contact := m.accountContacts[i]
 			prefix := "  "
 			style := m.r.NewStyle()
-			if i == selected {
+			if i == selected && listActive {
 				prefix = "› "
 				style = style.Bold(true).Foreground(lipgloss.Color("51"))
 			}
@@ -2080,23 +2132,15 @@ func (m *Model) accountAddressBookText() string {
 	} else if m.userID != "" && m.contactService != nil && len(m.accountContacts) == 0 {
 		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Fill a recipient in Write, then ctrl+s to save."))
 	}
-	if len(m.accountContacts) > 0 {
+	if len(m.accountContacts) > 0 && listActive {
 		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("enter details • u use • e edit"))
+	} else if len(m.accountContacts) > 0 && m.accountSection == accountSectionRecipients && m.accountFocus == accountFocusDashboard {
+		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("press enter or right to manage saved recipients"))
 	}
 	if m.contactStatus != "" {
 		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.contactStatus))
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, lines...)
-}
-
-func (m *Model) accountSelectedDetailText() string {
-	if m.userID == "" {
-		return m.localSessionDetailText()
-	}
-	if m.accountFocus == accountFocusRecipients {
-		return m.contactDetailText()
-	}
-	return m.orderDetailText()
 }
 
 func (m *Model) localSessionDetailText() string {
@@ -2121,9 +2165,11 @@ func (m *Model) mailHistoryText() string {
 		return "No sent mail yet."
 	}
 
+	listActive := m.accountFocus == accountFocusOrders
 	selected := m.selectedOrderIndex()
-	start, end := visibleWindow(len(m.accountPayments), selected, accountListWindowSize)
-	lines := make([]string, 0, min(len(m.accountPayments), accountListWindowSize)+2)
+	windowSize := m.accountListWindowSize()
+	start, end := visibleWindow(len(m.accountPayments), selected, windowSize)
+	lines := make([]string, 0, min(len(m.accountPayments), windowSize)+2)
 	if start > 0 {
 		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(fmt.Sprintf("↑ %d more", start)))
 	}
@@ -2132,7 +2178,7 @@ func (m *Model) mailHistoryText() string {
 		name := m.valueOr(payment.Letter.ToName, "letter")
 		prefix := "  "
 		nameStyle := m.r.NewStyle()
-		if i == selected {
+		if i == selected && listActive {
 			prefix = "› "
 			nameStyle = nameStyle.Bold(true).Foreground(lipgloss.Color("51"))
 		}
@@ -2145,7 +2191,40 @@ func (m *Model) mailHistoryText() string {
 	if end < len(m.accountPayments) {
 		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(fmt.Sprintf("↓ %d more", len(m.accountPayments)-end)))
 	}
+	if !listActive && m.accountSection == accountSectionOrders && m.accountFocus == accountFocusDashboard {
+		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("press enter or right to manage recent mail"))
+	}
 	return strings.Join(lines, "\n")
+}
+
+func (m *Model) accountAccessText() string {
+	if m.userID == "" {
+		return lipgloss.JoinVertical(
+			lipgloss.Left,
+			m.kv("identity", "local session"),
+			m.kv("access", "compose only"),
+			"",
+			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Reconnect with an SSH key to use account access features."),
+		)
+	}
+	return lipgloss.JoinVertical(
+		lipgloss.Left,
+		m.kv("identity", m.accountLabel()),
+		m.kv("access", "SSH account"),
+		m.kv("invites", "not available"),
+		"",
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Invite and access controls need an account read model before they can be edited here."),
+	)
+}
+
+func (m *Model) accountSettingsText() string {
+	return lipgloss.JoinVertical(
+		lipgloss.Left,
+		m.kv("preferences", "not available"),
+		m.kv("notifications", "not available"),
+		"",
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Settings will appear here once the app exposes account preferences."),
+	)
 }
 
 func (m *Model) orderDetailText() string {
@@ -2270,28 +2349,41 @@ func (m *Model) moveAccountOrder(delta int) {
 	m.selectedOrder = clamp(m.selectedOrder+delta, 0, len(m.accountPayments)-1)
 }
 
-func (m *Model) moveAccountFocus(delta int) {
-	if m.accountFocus == accountFocusOrderDetail {
-		m.accountFocus = accountFocusOrders
-		return
+func (m *Model) moveAccountMenu(delta int) {
+	sections := []accountSection{
+		accountSectionOverview,
+		accountSectionRecipients,
+		accountSectionOrders,
+		accountSectionAccess,
+		accountSectionSettings,
 	}
-	if m.accountFocus == accountFocusRecipientDetail {
-		m.accountFocus = accountFocusRecipients
-		return
-	}
-	focuses := []accountFocus{accountFocusDashboard, accountFocusOrders, accountFocusRecipients}
 	current := 0
-	for i, focus := range focuses {
-		if focus == m.accountFocus {
+	for i, section := range sections {
+		if section == m.accountSection {
 			current = i
 			break
 		}
 	}
-	next := (current + delta) % len(focuses)
+	next := (current + delta) % len(sections)
 	if next < 0 {
-		next += len(focuses)
+		next += len(sections)
 	}
-	m.accountFocus = focuses[next]
+	m.accountSection = sections[next]
+}
+
+func (m *Model) enterAccountSection() {
+	switch m.accountSection {
+	case accountSectionRecipients:
+		m.accountFocus = accountFocusRecipients
+	case accountSectionOrders:
+		m.accountFocus = accountFocusOrders
+	default:
+		m.accountFocus = accountFocusDashboard
+	}
+}
+
+func (m *Model) accountSectionOpenable() bool {
+	return m.accountSection == accountSectionRecipients || m.accountSection == accountSectionOrders
 }
 
 func (m *Model) moveAccountSelection(delta int) {
@@ -2653,15 +2745,17 @@ func (m *Model) breadcrumbs() string {
 	if m.step == stepAccount {
 		switch m.accountFocus {
 		case accountFocusDashboard:
-			return strings.Join([]string{"account", "dashboard"}, " / ")
+			return strings.Join([]string{"account", m.accountSectionLabel(m.accountSection)}, " / ")
 		case accountFocusRecipients:
 			return strings.Join([]string{"account", "address book"}, " / ")
+		case accountFocusOrders:
+			return strings.Join([]string{"account", "recent mail"}, " / ")
 		case accountFocusOrderDetail:
 			return strings.Join([]string{"account", "order detail"}, " / ")
 		case accountFocusRecipientDetail:
 			return strings.Join([]string{"account", "recipient detail"}, " / ")
 		default:
-			return strings.Join([]string{"account", "dashboard"}, " / ")
+			return strings.Join([]string{"account", "overview"}, " / ")
 		}
 	}
 	if m.step == stepReview {
@@ -2672,6 +2766,21 @@ func (m *Model) breadcrumbs() string {
 	}
 
 	return strings.Join([]string{"write", "sender", "recipient", "address", "letter", "preview", "payment"}, " / ")
+}
+
+func (m *Model) accountSectionLabel(section accountSection) string {
+	switch section {
+	case accountSectionRecipients:
+		return "address book"
+	case accountSectionOrders:
+		return "recent mail"
+	case accountSectionAccess:
+		return "access"
+	case accountSectionSettings:
+		return "settings"
+	default:
+		return "overview"
+	}
 }
 
 func (m *Model) compactBreadcrumbs() string {
@@ -3040,6 +3149,7 @@ func (m *Model) refreshAccount() {
 		m.accountContacts = nil
 		m.accountStatus = "local session"
 		m.accountFocus = accountFocusDashboard
+		m.accountSection = accountSectionOverview
 		return
 	}
 
@@ -3067,10 +3177,6 @@ func (m *Model) refreshAccount() {
 		}
 	}
 	m.refreshContacts()
-	if len(m.accountPayments) == 0 && len(m.accountContacts) > 0 &&
-		(m.accountFocus == accountFocusOrders || m.accountFocus == accountFocusOrderDetail) {
-		m.accountFocus = accountFocusRecipients
-	}
 }
 
 func (m *Model) refreshContacts() {
@@ -3097,6 +3203,7 @@ func (m *Model) openAccount() {
 	if m.step != stepAccount {
 		m.returnStep = m.step
 		m.accountFocus = accountFocusDashboard
+		m.accountSection = accountSectionOverview
 	}
 	m.blurInputs()
 	m.refreshAccount()
