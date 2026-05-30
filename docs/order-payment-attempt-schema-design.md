@@ -307,6 +307,10 @@ creates and updates, and blocking consistency issues before any write occurs.
 Read paths should still stay on legacy payment intents until the downstream
 foreign-key and read-model flips below are complete.
 
+Use `docs/order-attempt-backfill-rollout.md` as the operator checklist before
+running staging or production apply. The checklist defines report
+interpretation, apply criteria, and stop-the-line mismatch codes.
+
 1. Add `mail_orders` and `payment_attempts` alongside existing tables.
 2. Backfill one order per existing `(user_id, letter_id, rendered_artifact_id)`
    group, preserving the existing artifact hash, page count, currency, and
