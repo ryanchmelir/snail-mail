@@ -638,7 +638,9 @@ false promises:
   approved correction canonicalization exist. Remaining product gaps are
   return-address/account validation UX, cost/usage observability, address
   autocomplete as a separate paid-product decision, and broader live-send
-  verification.
+  verification. Normal TUI copy should describe this as an address check with
+  `check address` / `use address` actions; avoid exposing validation,
+  approval, snapshot, or provider terminology on customer surfaces.
 - Checkout/payment navigation: Checkout is not a true top-level tab. Payment is
   contextual to a completed draft, active payment attempt, or relevant Account
   order. Ambient `c checkout` behavior has been removed from the TUI nav and
@@ -657,8 +659,9 @@ false promises:
   still use the legacy grouping until the read-model flip is implemented.
 - Checkout URL UX: the TUI now presents first-party short URLs backed by
   token-specific Stripe return URLs, uses optional OSC 52 copy and OSC 8
-  hyperlink enhancements, and keeps raw provider URLs behind an explicit
-  fallback reveal.
+  hyperlink enhancements, and keeps provider URLs behind an explicit
+  `R backup link` reveal. Normal copy should say backup payment link, not raw
+  provider fallback.
 - Final send UX: the checkout screen now reads fulfillment status through the
   app fulfillment read model and always shows a visible mail state for paid
   letters, including `paid, not queued yet`. Queueing/submission controls and

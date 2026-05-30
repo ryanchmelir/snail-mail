@@ -99,7 +99,7 @@ contacts persist across reconnects.
 10. Press `esc` or left arrow again.
 11. Expect to return to the Account menu with `address book` still selected.
 12. Reopen recipient detail.
-13. Expect `e edit in Write` and `Delete: not available` to be visible.
+13. Expect `e edit in Write` and `Delete: coming later` to be visible.
 14. Press `u`.
 15. Expect Write recipient compose to open with the selected name and address.
 
@@ -169,17 +169,22 @@ contract yet. The required backend contract is:
 ## Customer Copy Regression
 
 1. Open Write preview with a complete draft.
-2. Expect the approval panel to show `Letter`, pages, words, price, and a short
+2. Expect the approval panel to show `Letter`, pages, words, price, address
+   check status, and a short
    `mail_...` reference.
-3. Expect no `Artifact`, `Bytes`, `Hash`, raw artifact ID, or long provider ID.
-4. Create a payment.
-5. Expect the payment screen to show `Payment: waiting` and `Reference:
+3. Expect address controls to use customer language such as `v check address`
+   and `y use address`; do not expect `validate` or `approve` as visible
+   workflow labels.
+4. Expect no `Artifact`, `Bytes`, `Hash`, raw artifact ID, or long provider ID.
+5. Create a payment.
+6. Expect the payment screen to show `Payment: waiting` and `Reference:
    mail_...`, not `Provider`, raw provider status, or `Stored` payment ID.
-6. Press `a` and check Account overview.
-7. Expect identity to read like a customer state, such as `signed in`, and
+7. Expect fallback payment actions to say `backup link`, not `raw provider`.
+8. Press `a` and check Account overview.
+9. Expect identity to read like a customer state, such as `signed in`, and
    expect no `user_...`, `draft_...`, `autosave`, or `draft id` copy.
-8. Edit a draft while connected.
-9. Expect the footer to say only `saved` while editing; do not expect a draft ID
+10. Edit a draft while connected.
+11. Expect the footer to say only `saved` while editing; do not expect a draft ID
    unless a future resume/discard workflow is visible.
 
 ## Edge Cases
@@ -198,5 +203,6 @@ contract yet. The required backend contract is:
   address book or recent mail. Selected rows must stay visible, there should be
   no extra selected-detail panel, and every rendered line should stay within
   terminal width.
-- Unsupported OSC 52/OSC 8 terminals: Checkout must still show a copyable
-  first-party URL and keep raw provider URLs hidden until `R`.
+- Unsupported OSC 52/OSC 8 terminals: Payment must still show a copyable
+  first-party URL and keep provider URLs hidden behind the `R backup link`
+  action.

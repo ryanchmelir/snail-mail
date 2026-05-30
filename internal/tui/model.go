@@ -300,7 +300,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case paymentStatusLoadedMsg:
 		if msg.err != nil {
-			m.checkoutStatus = "payment status unavailable"
+			m.checkoutStatus = "could not refresh payment"
 			return m, nil
 		}
 		m.applyPaymentStatus(msg.view)
@@ -312,7 +312,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmds...)
 	case paymentRetryCreatedMsg:
 		if msg.err != nil {
-			m.checkoutStatus = "retry payment unavailable"
+			m.checkoutStatus = "retry payment is not ready"
 			return m, nil
 		}
 		m.checkoutReview = msg.review
@@ -329,7 +329,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmds...)
 	case fulfillmentStatusLoadedMsg:
 		if msg.err != nil {
-			m.fulfillStatus = "mail status unavailable"
+			m.fulfillStatus = "could not refresh mail status"
 			return m, nil
 		}
 		m.fulfillmentView = msg.view
@@ -789,16 +789,16 @@ func (m *Model) previewActions() []tuiAction {
 			validation := m.currentRecipientValidation()
 			if !m.recipientValidationMatchesCurrent() || validation.CanValidate {
 				actions = append(actions,
-					action("v validate address", []string{"v"}, func(m *Model, _ string) tea.Cmd {
-						m.addressStatus = "validating address"
+					action("v check address", []string{"v"}, func(m *Model, _ string) tea.Cmd {
+						m.addressStatus = "checking address"
 						return m.validateRecipientAddressCmd()
 					}),
 				)
 			}
 			if m.recipientValidationMatchesCurrent() && validation.CanApprove {
 				actions = append(actions,
-					action("y approve address", []string{"y"}, func(m *Model, _ string) tea.Cmd {
-						m.addressStatus = "approving address"
+					action("y use address", []string{"y"}, func(m *Model, _ string) tea.Cmd {
+						m.addressStatus = "saving address"
 						return m.approveRecipientAddressCmd()
 					}),
 				)
@@ -856,17 +856,17 @@ func (m *Model) paymentActions() []tuiAction {
 	} else {
 		actions = append(actions,
 			hiddenAction([]string{"p"}, func(m *Model, _ string) tea.Cmd {
-				m.checkoutStatus = "retry payment unavailable"
+				m.checkoutStatus = "retry payment is not ready"
 				return nil
 			}),
 		)
 	}
 	if m.rawCheckoutURL() != "" {
 		actions = append(actions,
-			action("R raw link", []string{"R"}, func(m *Model, _ string) tea.Cmd {
+			action("R backup link", []string{"R"}, func(m *Model, _ string) tea.Cmd {
 				m.showRawCheckout = !m.showRawCheckout
 				if m.showRawCheckout {
-					m.checkoutStatus = "raw provider fallback revealed"
+					m.checkoutStatus = "backup payment link shown"
 				} else {
 					m.checkoutStatus = ""
 				}
@@ -876,7 +876,7 @@ func (m *Model) paymentActions() []tuiAction {
 	} else {
 		actions = append(actions,
 			hiddenAction([]string{"R"}, func(m *Model, _ string) tea.Cmd {
-				m.checkoutStatus = "no raw provider URL available"
+				m.checkoutStatus = "no backup payment link available"
 				return nil
 			}),
 		)
@@ -1058,7 +1058,7 @@ func (m *Model) accountDetailSelectionAction(label string) tuiAction {
 func (m *Model) createPaymentIntentCmd() tea.Cmd {
 	if m.recipientAddressValidationRequired() && !m.recipientAddressValidationReady() {
 		m.addressStatus = m.recipientAddressValidationBlockMessage()
-		m.checkoutStatus = "validate recipient address before payment"
+		m.checkoutStatus = "check recipient address before payment"
 		m.step = stepPreview
 		return m.refreshRecipientAddressValidationCmd()
 	}
@@ -1280,7 +1280,7 @@ func (m *Model) recipientSidePanel() string {
 		lipgloss.Left,
 		m.kv("country", "US"),
 		m.kv("service", "USPS-compatible"),
-		m.kv("validation", "before payment"),
+		m.kv("address check", "before payment"),
 	))
 }
 
@@ -1580,9 +1580,9 @@ func (m *Model) recipientAddressValidationReady() bool {
 
 func (m *Model) recipientAddressValidationBlockMessage() string {
 	if m.recipientValidationMatchesCurrent() && m.recipientValidation.Message != "" {
-		return m.recipientValidation.Message
+		return addressCheckMessage(m.recipientValidation.Message)
 	}
-	return "validate address before payment"
+	return "check address before payment"
 }
 
 func (m *Model) clearRecipientValidation() {
@@ -1609,7 +1609,7 @@ func (m *Model) applyRecipientValidationReview(key string, review app.AddressVal
 	if err != nil {
 		m.recipientValidation = app.AddressValidationReview{}
 		m.recipientValidationKey = ""
-		m.addressStatus = "address validation unavailable"
+		m.addressStatus = "address check unavailable"
 		return
 	}
 	if review.CanUseForMail {
@@ -1617,7 +1617,7 @@ func (m *Model) applyRecipientValidationReview(key string, review app.AddressVal
 	}
 	m.recipientValidation = review
 	m.recipientValidationKey = m.currentRecipientValidationKey()
-	m.addressStatus = review.Message
+	m.addressStatus = addressCheckMessage(review.Message)
 	if review.CanUseForMail {
 		m.saveDraft()
 	}
@@ -1670,7 +1670,7 @@ func (m *Model) validateRecipientAddressCmd() tea.Cmd {
 
 func (m *Model) approveRecipientAddressCmd() tea.Cmd {
 	if !m.recipientValidationMatchesCurrent() || m.recipientValidation.ValidationID == "" {
-		m.addressStatus = "validate address before approval"
+		m.addressStatus = "check address before using it"
 		return m.refreshRecipientAddressValidationCmd()
 	}
 	service := m.addressValidation
@@ -1696,14 +1696,35 @@ func (m *Model) recipientValidationSummaryLines() []string {
 		status = m.recipientValidation.Message
 	}
 
-	lines := []string{m.kv("Validation", status)}
+	lines := []string{m.kv("Address check", addressCheckMessage(status))}
 	if m.recipientValidationMatchesCurrent() &&
 		!m.recipientValidation.NormalizedAddress.Empty() &&
 		!addressValuesEqual(m.recipientValidation.InputAddress, m.recipientValidation.NormalizedAddress) &&
 		(m.recipientValidation.CanApprove || m.recipientValidation.CanUseForMail) {
-		lines = append(lines, m.kv("Suggested", singleLineAddress(m.recipientValidation.NormalizedAddress)))
+		lines = append(lines, m.kv("Suggested address", singleLineAddress(m.recipientValidation.NormalizedAddress)))
 	}
 	return lines
+}
+
+func addressCheckMessage(message string) string {
+	switch message {
+	case "address approved":
+		return "address ready"
+	case "validate address before payment":
+		return "check address before payment"
+	case "address changed; validate again":
+		return "address changed; check again"
+	case "approve validated address":
+		return "use checked address"
+	case "review suggested correction":
+		return "review suggested address"
+	case "address is undeliverable; edit before payment":
+		return "address cannot be mailed; edit before payment"
+	case "address validation unavailable; try again":
+		return "address check unavailable; try again"
+	default:
+		return message
+	}
 }
 
 func addressValuesEqual(left, right domain.Address) bool {
@@ -1767,13 +1788,13 @@ func (m *Model) sentText() string {
 		lines = append(lines, "", "Payment link:")
 		lines = append(lines, m.checkoutLinkLine(checkoutURL))
 	} else if m.rawCheckoutURL() != "" {
-		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("First-party payment link unavailable. Press R for provider fallback."))
+		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Payment link unavailable. Press R for backup link."))
 	}
 	if rawURL := m.rawCheckoutURL(); rawURL != "" {
 		if m.showRawCheckout {
-			lines = append(lines, "", "Raw provider fallback:", rawURL)
+			lines = append(lines, "", "Backup payment link:", rawURL)
 		} else if m.shortCheckoutURL() != "" {
-			lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Raw provider URL hidden. Press R only if the payment link fails."))
+			lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Backup payment link hidden. Press R only if the payment link fails."))
 		}
 	}
 	lines = append(lines,
@@ -1970,22 +1991,22 @@ func (m *Model) paymentNextStep() string {
 	case app.PaymentStatusPaid:
 		return "Payment received. Mailing status is shown below."
 	case app.PaymentStatusProcessing:
-		return "We will keep checking until the provider settles this payment."
+		return "We will keep checking until payment finishes."
 	case app.PaymentStatusFailed:
 		if m.retryPaymentAvailable() {
 			return "Press p to create a fresh payment link for this letter."
 		}
-		return "Retry is unavailable in this terminal session."
+		return "Retry is not ready in this terminal session."
 	case app.PaymentStatusCanceled:
 		if m.retryPaymentAvailable() {
 			return "Press p to create a fresh payment link for this letter."
 		}
-		return "Retry is unavailable in this terminal session."
+		return "Retry is not ready in this terminal session."
 	case app.PaymentStatusExpired:
 		if m.retryPaymentAvailable() {
 			return "Press p to create a fresh payment link for this letter."
 		}
-		return "Retry is unavailable in this terminal session."
+		return "Retry is not ready in this terminal session."
 	case app.PaymentStatusSuperseded:
 		return "A newer payment attempt exists for this letter."
 	default:
@@ -1993,9 +2014,9 @@ func (m *Model) paymentNextStep() string {
 			return "Open the payment link, then press r here to refresh."
 		}
 		if m.rawCheckoutURL() != "" {
-			return "First-party link unavailable; press R only if you need the provider fallback."
+			return "Payment link unavailable; press R for the backup link."
 		}
-		return "Payment is waiting for provider confirmation."
+		return "Payment is waiting for confirmation."
 	}
 }
 
@@ -2021,9 +2042,9 @@ func (m *Model) fulfillmentStatusLabel(view app.FulfillmentStatusView) string {
 	case domain.FulfillmentStatusSubmissionUnknown:
 		return "mail status needs review"
 	case domain.FulfillmentStatusSubmitted:
-		return "submitted to mail provider"
+		return "submitted for mailing"
 	case domain.FulfillmentStatusAccepted:
-		return "accepted by mail provider"
+		return "accepted for mailing"
 	case domain.FulfillmentStatusMailed:
 		return "mailed"
 	case domain.FulfillmentStatusFailed:
@@ -2038,9 +2059,9 @@ func (m *Model) fulfillmentStatusLabel(view app.FulfillmentStatusView) string {
 	case domain.StateQueued:
 		return "queued for mailing"
 	case domain.StateSubmittedToProvider:
-		return "submitted to mail provider"
+		return "submitted for mailing"
 	case domain.StateAcceptedByProvider:
-		return "accepted by mail provider"
+		return "accepted for mailing"
 	case domain.StateMailed:
 		return "mailed"
 	case domain.StateFailed:
@@ -2068,7 +2089,7 @@ func (m *Model) accountDashboardText() string {
 	lines := []string{
 		m.kv("identity", m.accountLabel()),
 		m.kv("access", "SSH account"),
-		m.kv("settings", "not available"),
+		m.kv("settings", "coming later"),
 		m.kv("saved recipients", fmt.Sprintf("%d", len(m.accountContacts))),
 		m.kv("recent mail", fmt.Sprintf("%d", len(m.accountPayments))),
 	}
@@ -2199,19 +2220,19 @@ func (m *Model) accountAccessText() string {
 		lipgloss.Left,
 		m.kv("identity", m.accountLabel()),
 		m.kv("access", "SSH account"),
-		m.kv("settings", "not available"),
+		m.kv("settings", "coming later"),
 		"",
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Access controls and settings need an account read model before they can be edited here."),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Access controls and account settings are coming later."),
 	)
 }
 
 func (m *Model) accountSettingsText() string {
 	return lipgloss.JoinVertical(
 		lipgloss.Left,
-		m.kv("preferences", "not available"),
-		m.kv("notifications", "not available"),
+		m.kv("preferences", "coming later"),
+		m.kv("notifications", "coming later"),
 		"",
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Settings will appear here once the app exposes account preferences."),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Settings are coming later; writing and saved recipients work now."),
 	)
 }
 
@@ -2270,7 +2291,7 @@ func (m *Model) contactDetailText() string {
 		"",
 		m.kv("Use", "u start a letter"),
 		m.kv("Edit", "e edit in Write"),
-		m.kv("Delete", "not available"),
+		m.kv("Delete", "coming later"),
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, lines...)
 }
@@ -3095,7 +3116,7 @@ func (m *Model) copyCheckoutLinkCmd() tea.Cmd {
 	if m.shortCheckoutURL() != "" {
 		m.checkoutStatus = "copy requested; copy the short link manually if clipboard access is blocked"
 	} else {
-		m.checkoutStatus = "copy requested for provider fallback; short link unavailable"
+		m.checkoutStatus = "copy requested for backup payment link; payment link unavailable"
 	}
 	return tea.Tick(250*time.Millisecond, func(time.Time) tea.Msg {
 		return clearTerminalSequenceMsg{}
@@ -3125,7 +3146,7 @@ func (m *Model) retryPaymentAvailable() bool {
 
 func (m *Model) retryPaymentCmd() tea.Cmd {
 	if !m.retryPaymentAvailable() {
-		m.checkoutStatus = "retry payment unavailable"
+		m.checkoutStatus = "retry payment is not ready"
 		return nil
 	}
 	return m.retryPaymentIntentCmd(m.currentStoredPaymentID())
@@ -3133,7 +3154,7 @@ func (m *Model) retryPaymentCmd() tea.Cmd {
 
 func (m *Model) retryPaymentIntentCmd(paymentIntentID domain.PaymentIntentID) tea.Cmd {
 	if paymentIntentID == "" || m.userID == "" || m.checkoutService == nil {
-		m.checkoutStatus = "retry payment unavailable"
+		m.checkoutStatus = "retry payment is not ready"
 		m.accountStatus = m.checkoutStatus
 		return nil
 	}
@@ -3174,7 +3195,7 @@ func (m *Model) refreshAccount() {
 	if m.paymentStatuses != nil {
 		payments, err := m.paymentStatuses.ListPayments(context.Background(), m.userID)
 		if err != nil {
-			m.accountStatus = "history unavailable"
+			m.accountStatus = "could not load recent mail"
 		} else {
 			m.accountPayments = payments
 			m.selectedOrder = clamp(m.selectedOrder, 0, max(0, len(m.accountPayments)-1))
@@ -3206,7 +3227,7 @@ func (m *Model) refreshContacts() {
 		contacts, err := m.contactService.ListContacts(context.Background(), m.userID)
 		if err != nil {
 			if m.accountStatus == "" {
-				m.accountStatus = "addresses unavailable"
+				m.accountStatus = "could not load address book"
 			}
 		} else {
 			m.accountContacts = contacts

@@ -437,6 +437,9 @@
   artifact identifiers. Preview, review, payment, and Account order surfaces now
   use short `mail_...` references and quieter draft-save copy instead of
   internal IDs, hashes, and provider-shaped status rows.
+- Changed address-check and payment-fallback TUI copy to use customer language:
+  `check/use address`, `backup payment link`, and mailing-oriented statuses
+  replace validation/approval/raw-provider/provider-settlement wording.
 
 ### Fixed
 
