@@ -30,6 +30,77 @@ func TestHealthz(t *testing.T) {
 	}
 }
 
+func TestPublicRoutesDoNotCollideWithCriticalRoutes(t *testing.T) {
+	store := memory.NewStore()
+	links, token, rawURL := createLinkedCheckout(t, store, "cs_test_public_route_collision")
+	handler := NewHandler(store, Options{CheckoutLinks: links})
+
+	for _, tc := range []struct {
+		path string
+		want string
+	}{
+		{path: "/", want: "ssh stamps.sh"},
+		{path: "/pricing", want: "Launch pricing is still pending."},
+		{path: "/faq", want: "What is stamps.sh?"},
+		{path: "/support", want: "support@stamps.sh"},
+		{path: "/privacy", want: "Addresses and letter content"},
+		{path: "/terms", want: "Draft terms."},
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+		handler.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status = %d, want %d", tc.path, rec.Code, http.StatusOK)
+		}
+		if !strings.Contains(rec.Body.String(), tc.want) {
+			t.Fatalf("%s body = %q, missing %q", tc.path, rec.Body.String(), tc.want)
+		}
+		if rec.Header().Get("Cache-Control") != "public, max-age=300" {
+			t.Fatalf("%s cache control = %q", tc.path, rec.Header().Get("Cache-Control"))
+		}
+	}
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Body.String() != "ok\n" {
+		t.Fatalf("healthz response status = %d body = %q", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/pay/"+token, nil)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("pay route status = %d, want %d, body = %s", rec.Code, http.StatusSeeOther, rec.Body.String())
+	}
+	if got := rec.Header().Get("Location"); got != rawURL {
+		t.Fatalf("pay route location = %q, want %q", got, rawURL)
+	}
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("pay route cache control = %q", rec.Header().Get("Cache-Control"))
+	}
+
+	for _, path := range []string{"/webhooks/stripe", "/webhooks/lob"} {
+		rec = httptest.NewRecorder()
+		req = httptest.NewRequest(http.MethodGet, path, nil)
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusMethodNotAllowed {
+			t.Fatalf("%s GET status = %d, want %d", path, rec.Code, http.StatusMethodNotAllowed)
+		}
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/payments/stripe/success", nil)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Payment Received") {
+		t.Fatalf("stripe return status = %d body = %s", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("stripe return cache control = %q", rec.Header().Get("Cache-Control"))
+	}
+}
+
 func TestFulfillmentAlertStagingSinkAcceptsAuthorizedAlert(t *testing.T) {
 	handler := NewHandler(memory.NewStore(), Options{
 		FulfillmentAlertWebhookToken: "route-secret",

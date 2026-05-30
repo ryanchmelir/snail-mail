@@ -16,6 +16,7 @@ import (
 
 	"github.com/ryanchmelir/snail-mail/internal/app"
 	"github.com/ryanchmelir/snail-mail/internal/storage"
+	"github.com/ryanchmelir/snail-mail/internal/web"
 )
 
 const defaultMaxWebhookBodyBytes int64 = 1 << 20
@@ -69,6 +70,7 @@ func NewHandler(store storage.Store, opts Options) http.Handler {
 	mux.HandleFunc("POST /webhooks/stripe", server.stripeWebhook)
 	mux.HandleFunc("POST /webhooks/lob", server.lobWebhook)
 	mux.HandleFunc("POST /internal/fulfillment-alerts/staging-sink", server.fulfillmentAlertStagingSink)
+	web.RegisterPublicRoutes(mux)
 	return mux
 }
 
