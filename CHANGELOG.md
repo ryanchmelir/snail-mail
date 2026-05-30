@@ -4,6 +4,10 @@
 
 ### Added
 
+- Added `docs/staging-release-foundation.md` and
+  `docs/staging-order-attempt-backfill-run-record-template.md` to define the
+  minimum real staging target, environment requirements, backup/snapshot record,
+  and safe Web Checkout order-attempt backfill dry-run path.
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` to document
   the fulfillment review of recipient canonicalization against `main` at
   `41801ad`.

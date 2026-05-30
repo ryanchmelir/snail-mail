@@ -606,6 +606,23 @@ Slice 7J: real staging order/payment-attempt backfill dry-run blocker.
   local Postgres.
 - No `--apply` command was run, and no TUI/API/payment read model was flipped.
 
+Slice P1: platform staging/release foundation.
+
+- Added `docs/staging-release-foundation.md` as the minimum staging target and
+  environment contract for unblocking Web Checkout's real backfill dry-run.
+- The recommended target follows the existing Fly.io deployment direction, but
+  no real staging app, database, or backup source is currently provisioned or
+  discoverable from this repo/session.
+- Added `docs/staging-order-attempt-backfill-run-record-template.md` so
+  operators have an exact place to record the release commit, target, redacted
+  database source, backup/snapshot source and ID, safety flags, and dry-run
+  output.
+- Staging remains blocked on owner-side inputs: app target, Postgres target,
+  restorable backup/snapshot, test-mode Stripe/Lob secrets as needed, and log
+  retention access.
+- No `--apply` command was run, no read model was flipped, and
+  `SNAILMAIL_FULFILLMENT_LIVE_SENDS` remains blocked.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
