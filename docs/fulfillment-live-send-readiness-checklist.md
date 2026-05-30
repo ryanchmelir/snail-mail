@@ -29,12 +29,13 @@ Known blockers:
   now available through `snailmail-admin address validations usage`; the
   live-send operator run still needs final verification on the exact release
   commit.
-- Alert delivery has a routed webhook sink in code, but the target environment
-  still needs webhook configuration and verification, or an explicit written
-  log-only operational exception. The decision template is in
-  `docs/fulfillment-alert-routing-decision.md`. The first Fly staging check is
-  recorded in `docs/fulfillment-staging-alert-routing-smoke-2026-05-30.md` and
-  is blocked on missing webhook target env.
+- Staging routed alert delivery is smoke-verified through the integrated
+  Platform path. The evidence is recorded in
+  `docs/fulfillment-staging-alert-routing-smoke-2026-05-30.md`.
+- Remaining blockers are exact-release preflight execution, exact-release
+  payment/artifact/admin verification, production Lob account/webhook/secret
+  review, central log retention posture, and explicit principal/product
+  approval for real physical mail.
 - Principal/product approval for live mail has not been granted.
 
 ## Non-Negotiable Gates
@@ -126,14 +127,14 @@ checked off.
 ### Observability And Alerting
 
 - [ ] Worker logs are centrally collected with retention.
-- [ ] Routed alert delivery is configured and verified for
-  `fulfillment_retry_exhausted`,
-  `fulfillment_submission_unknown`, `fulfillment_worker_error`, and repeated
-  submit failures, or principal/product explicitly accepts log-only alerting for
-  the pilot using `docs/fulfillment-alert-routing-decision.md`.
-- [ ] Fly staging has `SNAILMAIL_FULFILLMENT_ALERT_SINK=webhook`,
+- [x] Routed webhook alert delivery is configured and smoke-verified in Fly
+  staging through `snailmail-admin fulfillment alerts webhook-smoke`, with
+  fulfillment disabled, live sends disabled, and worker loop disabled.
+- [x] Fly staging has `SNAILMAIL_FULFILLMENT_ALERT_SINK=webhook`,
   `SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_URL`, and any required webhook token set
   and smoke-verified with fulfillment disabled and live sends disabled.
+- [ ] Exact-release preflight reruns routed alert smoke before any worker or
+  live-send command.
 - [ ] Operator can list/detail/inspect provider state for pending, unknown,
   exhausted, and failed submissions.
 - [ ] On-call/owner knows the recovery commands and stop conditions.

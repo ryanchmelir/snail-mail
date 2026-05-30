@@ -80,6 +80,11 @@ SNAILMAIL_FULFILLMENT_LIVE_SENDS=false
 SNAILMAIL_FULFILLMENT_WORKER_LOOP=false
 ```
 
+Fulfillment reran the smoke after syncing to `main` and observed the same
+successful output with `SNAILMAIL_FULFILLMENT_ENABLED=false`,
+`SNAILMAIL_FULFILLMENT_LIVE_SENDS=false`, and
+`SNAILMAIL_FULFILLMENT_WORKER_LOOP=false`.
+
 ## Current Alert Surface
 
 The worker emits structured alert records for:

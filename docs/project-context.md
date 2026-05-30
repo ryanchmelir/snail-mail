@@ -364,6 +364,13 @@ Slice 7A: fulfillment worker operations.
   submissions matched; alert delivery was not verified because the staging app
   does not yet have `SNAILMAIL_FULFILLMENT_ALERT_SINK=webhook` or webhook target
   env configured.
+- Platform resolved the staging alert target by routing webhook alerts to the
+  integrated staging API path
+  `/internal/fulfillment-alerts/staging-sink`, guarded by a Fly secret bearer
+  token. Fulfillment reran the staging-safe smoke with fulfillment disabled,
+  live sends disabled, and worker loop disabled; routed staging alert delivery
+  is now smoke-verified. Exact-release preflight and principal/product approval
+  still block live sends.
 - Changed `cmd/snailmail-worker` to use the app worker orchestration instead of
   directly listing and submitting pending rows.
 
