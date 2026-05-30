@@ -62,7 +62,9 @@ This role does not own:
 - The user-entered address and normalized provider result must both be
   preserved.
 - The exact address version approved before payment must be the address version
-  used for fulfillment.
+  used for preview, rendering, payment audit, and fulfillment.
+- Approved provider-normalized corrections become the canonical mailed address;
+  they are not merely support metadata for the originally typed address.
 - The TUI should consume app read models and validation outcomes; it must not
   call Lob or parse Lob response objects.
 - Undeliverable addresses block payment and fulfillment.
@@ -339,6 +341,47 @@ Runtime checkout service gates remain explicit app-service wiring points. The
 TUI blocks payment progression through the app review model; it still does not
 call Lob, parse provider payloads, or hide validation inside fulfillment
 submission.
+
+## Slice A5: Correction Canonicalization Design
+
+Approved normalized corrections become the canonical mailed/rendered address.
+This is a principal product invariant, not a provider detail.
+
+Design document:
+
+- `docs/address-correction-canonicalization-design.md`
+
+Acceptance for the design slice:
+
+- The flow documents that provider-normalized/corrected results are approved
+  as the mailing address, or rejected by editing and revalidating.
+- Approval updates the draft/letter input used for preview and rendering
+  before payment.
+- Payment cannot proceed against an artifact rendered with stale or unapproved
+  address text.
+- Fulfillment uses the approved canonical address version and must not swap in
+  provider-normalized text at submit time.
+- Entered and normalized forms remain preserved for audit/support.
+- Lob cost control stays explicit: no preview, autosave, reconnect, polling,
+  checkout, approval, or fulfillment path may spend a background validation
+  request.
+
+### A5 Design Notes
+
+The canonical address for an approved snapshot is the provider-normalized
+name/address when present; otherwise it is the entered name/address. Only
+approved `deliverable` and `needs_correction` snapshots can produce a canonical
+mailing address.
+
+The future implementation should update the TUI draft fields to the approved
+canonical address immediately after correction approval, then rerender preview
+and price from that value before payment review. Checkout and fulfillment gates
+must compare render/letter input against the approved canonical address, not
+only against the originally entered address stored on the validation snapshot.
+
+The existing validation snapshot already stores the entered and normalized
+forms. Prefer deriving canonical address data from approved snapshots before
+adding new storage columns.
 
 ## Non-Goals
 

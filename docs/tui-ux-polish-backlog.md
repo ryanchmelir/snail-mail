@@ -121,4 +121,6 @@ TUI/UX Account And Focus Model Polish:
 
 The app-level address validation/correction contract is now stable enough for
 the recipient preview flow. Future address UX polish should keep using that app
-read model and still avoid provider or storage knowledge in the TUI.
+read model and still avoid provider or storage knowledge in the TUI. Approved
+normalized corrections should become the canonical draft address before payment
+preview; do not treat correction approval as display-only confirmation.
