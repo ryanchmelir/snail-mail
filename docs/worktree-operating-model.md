@@ -25,7 +25,7 @@ then submit focused work back for review.
 The current integration baseline is:
 
 ```text
-codex/integration-checkout-fulfillment
+main
 ```
 
 New work should branch from that baseline unless the principal/integrator
@@ -40,9 +40,11 @@ Recommended local worktree layout:
 /Users/ryanchmelir/Documents/GitHub/snail-mail-web-checkout
 /Users/ryanchmelir/Documents/GitHub/snail-mail-fulfillment
 /Users/ryanchmelir/Documents/GitHub/snail-mail-tui-ux
+/Users/ryanchmelir/Documents/GitHub/snail-mail-address
 ```
 
 The original `snail-mail` directory remains the principal/integration worktree.
+Downstream engineers should not develop directly in that directory.
 
 ## Creating Worktrees
 
@@ -54,6 +56,7 @@ cd /Users/ryanchmelir/Documents/GitHub/snail-mail
 git worktree add ../snail-mail-web-checkout -b codex/web-checkout-bridge-next codex/integration-checkout-fulfillment
 git worktree add ../snail-mail-fulfillment -b codex/fulfillment-platform-next codex/integration-checkout-fulfillment
 git worktree add ../snail-mail-tui-ux -b codex/tui-ux-next codex/integration-checkout-fulfillment
+git worktree add ../snail-mail-address -b codex/address-deliverability-next main
 ```
 
 If a branch already exists, omit `-b branch-name` and pass the existing branch:
@@ -75,6 +78,7 @@ Use these branch prefixes:
 - Web Checkout Bridge Engineer: `codex/web-checkout-bridge-*`
 - Fulfillment Platform Engineer: `codex/fulfillment-platform-*`
 - TUI/UX Engineer: `codex/tui-ux-*`
+- Address & Deliverability Engineer: `codex/address-deliverability-*`
 - Principal integration/review: `codex/integration-*`
 
 Do not share a branch between agents.
@@ -85,6 +89,7 @@ Do not share a branch between agents.
 - One vertical slice per PR/review.
 - Keep commits small enough to review.
 - Do not switch branches inside another engineer's dirty worktree.
+- Do not make feature changes directly in the principal/integration worktree.
 - Do not use `git reset --hard` or checkout away another engineer's work.
 - If you need a shared interface changed, say so in your handoff and keep the
   change minimal.
@@ -117,6 +122,7 @@ Each engineer should end a slice with:
 ```text
 Branch:
 Worktree:
+Commit:
 Summary:
 Key files:
 Verification:
@@ -125,6 +131,9 @@ Files intentionally not touched:
 ```
 
 Mention any migration, env var, webhook, or provider behavior explicitly.
+If the slice changes storage, migrations, runtime config, provider adapters, or
+user-facing TUI behavior, include that in the summary rather than burying it in
+the file list.
 
 ## Demo Integration Checkpoints
 

@@ -123,6 +123,30 @@ Acceptance:
   provider directly.
 - Full addresses do not appear in logs or errors.
 
+### A1 Status Semantics
+
+Provider results are mapped into a small local vocabulary before any TUI,
+checkout, or fulfillment path sees them:
+
+- `deliverable`: the provider returned a recognized deliverable result and no
+  correction is required.
+- `needs_correction`: the provider returned a recognized result that may be
+  deliverable only after the user reviews and approves the normalized address.
+- `undeliverable`: the provider returned a recognized result saying the
+  address should not be mailed.
+- `provider_unavailable`: the provider failed, returned an unknown status, or
+  returned an otherwise unsafe result. This status blocks payment and
+  fulfillment until a new validation succeeds.
+
+Correction reasons are provider-independent: `none`, `missing_unit`,
+`incorrect_unit`, `unnecessary_unit`, `standardized`, and `unknown`. Unknown
+correction metadata must not turn a result into `deliverable`.
+
+The A1 fake provider is deterministic and intended for local/service tests. It
+does not prove real USPS deliverability. The `lob` runtime provider value is
+reserved for Slice A2 and intentionally fails configuration until the adapter is
+implemented behind the same `internal/address` interface.
+
 ## Slice A2: Lob Provider
 
 Add Lob as the first real provider behind the same interface.

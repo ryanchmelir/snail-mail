@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	addressvalidation "github.com/ryanchmelir/snail-mail/internal/address"
 	"github.com/ryanchmelir/snail-mail/internal/app"
 )
 
@@ -233,6 +234,33 @@ func TestFulfillmentProviderFromEnvRequiresLobAPIKey(t *testing.T) {
 		t.Fatal("expected error")
 	}
 	if err.Error() != "lob fulfillment requires LOB_API_KEY" {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestAddressValidationProviderFromEnvDefaultsToFake(t *testing.T) {
+	t.Setenv("SNAILMAIL_ADDRESS_VALIDATION_PROVIDER", "")
+
+	provider, name, err := AddressValidationProviderFromEnv()
+	if err != nil {
+		t.Fatalf("address validation provider: %v", err)
+	}
+	if name != "fake" {
+		t.Fatalf("name = %q, want fake", name)
+	}
+	if _, ok := provider.(*addressvalidation.FakeProvider); !ok {
+		t.Fatalf("provider = %T, want *address.FakeProvider", provider)
+	}
+}
+
+func TestAddressValidationProviderFromEnvLeavesLobUnwiredForA1(t *testing.T) {
+	t.Setenv("SNAILMAIL_ADDRESS_VALIDATION_PROVIDER", "lob")
+
+	_, _, err := AddressValidationProviderFromEnv()
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if err.Error() != "lob address validation provider is not wired until Slice A2" {
 		t.Fatalf("error = %v", err)
 	}
 }

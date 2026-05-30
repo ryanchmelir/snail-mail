@@ -202,6 +202,92 @@ func Run(t *testing.T, factory Factory) {
 		}
 	})
 
+	t.Run("address validation lifecycle", func(t *testing.T) {
+		store := factory(t)
+		ctx := context.Background()
+
+		user, err := store.CreateUser(ctx)
+		if err != nil {
+			t.Fatalf("create user: %v", err)
+		}
+
+		validation := domain.NewAddressValidation(
+			user.ID,
+			domain.AddressValidationPurposeRecipient,
+			"Grace Hopper",
+			domain.NewAddress("123 Input St\nArlington, VA 22201"),
+		)
+		validation.NormalizedName = "Grace Hopper"
+		validation.NormalizedAddress = domain.NewAddress("123 INPUT ST\nARLINGTON, VA 22201")
+		validation.Country = "US"
+		validation.Status = domain.AddressValidationNeedsCorrection
+		validation.Deliverability = "deliverable"
+		validation.CorrectionRequired = domain.AddressCorrectionStandardized
+		validation.Provider = "fake"
+		validation.ProviderReferenceID = "av_fake_contract"
+		validation.ProviderRawStatus = "needs-correction"
+		validation.ConfidenceScore = 0.86
+
+		validation, err = store.CreateAddressValidation(ctx, validation)
+		if err != nil {
+			t.Fatalf("create address validation: %v", err)
+		}
+		if validation.ID == "" {
+			t.Fatal("address validation id should be assigned")
+		}
+		if validation.CreatedAt.IsZero() || validation.UpdatedAt.IsZero() {
+			t.Fatal("address validation timestamps should be assigned")
+		}
+		if validation.Approved || validation.ApprovedAt != nil {
+			t.Fatalf("new validation should not be approved: %#v", validation)
+		}
+
+		got, err := store.GetAddressValidation(ctx, validation.ID)
+		if err != nil {
+			t.Fatalf("get address validation: %v", err)
+		}
+		if got.InputAddress.String() != "123 Input St\nArlington, VA 22201" {
+			t.Fatalf("input address = %q", got.InputAddress.String())
+		}
+		if got.NormalizedAddress.String() != "123 INPUT ST\nARLINGTON, VA 22201" {
+			t.Fatalf("normalized address = %q", got.NormalizedAddress.String())
+		}
+
+		second := domain.NewAddressValidation(
+			user.ID,
+			domain.AddressValidationPurposeRecipient,
+			"Grace Hopper",
+			domain.NewAddress("123 Undeliverable St\nArlington, VA 22201"),
+		)
+		second.Status = domain.AddressValidationUndeliverable
+		second.CorrectionRequired = domain.AddressCorrectionUnknown
+		second.Provider = "fake"
+		second.ProviderRawStatus = "undeliverable"
+		second, err = store.CreateAddressValidation(ctx, second)
+		if err != nil {
+			t.Fatalf("create second address validation: %v", err)
+		}
+
+		listed, err := store.ListAddressValidations(ctx, user.ID, domain.AddressValidationPurposeRecipient, 10)
+		if err != nil {
+			t.Fatalf("list address validations: %v", err)
+		}
+		if len(listed) != 2 || listed[0].ID != second.ID || listed[1].ID != validation.ID {
+			t.Fatalf("listed validations = %#v, want latest first", listed)
+		}
+
+		approved, err := store.ApproveAddressValidation(ctx, validation.ID)
+		if err != nil {
+			t.Fatalf("approve address validation: %v", err)
+		}
+		if !approved.Approved || approved.ApprovedAt == nil {
+			t.Fatalf("approved validation = %#v", approved)
+		}
+		if _, err := store.ApproveAddressValidation(ctx, second.ID); !errors.Is(err, storage.ErrConflict) {
+			t.Fatalf("approve undeliverable error = %v, want ErrConflict", err)
+		}
+	})
+
 	t.Run("letter events", func(t *testing.T) {
 		store := factory(t)
 		ctx := context.Background()

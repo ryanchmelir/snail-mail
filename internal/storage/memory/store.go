@@ -16,26 +16,28 @@ type Store struct {
 	mu  sync.RWMutex
 	now func() time.Time
 
-	nextUserID      int
-	nextDraftID     int
-	nextLetterID    int
-	nextEventID     int
-	nextInviteID    int
-	nextArtifactID  int
-	nextPaymentID   int
-	nextPayEventID  int
-	nextOrderID     int
-	nextAttemptID   int
-	nextContactID   int
-	nextCheckoutID  int
-	nextFulfillID   int
-	nextFullEventID int
+	nextUserID       int
+	nextDraftID      int
+	nextLetterID     int
+	nextEventID      int
+	nextInviteID     int
+	nextArtifactID   int
+	nextPaymentID    int
+	nextPayEventID   int
+	nextOrderID      int
+	nextAttemptID    int
+	nextContactID    int
+	nextAddressValID int
+	nextCheckoutID   int
+	nextFulfillID    int
+	nextFullEventID  int
 
 	users                     map[domain.UserID]domain.User
 	identities                map[string]domain.SSHIdentity
 	invites                   map[string]domain.Invite
 	drafts                    map[domain.DraftID]domain.Draft
 	contacts                  map[domain.ContactID]domain.Contact
+	addressValidations        map[domain.AddressValidationID]domain.AddressValidation
 	letters                   map[domain.LetterID]domain.Letter
 	artifacts                 map[domain.RenderedArtifactID]domain.RenderedArtifact
 	artifactByLetterHash      map[string]domain.RenderedArtifactID
@@ -86,6 +88,7 @@ func NewStoreWithClock(now func() time.Time) *Store {
 		invites:                   make(map[string]domain.Invite),
 		drafts:                    make(map[domain.DraftID]domain.Draft),
 		contacts:                  make(map[domain.ContactID]domain.Contact),
+		addressValidations:        make(map[domain.AddressValidationID]domain.AddressValidation),
 		letters:                   make(map[domain.LetterID]domain.Letter),
 		artifacts:                 make(map[domain.RenderedArtifactID]domain.RenderedArtifact),
 		artifactByLetterHash:      make(map[string]domain.RenderedArtifactID),
@@ -437,6 +440,128 @@ func (s *Store) ListContacts(ctx context.Context, userID domain.UserID) ([]domai
 		return left < right
 	})
 	return contacts, nil
+}
+
+func (s *Store) CreateAddressValidation(ctx context.Context, validation domain.AddressValidation) (domain.AddressValidation, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.AddressValidation{}, err
+	}
+	normalizeAddressValidation(&validation)
+	if !validation.Valid() {
+		return domain.AddressValidation{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.users[validation.UserID]; !ok {
+		return domain.AddressValidation{}, storage.ErrNotFound
+	}
+	if validation.ID != "" {
+		if _, ok := s.addressValidations[validation.ID]; ok {
+			return domain.AddressValidation{}, storage.ErrConflict
+		}
+	} else {
+		s.nextAddressValID++
+		validation.ID = domain.AddressValidationID(formatID("addrval", s.nextAddressValID))
+	}
+
+	now := s.now()
+	validation.CreatedAt = now
+	validation.UpdatedAt = now
+	if validation.Approved && validation.ApprovedAt == nil {
+		validation.ApprovedAt = &now
+	}
+	if !validation.Approved {
+		validation.ApprovedAt = nil
+	}
+
+	s.addressValidations[validation.ID] = cloneAddressValidation(validation)
+	return validation, nil
+}
+
+func (s *Store) GetAddressValidation(ctx context.Context, id domain.AddressValidationID) (domain.AddressValidation, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.AddressValidation{}, err
+	}
+	if id == "" {
+		return domain.AddressValidation{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	validation, ok := s.addressValidations[id]
+	if !ok {
+		return domain.AddressValidation{}, storage.ErrNotFound
+	}
+	return cloneAddressValidation(validation), nil
+}
+
+func (s *Store) ListAddressValidations(ctx context.Context, userID domain.UserID, purpose domain.AddressValidationPurpose, limit int) ([]domain.AddressValidation, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if userID == "" || !purpose.Valid() {
+		return nil, storage.ErrInvalidArgument
+	}
+	if limit <= 0 {
+		limit = 100
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if _, ok := s.users[userID]; !ok {
+		return nil, storage.ErrNotFound
+	}
+
+	var validations []domain.AddressValidation
+	for _, validation := range s.addressValidations {
+		if validation.UserID == userID && validation.Purpose == purpose {
+			validations = append(validations, cloneAddressValidation(validation))
+		}
+	}
+	sort.Slice(validations, func(i, j int) bool {
+		if validations[i].CreatedAt.Equal(validations[j].CreatedAt) {
+			return validations[i].ID > validations[j].ID
+		}
+		return validations[i].CreatedAt.After(validations[j].CreatedAt)
+	})
+	if len(validations) > limit {
+		validations = validations[:limit]
+	}
+	return validations, nil
+}
+
+func (s *Store) ApproveAddressValidation(ctx context.Context, id domain.AddressValidationID) (domain.AddressValidation, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.AddressValidation{}, err
+	}
+	if id == "" {
+		return domain.AddressValidation{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	validation, ok := s.addressValidations[id]
+	if !ok {
+		return domain.AddressValidation{}, storage.ErrNotFound
+	}
+	if validation.Status != domain.AddressValidationDeliverable && validation.Status != domain.AddressValidationNeedsCorrection {
+		return domain.AddressValidation{}, storage.ErrConflict
+	}
+
+	now := s.now()
+	validation.Approved = true
+	if validation.ApprovedAt == nil {
+		validation.ApprovedAt = &now
+	}
+	validation.UpdatedAt = now
+
+	s.addressValidations[id] = cloneAddressValidation(validation)
+	return validation, nil
 }
 
 func (s *Store) SaveLetter(ctx context.Context, letter domain.Letter) (domain.Letter, error) {
@@ -2122,6 +2247,27 @@ func formatID(prefix string, n int) string {
 
 func normalizeFingerprint(fingerprint string) string {
 	return strings.TrimSpace(fingerprint)
+}
+
+func normalizeAddressValidation(validation *domain.AddressValidation) {
+	validation.InputName = strings.TrimSpace(validation.InputName)
+	validation.NormalizedName = strings.TrimSpace(validation.NormalizedName)
+	validation.Country = strings.ToUpper(strings.TrimSpace(validation.Country))
+	validation.Deliverability = strings.TrimSpace(validation.Deliverability)
+	validation.Provider = strings.TrimSpace(validation.Provider)
+	validation.ProviderReferenceID = strings.TrimSpace(validation.ProviderReferenceID)
+	validation.ProviderRawStatus = strings.TrimSpace(validation.ProviderRawStatus)
+	if validation.Country == "" {
+		validation.Country = "US"
+	}
+}
+
+func cloneAddressValidation(validation domain.AddressValidation) domain.AddressValidation {
+	if validation.ApprovedAt != nil {
+		approvedAt := *validation.ApprovedAt
+		validation.ApprovedAt = &approvedAt
+	}
+	return validation
 }
 
 func artifactStorageKey(letterID domain.LetterID, contentHash string) string {

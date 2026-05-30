@@ -23,6 +23,7 @@ type Store struct {
 var _ storage.Store = (*Store)(nil)
 
 const (
+	addressValidationSelectColumns     = "id, user_id, purpose, input_name, input_address_lines, normalized_name, normalized_address_lines, country, status, deliverability, correction_required, approved, provider, provider_reference_id, provider_raw_status, confidence_score, created_at, updated_at, approved_at"
 	fulfillmentSubmissionSelectColumns = "id, user_id, letter_id, rendered_artifact_id, payment_intent_id, idempotency_key, provider, provider_submission_id, status, failure_code, failure_message, attempt_count, created_at, updated_at, last_attempt_at, next_attempt_at, lease_owner, lease_expires_at, submitted_at, accepted_at, mailed_at, cancelled_at"
 	fulfillmentSubmissionReturnColumns = "f.id, f.user_id, f.letter_id, f.rendered_artifact_id, f.payment_intent_id, f.idempotency_key, f.provider, f.provider_submission_id, f.status, f.failure_code, f.failure_message, f.attempt_count, f.created_at, f.updated_at, f.last_attempt_at, f.next_attempt_at, f.lease_owner, f.lease_expires_at, f.submitted_at, f.accepted_at, f.mailed_at, f.cancelled_at"
 	mailOrderSelectColumns             = "id, user_id, letter_id, rendered_artifact_id, idempotency_key, status, currency, amount_cents, artifact_hash, page_count, receipt_email, return_name, return_address_lines, current_attempt_id, paid_attempt_id, created_at, updated_at, paid_at, cancelled_at, refunded_at"
@@ -466,6 +467,137 @@ func (s *Store) ListContacts(ctx context.Context, userID domain.UserID) ([]domai
 		return nil, err
 	}
 	return contacts, nil
+}
+
+func (s *Store) CreateAddressValidation(ctx context.Context, validation domain.AddressValidation) (domain.AddressValidation, error) {
+	normalizeAddressValidation(&validation)
+	if !validation.Valid() {
+		return domain.AddressValidation{}, storage.ErrInvalidArgument
+	}
+	if _, err := s.GetUser(ctx, validation.UserID); err != nil {
+		return domain.AddressValidation{}, err
+	}
+
+	inputLines, err := marshalAddressLines(validation.InputAddress)
+	if err != nil {
+		return domain.AddressValidation{}, err
+	}
+	normalizedLines, err := marshalAddressLines(validation.NormalizedAddress)
+	if err != nil {
+		return domain.AddressValidation{}, err
+	}
+
+	now := s.now()
+	if validation.ID == "" {
+		validation.ID = domain.AddressValidationID(newID("addrval"))
+	}
+	validation.CreatedAt = now
+	validation.UpdatedAt = now
+	if validation.Approved && validation.ApprovedAt == nil {
+		validation.ApprovedAt = &now
+	}
+	if !validation.Approved {
+		validation.ApprovedAt = nil
+	}
+
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO address_validations (
+			id, user_id, purpose, input_name, input_address_lines, normalized_name,
+			normalized_address_lines, country, status, deliverability,
+			correction_required, approved, provider, provider_reference_id,
+			provider_raw_status, confidence_score, created_at, updated_at, approved_at
+		)
+		VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+	`, validation.ID, validation.UserID, validation.Purpose, validation.InputName, inputLines, validation.NormalizedName,
+		normalizedLines, validation.Country, validation.Status, validation.Deliverability, validation.CorrectionRequired,
+		validation.Approved, validation.Provider, validation.ProviderReferenceID, validation.ProviderRawStatus,
+		validation.ConfidenceScore, validation.CreatedAt, validation.UpdatedAt, validation.ApprovedAt)
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.AddressValidation{}, storage.ErrConflict
+		}
+		return domain.AddressValidation{}, err
+	}
+	return validation, nil
+}
+
+func (s *Store) GetAddressValidation(ctx context.Context, id domain.AddressValidationID) (domain.AddressValidation, error) {
+	if id == "" {
+		return domain.AddressValidation{}, storage.ErrInvalidArgument
+	}
+	return s.getAddressValidation(ctx, "SELECT "+addressValidationSelectColumns+" FROM address_validations WHERE id = $1", id)
+}
+
+func (s *Store) ListAddressValidations(ctx context.Context, userID domain.UserID, purpose domain.AddressValidationPurpose, limit int) ([]domain.AddressValidation, error) {
+	if userID == "" || !purpose.Valid() {
+		return nil, storage.ErrInvalidArgument
+	}
+	if _, err := s.GetUser(ctx, userID); err != nil {
+		return nil, err
+	}
+	if limit <= 0 {
+		limit = 100
+	}
+
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+addressValidationSelectColumns+`
+		FROM address_validations
+		WHERE user_id = $1 AND purpose = $2
+		ORDER BY created_at DESC, id DESC
+		LIMIT $3
+	`, userID, purpose, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var validations []domain.AddressValidation
+	for rows.Next() {
+		validation, err := scanAddressValidation(rows)
+		if err != nil {
+			return nil, err
+		}
+		validations = append(validations, validation)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return validations, nil
+}
+
+func (s *Store) ApproveAddressValidation(ctx context.Context, id domain.AddressValidationID) (domain.AddressValidation, error) {
+	if id == "" {
+		return domain.AddressValidation{}, storage.ErrInvalidArgument
+	}
+
+	existing, err := s.GetAddressValidation(ctx, id)
+	if err != nil {
+		return domain.AddressValidation{}, err
+	}
+	if existing.Status != domain.AddressValidationDeliverable && existing.Status != domain.AddressValidationNeedsCorrection {
+		return domain.AddressValidation{}, storage.ErrConflict
+	}
+
+	now := s.now()
+	approvedAt := existing.ApprovedAt
+	if approvedAt == nil {
+		approvedAt = &now
+	}
+
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE address_validations
+		SET approved = TRUE,
+			approved_at = $2,
+			updated_at = $3
+		WHERE id = $1
+	`, id, approvedAt, now)
+	if err != nil {
+		return domain.AddressValidation{}, err
+	}
+	if err := notFoundOnZeroRows(result); err != nil {
+		return domain.AddressValidation{}, err
+	}
+	return s.GetAddressValidation(ctx, id)
 }
 
 func (s *Store) SaveLetter(ctx context.Context, letter domain.Letter) (domain.Letter, error) {
@@ -2186,8 +2318,79 @@ func normalizePaymentAttempt(attempt *domain.PaymentAttempt) {
 	attempt.FailureMessage = strings.TrimSpace(attempt.FailureMessage)
 }
 
+func normalizeAddressValidation(validation *domain.AddressValidation) {
+	validation.InputName = strings.TrimSpace(validation.InputName)
+	validation.NormalizedName = strings.TrimSpace(validation.NormalizedName)
+	validation.Country = strings.ToUpper(strings.TrimSpace(validation.Country))
+	validation.Deliverability = strings.TrimSpace(validation.Deliverability)
+	validation.Provider = strings.TrimSpace(validation.Provider)
+	validation.ProviderReferenceID = strings.TrimSpace(validation.ProviderReferenceID)
+	validation.ProviderRawStatus = strings.TrimSpace(validation.ProviderRawStatus)
+	if validation.Country == "" {
+		validation.Country = "US"
+	}
+}
+
 type rowScanner interface {
 	Scan(dest ...any) error
+}
+
+func (s *Store) getAddressValidation(ctx context.Context, query string, args ...any) (domain.AddressValidation, error) {
+	validation, err := scanAddressValidation(s.db.QueryRowContext(ctx, query, args...))
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.AddressValidation{}, storage.ErrNotFound
+	}
+	if err != nil {
+		return domain.AddressValidation{}, err
+	}
+	return validation, nil
+}
+
+func scanAddressValidation(scanner rowScanner) (domain.AddressValidation, error) {
+	var (
+		validation      domain.AddressValidation
+		inputLines      []byte
+		normalizedLines []byte
+		approvedAt      sql.NullTime
+	)
+	err := scanner.Scan(
+		&validation.ID,
+		&validation.UserID,
+		&validation.Purpose,
+		&validation.InputName,
+		&inputLines,
+		&validation.NormalizedName,
+		&normalizedLines,
+		&validation.Country,
+		&validation.Status,
+		&validation.Deliverability,
+		&validation.CorrectionRequired,
+		&validation.Approved,
+		&validation.Provider,
+		&validation.ProviderReferenceID,
+		&validation.ProviderRawStatus,
+		&validation.ConfidenceScore,
+		&validation.CreatedAt,
+		&validation.UpdatedAt,
+		&approvedAt,
+	)
+	if err != nil {
+		return domain.AddressValidation{}, err
+	}
+	inputAddress, err := unmarshalAddress(inputLines)
+	if err != nil {
+		return domain.AddressValidation{}, err
+	}
+	normalizedAddress, err := unmarshalAddress(normalizedLines)
+	if err != nil {
+		return domain.AddressValidation{}, err
+	}
+	validation.InputAddress = inputAddress
+	validation.NormalizedAddress = normalizedAddress
+	if approvedAt.Valid {
+		validation.ApprovedAt = &approvedAt.Time
+	}
+	return validation, nil
 }
 
 func (s *Store) getMailOrder(ctx context.Context, query string, args ...any) (domain.MailOrder, error) {

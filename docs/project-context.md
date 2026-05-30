@@ -433,6 +433,27 @@ Slice 7G: historical order/payment-attempt backfill and audit.
   and fulfillment remain legacy-backed after backfill; the read-model flip is
   still a separate slice.
 
+Slice A1: address validation foundation.
+
+- Added `internal/address` with a provider-independent address-validation
+  interface, request/result types, and deterministic fake provider scenarios
+  for deliverable, corrected, undeliverable, provider-error, and unknown-status
+  outcomes.
+- Added `domain.AddressValidation` snapshots that preserve both the
+  user-entered address and provider-normalized result, plus purpose, status,
+  correction reason, approval metadata, provider reference, raw provider
+  status, and confidence score.
+- Extended the shared storage boundary with durable address-validation snapshot
+  create/get/list/approve methods, memory/Postgres implementations,
+  `migrations/0016_address_validations.sql`, and shared store contract tests.
+- Added `app.AddressValidationService` so TUI, checkout, and fulfillment code
+  can consume local app/domain results instead of provider response shapes.
+  Provider errors and unknown provider statuses become
+  `provider_unavailable`, never `deliverable`.
+- Added runtime config shape for
+  `SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=fake|lob`. `fake` is wired now;
+  `lob` intentionally errors until Slice A2 implements the adapter.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
@@ -472,9 +493,9 @@ false promises:
   `tab` for focus movement, and `ctrl+s` for save only. The first
   implementation slice added a shared TUI action model used by both key
   dispatch and footer rendering.
-- Address validation: the recipient panel promises validation before payment,
-  but there is no address-validation provider, correction workflow, or
-  persisted validation result.
+- Address validation: the provider-independent fake validation service and
+  persisted snapshots exist, but the TUI/checkout/fulfillment paths are not yet
+  gated on approved snapshots and there is not yet a correction UI.
 - Checkout/payment navigation: Checkout is not a true top-level tab. Payment is
   contextual to a completed draft, active payment attempt, or relevant Account
   order. Ambient `c checkout` behavior has been removed from the TUI nav and
@@ -541,10 +562,8 @@ Current downstream role split:
   order/payment-attempt model before hardening account/receipt history.
 - Keep extending TUI final-send/status surfaces through app read models only;
   do not add storage or provider calls to the TUI.
-- Add address validation/correction before payment or fulfillment. Start from
-  `docs/address-deliverability-slice-plan.md`: build the fake provider and
-  persistence foundation first, then add Lob Address Verification behind the
-  same interface.
+- Add Lob Address Verification behind `internal/address`, then wire
+  validation/correction approval gates before payment and fulfillment.
 - Wire saved-contact selection into compose.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment
   boundary.

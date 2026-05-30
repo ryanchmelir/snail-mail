@@ -33,6 +33,11 @@ type Store interface {
 	GetContact(ctx context.Context, id domain.ContactID) (domain.Contact, error)
 	ListContacts(ctx context.Context, userID domain.UserID) ([]domain.Contact, error)
 
+	CreateAddressValidation(ctx context.Context, validation domain.AddressValidation) (domain.AddressValidation, error)
+	GetAddressValidation(ctx context.Context, id domain.AddressValidationID) (domain.AddressValidation, error)
+	ListAddressValidations(ctx context.Context, userID domain.UserID, purpose domain.AddressValidationPurpose, limit int) ([]domain.AddressValidation, error)
+	ApproveAddressValidation(ctx context.Context, id domain.AddressValidationID) (domain.AddressValidation, error)
+
 	SaveLetter(ctx context.Context, letter domain.Letter) (domain.Letter, error)
 	GetLetter(ctx context.Context, id domain.LetterID) (domain.Letter, error)
 

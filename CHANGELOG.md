@@ -28,6 +28,10 @@
 - Added `docs/worktree-operating-model.md` to define separate branch/worktree
   operating rules and immediate assignments for Web Checkout, Fulfillment, and
   TUI/UX workstreams.
+- Clarified `docs/worktree-operating-model.md` for the Address &
+  Deliverability workstream, including branch prefix, worktree path,
+  handoff `Commit` field, and the rule that downstream engineers do not develop
+  directly in the principal integration worktree.
 - Added `internal/domain` with postal address normalization, letter drafts, and
   validated lifecycle state transitions.
 - Added user, SSH identity, draft, and mail event domain primitives.
@@ -232,6 +236,16 @@
 - Added `domain.MailOrder`, `domain.PaymentAttempt`, storage methods, memory
   and Postgres implementations, and shared store contract tests for the new
   schema foundation.
+- Added `internal/address` with an address-validation provider interface,
+  provider-independent request/result types, and deterministic fake provider
+  scenarios for deliverable, corrected, undeliverable, provider-error, and
+  unknown-status outcomes.
+- Added `domain.AddressValidation`, durable memory/Postgres snapshot storage,
+  `migrations/0016_address_validations.sql`, and shared store contract tests
+  for preserving user-entered and normalized provider address results.
+- Added `app.AddressValidationService` and runtime
+  `SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=fake|lob` parsing, with `lob`
+  intentionally left unwired until the Lob Address Verification adapter slice.
 - Added checkout/webhook dual-write for new `MailOrder` and `PaymentAttempt`
   records while keeping legacy `payment_intents` as the active TUI/API read
   model.
@@ -324,6 +338,9 @@
 - Changed fulfillment submission error handling so ambiguous provider/network
   errors become nonterminal `submission_unknown` outcomes and keep letters
   queued for recovery instead of marking them terminally failed.
+- Changed address validation planning docs to define local status semantics:
+  provider failures and unknown provider statuses fail closed as
+  `provider_unavailable` and must not be treated as deliverable.
 - Changed `cmd/snailmail-worker` to claim due pending submissions with leases
   before submitting and to schedule retryable pending errors through shared
   storage.

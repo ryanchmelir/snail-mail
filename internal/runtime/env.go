@@ -13,6 +13,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/joho/godotenv"
 
+	addressvalidation "github.com/ryanchmelir/snail-mail/internal/address"
 	"github.com/ryanchmelir/snail-mail/internal/app"
 	"github.com/ryanchmelir/snail-mail/internal/domain"
 	"github.com/ryanchmelir/snail-mail/internal/storage"
@@ -191,6 +192,18 @@ func FulfillmentProviderFromEnv() (app.FulfillmentProvider, string, error) {
 		}), "lob", nil
 	default:
 		return nil, "", fmt.Errorf("unknown SNAILMAIL_FULFILLMENT_PROVIDER %q", provider)
+	}
+}
+
+func AddressValidationProviderFromEnv() (addressvalidation.AddressValidationProvider, string, error) {
+	provider := strings.ToLower(String("SNAILMAIL_ADDRESS_VALIDATION_PROVIDER", "fake"))
+	switch provider {
+	case "", "fake":
+		return addressvalidation.NewFakeProvider(), "fake", nil
+	case "lob":
+		return nil, "", errors.New("lob address validation provider is not wired until Slice A2")
+	default:
+		return nil, "", fmt.Errorf("unknown SNAILMAIL_ADDRESS_VALIDATION_PROVIDER %q", provider)
 	}
 }
 
