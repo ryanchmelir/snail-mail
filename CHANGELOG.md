@@ -39,6 +39,9 @@
   dry-run handoff.
 - Updated the Fly staging runbook to use the dedicated project org `stamps.sh`
   instead of a personal Fly org before provisioning paid resources.
+- Added `docs/fly-staging-provisioning-run-2026-05-30.md` to record the actual
+  Fly staging app, Managed Postgres cluster, release, backup ID, health checks,
+  and Web Checkout dry-run handoff values without committing secrets.
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` to document
   the fulfillment review of recipient canonicalization against `main` at
   `41801ad`.

@@ -737,6 +737,27 @@ Slice P4: full Fly staging architecture acceptance.
 - No Fly resources, secrets, deploys, `--apply`, read-model flips, live Lob
   sends, fulfillment enablement, or worker-loop commands were performed.
 
+Slice P5: real Fly staging provisioning.
+
+- Created the Fly staging app `snailmail-staging` in the dedicated `stamps.sh`
+  org, whose `flyctl` slug is `stamps-sh`.
+- Created the Fly Managed Postgres cluster `snailmail-staging-pg` in `iad` on
+  the `basic` plan with 10GB storage and attached it to the staging app as the
+  `SNAILMAIL_DATABASE_URL` app secret.
+- Deployed commit `9c21f4b` as image
+  `registry.fly.io/snailmail-staging:deployment-01KSX54ATS86ZAFQAXZSGEF2DV`;
+  Fly release version `2`, release ID `L4gbaJ933MmgDHgQjjLNJMv8l`.
+- Verified `https://snailmail-staging.fly.dev/healthz` returns `ok`, Fly health
+  is `1/1` passing, the admin binary is available in-environment, and a
+  fulfillment read-only list command returns `no fulfillment submissions
+  matched`.
+- Captured completed full MPG backup
+  `backup_1780169032_0613dc5345dbf5d0` before handing off to Web Checkout.
+- No SSH/TUI process group, worker loop, live Lob send, fulfillment enablement,
+  Web Checkout `--apply`, or payment read-model flip was run.
+- Durable provisioning evidence lives in
+  `docs/fly-staging-provisioning-run-2026-05-30.md`.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
