@@ -384,6 +384,8 @@
   optional receipt field.
 - Changed the letter body to use `ctrl+n preview` instead of treating `tab` as
   a progress command.
+- Changed Account-origin payment screens to show `esc account` and return to
+  Account instead of using Review-oriented back navigation.
 
 ### Fixed
 

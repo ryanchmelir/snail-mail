@@ -541,7 +541,9 @@ false promises:
   picker focus and moved preview/review progression to `enter`/`ctrl+n` so
   `ctrl+s` no longer advances payment flow. The follow-up slice tightened
   Sender back navigation, removed `tab` as the letter-body preview command, and
-  dropped the noisy payment-screen `enter close` footer action.
+  dropped the noisy payment-screen `enter close` footer action. Account-origin
+  payment surfaces now use `esc account` and return to Account instead of
+  Review.
 - Address validation: fake and Lob provider adapters plus persisted snapshots
   exist, but the TUI/checkout/fulfillment paths are not yet gated on approved
   snapshots and there is not yet a correction UI.
@@ -551,6 +553,8 @@ false promises:
   keymap. Account now prefers focused `p continue payment` / `p retry payment`
   actions only when the selected order can perform them. Paid orders, saved
   recipients, and the Account dashboard do not expose checkout/payment actions.
+  Payment opened from Account returns to Account with the selected order focus
+  intact.
 - Payment retry: failed, canceled, and expired checkout attempts expose
   `p retry` in the checkout screen and `p retry payment` from relevant Account
   orders. The TUI calls the app retry boundary only; provider and storage
