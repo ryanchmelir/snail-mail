@@ -149,6 +149,11 @@ func TestAccountLocalSessionStatesAreIntentional(t *testing.T) {
 			t.Fatalf("local account view missing %q: %q", want, view)
 		}
 	}
+	for _, leak := range []string{"draft", "autosave"} {
+		if strings.Contains(view, leak) {
+			t.Fatalf("local account view should keep draft recovery quiet %q: %q", leak, view)
+		}
+	}
 }
 
 func TestCtrlCAlwaysQuits(t *testing.T) {
@@ -291,7 +296,7 @@ func TestPaymentFooterOmitsEnterClose(t *testing.T) {
 	if !strings.Contains(view, "esc review") {
 		t.Fatalf("review-origin payment should keep review back action: %q", view)
 	}
-	if !strings.Contains(view, "Esc returns to Review.") || !strings.Contains(view, "Edits are allowed there") || !strings.Contains(view, "fresh payment link") {
+	if !strings.Contains(view, "Esc returns to Review.") || !strings.Contains(view, "You can edit there") || !strings.Contains(view, "changes require a fresh payment") || !strings.Contains(view, "link.") {
 		t.Fatalf("payment screen should explain edit/back consequence: %q", view)
 	}
 }
@@ -482,7 +487,7 @@ func TestTabFromPreviewTransitionsToReview(t *testing.T) {
 	if m.step != stepReview {
 		t.Fatalf("step after tab = %v, want %v", m.step, stepReview)
 	}
-	if view := m.View(); !strings.Contains(view, "order review") || !strings.Contains(view, "Review the final letter summary before payment.") || !strings.Contains(view, "Mail is queued only after payment succeeds.") || !strings.Contains(view, "Payment: secure hosted link") {
+	if view := m.View(); !strings.Contains(view, "write / review") || !strings.Contains(view, "order review") || !strings.Contains(view, "Confirm the exact letter and price before payment.") || !strings.Contains(view, "Payment opens a hosted link") || !strings.Contains(view, "From:") || !strings.Contains(view, "Address:") || !strings.Contains(view, "Payment: secure hosted link") || strings.Contains(view, "write / payment") {
 		t.Fatalf("review view missing summary: %q", view)
 	}
 }
@@ -829,7 +834,7 @@ func TestWriteSenderPromotesMissingReturnAddressProfile(t *testing.T) {
 	if !strings.Contains(view, "write / sender") || strings.Contains(view, "write / sender / recipient") {
 		t.Fatalf("sender breadcrumb should show only current step: %q", view)
 	}
-	if !strings.Contains(view, "tab return address") || !strings.Contains(view, "return address not") || !strings.Contains(view, "Saving does not check the address") || !strings.Contains(view, "run check before payment") || !strings.Contains(view, "default receipt") {
+	if !strings.Contains(view, "tab return address") || !strings.Contains(view, "return address not") || !strings.Contains(view, "One saved sender profile") || !strings.Contains(view, "Save stores defaults") || !strings.Contains(view, "check verifies") || !strings.Contains(view, "return address.") || !strings.Contains(view, "default receipt") {
 		t.Fatalf("missing return address should be promoted in sender: %q", view)
 	}
 
@@ -1193,7 +1198,7 @@ func TestAccountContinuePaymentResumesOpenHostedPayment(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("resume should request a payment status refresh")
 	}
-	if view := m.View(); !strings.Contains(view, "Waiting for payment") || !strings.Contains(view, "Open the payment link, then press r to refresh status.") || !strings.Contains(view, "Esc returns to Account.") || !strings.Contains(view, "Editing this letter later creates a fresh payment") || !strings.Contains(view, "link.") || !strings.Contains(view, created.Presentation.ShortCheckoutURL) || strings.Contains(view, "https://checkout.stripe.test/pay/cs_test_resume") {
+	if view := m.View(); !strings.Contains(view, "Waiting for payment") || !strings.Contains(view, "Open the payment link, then press r to refresh status.") || !strings.Contains(view, "Esc returns to Account.") || !strings.Contains(view, "Editing this letter from Write creates a fresh") || !strings.Contains(view, "payment link.") || !strings.Contains(view, created.Presentation.ShortCheckoutURL) || strings.Contains(view, "https://checkout.stripe.test/pay/cs_test_resume") {
 		t.Fatalf("resumed payment view missing payment details: %q", view)
 	}
 	if view := m.View(); !strings.Contains(view, "esc account") || strings.Contains(view, "esc review") {
@@ -1222,7 +1227,7 @@ func TestEnterFromReviewCreatesPaymentIntentAndTransitionsToSent(t *testing.T) {
 	if m.checkoutReview.PaymentIntent.ID == "" {
 		t.Fatal("payment intent should be created")
 	}
-	if view := m.View(); !strings.Contains(view, "Waiting for payment.") || !strings.Contains(view, "Reference: mail_") || strings.Contains(view, "Provider:") || strings.Contains(view, "Status:") {
+	if view := m.View(); !strings.Contains(view, "write / payment") || !strings.Contains(view, "Waiting for payment.") || !strings.Contains(view, "Reference: mail_") || strings.Contains(view, "Provider:") || strings.Contains(view, "Status:") {
 		t.Fatalf("sent view missing payment intent summary: %q", view)
 	}
 }
@@ -2881,8 +2886,8 @@ func TestAutosavesDraftWhileEditing(t *testing.T) {
 	if m.autosaveStatus != "saved" {
 		t.Fatalf("autosave status = %q", m.autosaveStatus)
 	}
-	if status := m.statusText(); !strings.Contains(status, "ctrl+s save") || strings.Contains(status, "save draft") || strings.Contains(status, "draft_") {
-		t.Fatalf("editing footer should keep save copy customer-facing: %q", status)
+	if status := m.statusText(); strings.Contains(status, "ctrl+s save") || strings.Contains(status, "saved") || strings.Contains(status, "save draft") || strings.Contains(status, "draft_") || strings.Contains(status, "autosave") {
+		t.Fatalf("editing footer should keep draft autosave quiet: %q", status)
 	}
 
 	draft, err := store.GetDraft(context.Background(), m.draftID)

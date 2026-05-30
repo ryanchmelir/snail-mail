@@ -133,9 +133,9 @@ Primary next action:
   inserts a newline in multiline fields. It is not generic next-page behavior.
 - `ctrl+n` is not a Write progression key. Do not keep hidden `ctrl+n`
   compatibility for ordinary compose, preview, or review progression.
-- `ctrl+s` means save. It may save/update a recipient, save a draft, or save a
-  future setting. It must not mean generic progress, review, confirm, pay, or
-  send.
+- `ctrl+s` means save a visible object such as a sender profile or saved
+  recipient. It must not mean generic progress, review, confirm, pay, or send.
+  Draft autosave stays quiet until there is a visible resume/discard workflow.
 - `esc` means back. Write footers should not advertise `shift+tab` as a second
   way to go back.
 
@@ -143,13 +143,13 @@ Allowed key meanings by workflow:
 
 | Context | `enter` | `tab` | `ctrl+n` | `ctrl+s` |
 | --- | --- | --- | --- | --- |
-| Welcome | Start Write because the start action is focused | No generic field movement before compose fields | No-op | No save action unless a draft exists. |
-| Sender name/profile/email | Text input behavior only | Move to next sender field or Recipient after final sender field | No-op | Save draft or sender profile only when the focused state supports it. |
+| Welcome | Start Write because the start action is focused | No generic field movement before compose fields | No-op | No visible save action. |
+| Sender name/profile/email | Text input behavior only | Move to next sender field or Recipient after final sender field | No-op | Save sender profile only when that profile editor is focused. |
 | Recipient name/address | Newline only in multiline address; otherwise text input behavior | Move name -> address -> letter | No-op | Save/update recipient when complete and identified. |
 | Saved-recipient picker | Use selected recipient | Return to manual address field | No-op | No picker save action. |
-| Letter body | Insert newline | Preview | No-op | Save draft. |
-| Preview | Select/apply only when a visible preview action owns `enter`; otherwise no-op | Review only when checks allow it, or sender profile when required | No-op | Save draft/artifact only, not review. |
-| Review | Create/open payment because the payment action is focused | No generic field movement unless review controls are introduced | No-op | Save draft/artifact only, not payment. |
+| Letter body | Insert newline | Preview | No-op | No visible save action. |
+| Preview | Select/apply only when a visible preview action owns `enter`; otherwise no-op | Review only when checks allow it, or sender profile when required | No-op | No visible save action. |
+| Review | Create/open payment because the payment action is focused | No generic field movement unless review controls are introduced | No-op | No visible save action. |
 | Payment | Open/copy/refresh focused payment action | Move payment controls if present | No generic next | No save action unless saving receipt preferences exists. |
 | Confirmation | Close or return to Account, depending focused action | Move available actions | No generic next | No save action. |
 
@@ -157,8 +157,8 @@ Sender profile copy:
 
 - Treat sender name, return address, and optional receipt email as one saved
   sender profile.
-- `ctrl+s save profile` saves that profile only. It does not imply the address
-  has been checked.
+- `ctrl+s save profile` saves those defaults only. It does not imply the
+  address has been checked.
 - `ctrl+v check address` runs the return-address check.
 - `ctrl+y use address` accepts a suggested checked return address.
 
