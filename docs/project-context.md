@@ -484,6 +484,15 @@ Slice 7H: operator checklist for order/payment-attempt backfill rollout.
   payment events, and fulfillment on legacy `payment_intents` until a later
   read-model flip.
 
+Slice 7I: staging-like order/payment-attempt backfill dry-run report.
+
+- Ran the order/attempt backfill checklist against the local Postgres
+  smoke-test database as staging-like data and preserved the report in
+  `docs/order-attempt-backfill-dry-run-report-2026-05-30.md`.
+- The limited and full dry-runs both scanned 5 legacy payment-intent groups,
+  reported 4 orders/attempts to create, 1 existing order/attempt, and 0 issues.
+- No `--apply` command was run, and no TUI/API/payment read model was flipped.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
