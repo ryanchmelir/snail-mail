@@ -2,7 +2,7 @@
 
 Date: 2026-05-30
 Status: staging SSH/TUI entrypoint configured; public IPv4 path verified;
-operator proof requires a fresh owner-known invite-code secret
+Stripe test-mode webhook endpoint configured
 
 This plan defines the next Web Checkout staging milestone:
 
@@ -19,8 +19,9 @@ or marketing surfaces.
 Current Fly staging can now expose the SSH/TUI checkout creation path over the
 public hostname. Platform allocated the owner-approved dedicated Fly IPv4 for
 raw SSH/TCP and verified that `snailmail-staging.fly.dev:23234` reaches Wish.
-An operator cannot complete the interactive checkout proof until the owner sets
-a fresh owner-known invite-code secret.
+Platform also configured the Stripe test-mode webhook endpoint for
+`https://snailmail-staging.fly.dev/webhooks/stripe` and updated Fly's
+`STRIPE_WEBHOOK_SECRET` from that endpoint's signing secret.
 
 The deployed staging app has:
 
@@ -34,6 +35,10 @@ The `sshd` process and private Fly proxy path have reached the Wish SSH stack.
 The public hostname now resolves to the dedicated Fly IPv4 and reaches the
 Go/Wish SSH server before expected auth rejection. See
 `docs/staging-ssh-dedicated-ipv4-proof-2026-05-30.md`.
+
+The Stripe webhook endpoint is enabled in test mode with the checkout/payment
+events listed below. See
+`docs/staging-stripe-webhook-endpoint-config-2026-05-30.md`.
 
 Before the platform SSH/TUI slice, the deployed staging app did not have:
 
@@ -119,7 +124,8 @@ proof.
 Current owner input needed before the operator can connect:
 
 ```text
-Set SNAILMAIL_INVITE_CODES as a Fly secret to a fresh owner-known invite code.
+Use the current owner-known staging invite code, or set SNAILMAIL_INVITE_CODES
+as a Fly secret to a fresh owner-known invite code if rotation is needed.
 ```
 
 ## Proof Preconditions
