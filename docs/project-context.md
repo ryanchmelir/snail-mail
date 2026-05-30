@@ -704,6 +704,21 @@ Slice P2: concrete Fly staging provisioning proposal.
 - No Fly apps, databases, deploys, secrets, `--apply`, read-model flips, or
   fulfillment enablement were performed.
 
+Slice P3: Fly staging cost checkpoint.
+
+- Added `docs/fly-staging-cost-note.md` as the owner approval checkpoint before
+  provisioning.
+- Current estimate for the exact proposed staging footprint is roughly
+  `$43/month`: one always-on `shared-cpu-1x` 256MB API Machine in `iad`, plus
+  Fly Managed Postgres Basic and 10GB storage.
+- The note calls out that Managed Postgres is the immediate cost center, while
+  SSH/TUI, worker, Lob smoke, dedicated IPs, custom domains, support plans, and
+  extra services can be deferred.
+- Documented a cheaper single-node unmanaged Fly Postgres fallback at roughly
+  `$5.50/month`, with explicit support/backup/restore tradeoffs.
+- No Fly resources, secrets, deploys, `--apply`, read-model flips, or
+  fulfillment enablement were performed.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully

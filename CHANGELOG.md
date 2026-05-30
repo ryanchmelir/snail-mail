@@ -28,6 +28,9 @@
   `deploy/fly/staging/fly.toml`, and `deploy/fly/staging/Dockerfile` as the
   concrete Fly staging proposal with app names, process groups, Postgres
   attach/backup steps, secret names, and no-op verification commands.
+- Added `docs/fly-staging-cost-note.md` as the pre-provisioning owner approval
+  checkpoint for the proposed Fly staging footprint, expected baseline cost,
+  immediate/deferred paid pieces, and cheaper unmanaged Postgres fallback.
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` to document
   the fulfillment review of recipient canonicalization against `main` at
   `41801ad`.
