@@ -58,6 +58,9 @@
 - Added `docs/fulfillment-staging-alert-routing-smoke-2026-05-30.md` to record
   the first Fly staging alert-routing check and the exact missing webhook target
   env request.
+- Updated the staging alert-routing record after Platform configured the
+  integrated staging API webhook target and Fulfillment reran the smoke with
+  fulfillment disabled, live sends disabled, and worker loop disabled.
 
 ### Changed
 
