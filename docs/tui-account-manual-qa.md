@@ -106,6 +106,24 @@ contract yet. The required backend contract is:
 8. Expect the selected order to remain visible, with an `↑` cue for earlier
    rows and the selected detail updating to the same order.
 
+## Navigation Keymap Regression
+
+1. Start Write and land on Sender `name`.
+2. Press `tab`.
+3. Expect focus to move to `receipt email`, not leave Write.
+4. Press `shift+tab`.
+5. Expect focus to return to Sender `name`.
+6. Press `tab`, then `esc`.
+7. Expect focus to return to Sender `name`.
+8. Press `esc` again.
+9. Expect the Write welcome surface.
+10. Go to the letter body and press `tab`.
+11. Expect the body to stay active.
+12. Press `ctrl+n`.
+13. Expect Preview to open.
+14. On the payment screen, expect no `enter close` footer action; quitting
+    should remain explicit through `q`.
+
 ## Edge Cases
 
 - Local session without SSH identity: Account should explain that saved

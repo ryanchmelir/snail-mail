@@ -539,7 +539,9 @@ false promises:
   implementation slice added a shared TUI action model used by both key
   dispatch and footer rendering. The next slice added explicit saved-recipient
   picker focus and moved preview/review progression to `enter`/`ctrl+n` so
-  `ctrl+s` no longer advances payment flow.
+  `ctrl+s` no longer advances payment flow. The follow-up slice tightened
+  Sender back navigation, removed `tab` as the letter-body preview command, and
+  dropped the noisy payment-screen `enter close` footer action.
 - Address validation: fake and Lob provider adapters plus persisted snapshots
   exist, but the TUI/checkout/fulfillment paths are not yet gated on approved
   snapshots and there is not yet a correction UI.
