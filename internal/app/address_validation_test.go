@@ -128,8 +128,117 @@ func TestAddressValidationApprovalFailsClosed(t *testing.T) {
 	if validation.Status != domain.AddressValidationProviderUnavailable {
 		t.Fatalf("status = %s, want provider_unavailable", validation.Status)
 	}
-	if _, err := service.ApproveAddressValidation(ctx, validation.ID); !errors.Is(err, storage.ErrConflict) {
+	if _, err := service.ApproveAddressValidation(ctx, user.ID, validation.ID); !errors.Is(err, storage.ErrConflict) {
 		t.Fatalf("approve unavailable error = %v, want ErrConflict", err)
+	}
+}
+
+func TestAddressValidationApprovalIsUserScoped(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	owner, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create owner: %v", err)
+	}
+	other, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create other user: %v", err)
+	}
+	service := NewAddressValidationService(store, nil)
+
+	validation, err := service.ValidateRecipientAddress(ctx, owner.ID, "Grace Hopper", domain.NewAddress("123 Deliverable St\nArlington, VA 22201"), "US")
+	if err != nil {
+		t.Fatalf("validate owner address: %v", err)
+	}
+	if _, err := service.ApproveAddressValidation(ctx, other.ID, validation.ID); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("cross-user approve error = %v, want ErrNotFound", err)
+	}
+	got, err := store.GetAddressValidation(ctx, validation.ID)
+	if err != nil {
+		t.Fatalf("get validation: %v", err)
+	}
+	if got.Approved {
+		t.Fatal("cross-user approval should not approve the snapshot")
+	}
+
+	approved, err := service.ApproveAddressValidation(ctx, owner.ID, validation.ID)
+	if err != nil {
+		t.Fatalf("owner approve: %v", err)
+	}
+	if !approved.Approved {
+		t.Fatal("owner approval should approve the snapshot")
+	}
+}
+
+func TestAddressValidationReviewReadModel(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	service := NewAddressValidationService(store, nil)
+	input := AddressValidationInput{
+		UserID:  user.ID,
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    "Grace Hopper",
+		Address: domain.NewAddress("123 Needs-Correction St\nArlington, VA 22201"),
+		Country: "us",
+	}
+
+	review, err := service.ReviewAddressValidation(ctx, input)
+	if err != nil {
+		t.Fatalf("review missing validation: %v", err)
+	}
+	if review.State != AddressValidationReviewNeedsValidate || !review.CanValidate || review.CanUseForMail {
+		t.Fatalf("missing review = %#v", review)
+	}
+
+	review, err = service.ValidateAddressForReview(ctx, input)
+	if err != nil {
+		t.Fatalf("validate for review: %v", err)
+	}
+	if review.State != AddressValidationReviewNeedsReview || !review.CanApprove || review.CanUseForMail {
+		t.Fatalf("corrected review = %#v", review)
+	}
+	if review.Status != domain.AddressValidationNeedsCorrection || review.NormalizedAddress.String() != "123 NEEDS-CORRECTION ST\nARLINGTON, VA 22201" {
+		t.Fatalf("corrected normalized review = %#v", review)
+	}
+
+	review, err = service.ApproveAddressValidationForReview(ctx, user.ID, review.ValidationID)
+	if err != nil {
+		t.Fatalf("approve for review: %v", err)
+	}
+	if review.State != AddressValidationReviewReady || !review.Ready || !review.CanUseForMail || review.PrimaryAction != AddressValidationActionNone {
+		t.Fatalf("approved review = %#v", review)
+	}
+
+	undeliverable, err := service.ValidateAddressForReview(ctx, AddressValidationInput{
+		UserID:  user.ID,
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    "Grace Hopper",
+		Address: domain.NewAddress("123 Undeliverable St\nArlington, VA 22201"),
+		Country: "US",
+	})
+	if err != nil {
+		t.Fatalf("validate undeliverable for review: %v", err)
+	}
+	if undeliverable.State != AddressValidationReviewBlocked || !undeliverable.CanEdit || undeliverable.CanApprove || undeliverable.CanUseForMail {
+		t.Fatalf("undeliverable review = %#v", undeliverable)
+	}
+
+	unavailable, err := service.ValidateAddressForReview(ctx, AddressValidationInput{
+		UserID:  user.ID,
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    "Grace Hopper",
+		Address: domain.NewAddress("123 Unknown-Status St\nArlington, VA 22201"),
+		Country: "US",
+	})
+	if err != nil {
+		t.Fatalf("validate unknown status for review: %v", err)
+	}
+	if unavailable.State != AddressValidationReviewBlocked || !unavailable.CanValidate || unavailable.CanApprove || unavailable.CanUseForMail {
+		t.Fatalf("unknown-status review = %#v", unavailable)
 	}
 }
 
@@ -173,7 +282,7 @@ func TestAddressValidationApprovalGate(t *testing.T) {
 		t.Fatalf("unapproved view = %#v", view)
 	}
 
-	approved, err := service.ApproveAddressValidation(ctx, validation.ID)
+	approved, err := service.ApproveAddressValidation(ctx, user.ID, validation.ID)
 	if err != nil {
 		t.Fatalf("approve deliverable: %v", err)
 	}
@@ -202,7 +311,7 @@ func TestAddressValidationApprovalGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("validate corrected: %v", err)
 	}
-	corrected, err = service.ApproveAddressValidation(ctx, corrected.ID)
+	corrected, err = service.ApproveAddressValidation(ctx, user.ID, corrected.ID)
 	if err != nil {
 		t.Fatalf("approve corrected: %v", err)
 	}

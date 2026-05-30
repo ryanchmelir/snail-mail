@@ -269,6 +269,12 @@
   approval before submitting or mutating letter state.
 - Added `migrations/0017_address_validation_gate_refs.sql` for durable
   recipient validation references on `letters` and `mail_orders`.
+- Added a TUI-facing address validation review model and SSH preview flow for
+  validating recipient addresses, showing normalized correction suggestions,
+  approving deliverable/corrected snapshots, and blocking payment review until
+  the current recipient input is approved.
+- Tightened address validation approval to require the approving user ID at the
+  app-service boundary, returning not-found for cross-user validation IDs.
 - Added checkout/webhook dual-write for new `MailOrder` and `PaymentAttempt`
   records while keeping legacy `payment_intents` as the active TUI/API read
   model.

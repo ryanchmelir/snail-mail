@@ -368,6 +368,95 @@ func TestEnterFromPreviewTransitionsToReview(t *testing.T) {
 	}
 }
 
+func TestPreviewAddressValidationApprovalFlow(t *testing.T) {
+	m := newAddressValidationTestModel(t)
+	fillCompleteDraft(m)
+	m.step = stepBody
+	m.body.Focus()
+
+	cmd := updateForTest(t, m, controlKey(tea.KeyCtrlN))
+	if m.step != stepPreview {
+		t.Fatalf("ctrl+n from body = %v, want preview", m.step)
+	}
+	updateForTest(t, m, runCmdForTest(t, cmd))
+	if view := m.View(); !strings.Contains(view, "Validation: validate address before") || !strings.Contains(view, "payment") || !strings.Contains(view, "v validate address") || strings.Contains(view, "enter review") {
+		t.Fatalf("preview should require validation before review: %q", view)
+	}
+
+	cmd = updateForTest(t, m, runeKey('v'))
+	updateForTest(t, m, runCmdForTest(t, cmd))
+	if view := m.View(); !strings.Contains(view, "Validation: approve validated") || !strings.Contains(view, "address") || !strings.Contains(view, "y approve address") || strings.Contains(view, "enter review") {
+		t.Fatalf("validated address should require approval: %q", view)
+	}
+
+	cmd = updateForTest(t, m, runeKey('y'))
+	updateForTest(t, m, runCmdForTest(t, cmd))
+	if view := m.View(); !strings.Contains(view, "Validation: address approved") || !strings.Contains(view, "enter review") {
+		t.Fatalf("approved address should unlock review: %q", view)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyEnter))
+	if m.step != stepReview {
+		t.Fatalf("enter after address approval = %v, want review", m.step)
+	}
+}
+
+func TestPreviewAddressValidationShowsCorrection(t *testing.T) {
+	m := newAddressValidationTestModel(t)
+	fillCompleteDraft(m)
+	m.address.SetValue("123 Needs-Correction St\nArlington, VA 22201")
+	m.step = stepPreview
+	updateForTest(t, m, runCmdForTest(t, m.refreshRecipientAddressValidationCmd()))
+
+	cmd := updateForTest(t, m, runeKey('v'))
+	updateForTest(t, m, runCmdForTest(t, cmd))
+	view := m.View()
+	if !strings.Contains(view, "Validation: review suggested") || !strings.Contains(view, "correction") || !strings.Contains(view, "Suggested: 123 NEEDS-CORRECTION ST /") || !strings.Contains(view, "ARLINGTON, VA 22201") || !strings.Contains(view, "y approve address") {
+		t.Fatalf("corrected validation view missing suggestion/approval: %q", view)
+	}
+}
+
+func TestPreviewAddressValidationBlocksUndeliverable(t *testing.T) {
+	m := newAddressValidationTestModel(t)
+	fillCompleteDraft(m)
+	m.address.SetValue("123 Undeliverable St\nArlington, VA 22201")
+	m.step = stepPreview
+	updateForTest(t, m, runCmdForTest(t, m.refreshRecipientAddressValidationCmd()))
+
+	cmd := updateForTest(t, m, runeKey('v'))
+	updateForTest(t, m, runCmdForTest(t, cmd))
+	view := m.View()
+	if !strings.Contains(view, "Validation: address is") || !strings.Contains(view, "undeliverable; edit before payment") || strings.Contains(view, "enter review") || strings.Contains(view, "y approve address") {
+		t.Fatalf("undeliverable validation should block review: %q", view)
+	}
+}
+
+func TestRecipientEditClearsApprovedAddressValidation(t *testing.T) {
+	m := newAddressValidationTestModel(t)
+	fillCompleteDraft(m)
+	m.step = stepPreview
+	updateForTest(t, m, runCmdForTest(t, m.refreshRecipientAddressValidationCmd()))
+	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, runeKey('v'))))
+	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, runeKey('y'))))
+	if !m.recipientAddressValidationReady() {
+		t.Fatal("test setup should have approved the current recipient address")
+	}
+
+	m.step = stepTo
+	m.recipientField = recipientFieldAddress
+	m.address.Focus()
+	updateForTest(t, m, runeKey('x'))
+	if m.recipientValidationKey != "" || m.recipientValidation.Ready {
+		t.Fatalf("editing recipient address should clear approved validation, key=%q review=%#v", m.recipientValidationKey, m.recipientValidation)
+	}
+
+	m.step = stepPreview
+	view := m.View()
+	if !strings.Contains(view, "Validation: not checked") || !strings.Contains(view, "v validate address") || strings.Contains(view, "enter review") {
+		t.Fatalf("edited address should require a fresh validation: %q", view)
+	}
+}
+
 func TestCtrlSFromPreviewDoesNotProgress(t *testing.T) {
 	m := newTestModel()
 	m.step = stepPreview
@@ -1860,11 +1949,33 @@ func newTestModel() *Model {
 	return newModel(lipgloss.DefaultRenderer())
 }
 
+func newAddressValidationTestModel(t *testing.T) *Model {
+	t.Helper()
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	return newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithAddressValidationService(app.NewAddressValidationService(store, nil)),
+	)
+}
+
 func fillCompleteDraft(m *Model) {
 	m.fromName.SetValue("Ada Lovelace")
 	m.toName.SetValue("Grace Hopper")
 	m.address.SetValue("123 Main St\nArlington, VA 22201")
 	m.body.SetValue("Hello from the terminal.")
+}
+
+func runCmdForTest(t *testing.T, cmd tea.Cmd) tea.Msg {
+	t.Helper()
+	if cmd == nil {
+		t.Fatal("expected command")
+	}
+	return cmd()
 }
 
 func updateForTest(t *testing.T, m *Model, msg tea.Msg) tea.Cmd {

@@ -259,6 +259,56 @@ Gate errors include purpose, reason, status, and validation ID only. They do
 not include full addresses. The gate view carries entered and normalized
 addresses for downstream correction UI.
 
+## Slice A4: TUI Validation Review And Approval
+
+Design the user-facing correction boundary on top of app read models before
+activating runtime checkout flows broadly.
+
+Tasks:
+
+- Add a TUI-shaped address validation review model to
+  `app.AddressValidationService`.
+- Make approval user-scoped at the app-service boundary before exposing
+  validation IDs to UI actions.
+- Let the SSH TUI review the current recipient address, request validation,
+  show normalized correction suggestions, and approve a matching snapshot.
+- Keep provider response shapes out of the TUI.
+- Keep full addresses out of logs and errors; showing the current entered and
+  normalized address in the user's own review screen is allowed.
+
+Acceptance:
+
+- The preview screen does not offer payment review while the current recipient
+  address is missing, stale, unapproved, undeliverable, or provider-unavailable.
+- Deliverable and corrected snapshots require explicit user approval before the
+  user can proceed from preview to payment review.
+- Editing the recipient name or address clears the local approval state and
+  requires a fresh validation.
+- A user cannot approve another user's validation snapshot through the app
+  service.
+
+### A4 Implementation Notes
+
+The app layer now exposes `AddressValidationReview`, a TUI-facing read model
+derived from the same gate vocabulary used by checkout and fulfillment:
+`ready`, `needs_validate`, `needs_review`, `blocked`, and `unknown`, with local
+actions such as `validate`, `approve`, and `edit`.
+
+`ApproveAddressValidation` now requires the approving `user_id`. If the
+snapshot belongs to another user, the service returns `not found` so the UI
+cannot confirm that another user's validation ID exists.
+
+The SSH TUI receives `app.AddressValidationService` and uses it on the preview
+screen. `v` validates the current recipient address, `y` approves a deliverable
+or corrected snapshot, and `enter review` is available only after the current
+recipient input matches an approved snapshot. Undeliverable and provider-
+unavailable results fail closed and keep the user on the edit/validation path.
+
+Runtime checkout service gates remain explicit app-service wiring points. The
+TUI blocks payment progression through the app review model; it still does not
+call Lob, parse provider payloads, or hide validation inside fulfillment
+submission.
+
 ## Non-Goals
 
 - International address validation in the first slice.

@@ -111,6 +111,6 @@ TUI/UX Account And Focus Model Polish:
 - Hide internal IDs and dev strings from customer surfaces.
 - Clarify or hide draft/autosave UX until it is product-real.
 
-Do not start address correction UX until the app-level address validation and
-correction contract is stable enough for the TUI to consume without provider or
-storage knowledge.
+The app-level address validation/correction contract is now stable enough for
+the recipient preview flow. Future address UX polish should keep using that app
+read model and still avoid provider or storage knowledge in the TUI.

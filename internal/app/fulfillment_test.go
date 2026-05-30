@@ -79,7 +79,7 @@ func TestFulfillmentServiceRequiresApprovedRecipientAddressBeforeQueue(t *testin
 	_, err = service.QueuePaidLetter(ctx, fixture.letter.ID)
 	assertAddressGateError(t, err, AddressValidationGateUnapproved)
 
-	if _, err := validationService.ApproveAddressValidation(ctx, validation.ID); err != nil {
+	if _, err := validationService.ApproveAddressValidation(ctx, fixture.user.ID, validation.ID); err != nil {
 		t.Fatalf("approve recipient: %v", err)
 	}
 	queued, err := service.QueuePaidLetter(ctx, fixture.letter.ID)
@@ -182,7 +182,7 @@ func TestFulfillmentServiceRequiresApprovedReturnAddressBeforeSubmit(t *testing.
 		t.Fatalf("submission status after unapproved return validation = %s, want pending", got.Status)
 	}
 
-	if _, err := validationService.ApproveAddressValidation(ctx, returnValidation.ID); err != nil {
+	if _, err := validationService.ApproveAddressValidation(ctx, fixture.user.ID, returnValidation.ID); err != nil {
 		t.Fatalf("approve return address: %v", err)
 	}
 	service.WithReturnAddressForValidation("Ada Lovelace", domain.NewAddress("2 Return Way\nNew York, NY 10001"), "US")
@@ -837,7 +837,7 @@ func approveFulfillmentAddressValidation(t *testing.T, service *AddressValidatio
 	if err != nil {
 		t.Fatalf("validate %s address: %v", purpose, err)
 	}
-	validation, err = service.ApproveAddressValidation(context.Background(), validation.ID)
+	validation, err = service.ApproveAddressValidation(context.Background(), userID, validation.ID)
 	if err != nil {
 		t.Fatalf("approve %s address: %v", purpose, err)
 	}

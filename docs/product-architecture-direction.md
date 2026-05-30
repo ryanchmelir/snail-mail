@@ -203,8 +203,9 @@ The prototype is intentionally small:
 - There is durable storage, invite-gated SSH identity, draft autosave,
   deterministic artifact persistence, payment/fulfillment foundations, and an
   address-validation provider boundary with app-layer payment/fulfillment
-  gates. The remaining production gap is the user-facing correction/approval
-  workflow and broader end-to-end hardening.
+  gates plus a recipient validation approval flow in the SSH preview. The
+  remaining production gap is return-address/account validation UX and broader
+  end-to-end hardening.
 
 This is a useful proof of concept. It is not yet an application architecture.
 Right now the TUI is the product, the domain layer, and the workflow engine all
@@ -223,9 +224,9 @@ at once. That is fine for a demo and dangerous for production.
   full small-terminal overflow experience.
 - Missing fields can still advance to preview for editing feedback; field-level
   validation and correction flows are incomplete.
-- Address input is still freeform in the TUI. The app layer has validation
-  gates and durable snapshots, but the terminal UI still needs the
-  correction/approval flow that presents entered and normalized addresses.
+- Address input is still freeform in the TUI. The preview path can now validate
+  and approve the current recipient address, but autocomplete, field-level
+  correction, and return-address/account validation UX are still missing.
 - There are no contacts, drafts, sent archive, templates, receipts, or status
   timelines.
 - There is no recovery path for disconnects, terminal resize issues, accidental
@@ -520,6 +521,10 @@ Current implementation note:
 - Saved contacts now have domain, app-service, memory, and Postgres foundations.
   The next UI attempt should wire account/address selection into that service
   only after the layout is designed and regression-tested.
+- Recipient address validation now runs through app read models in preview:
+  users can validate, review normalized suggestions, approve a snapshot, and
+  only then proceed to payment review. The TUI does not call providers or parse
+  provider response payloads.
 
 ## 14. Testing Strategy
 

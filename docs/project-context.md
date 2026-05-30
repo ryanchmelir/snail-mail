@@ -496,6 +496,22 @@ Slice A3: address validation product gates.
   validation ID; the full entered/normalized addresses stay in app read models
   for downstream correction UI.
 
+Slice A4: TUI validation review and approval.
+
+- Added a TUI-facing `AddressValidationReview` read model with local states and
+  actions for validate, approve, edit, and ready-to-mail decisions.
+- Tightened approval to require the approving `user_id` at the app-service
+  boundary; cross-user snapshot approval returns not-found and does not reveal
+  another user's validation.
+- Wired the SSH TUI preview to validate the current recipient address, display
+  normalized correction suggestions, approve deliverable/corrected snapshots,
+  and hide payment review until the current recipient input has an approved
+  matching snapshot.
+- Editing the recipient name/address or applying a saved recipient clears the
+  local approval state so stale snapshots cannot be reused through the UI.
+- Runtime TUI validation consumes `app.AddressValidationService`; it still does
+  not call providers or parse Lob response shapes.
+
 Slice 7H: operator checklist for order/payment-attempt backfill rollout.
 
 - Added `docs/order-attempt-backfill-rollout.md` as the staging/operator runbook
@@ -575,10 +591,11 @@ false promises:
   dropped the noisy payment-screen `enter close` footer action. Account-origin
   payment surfaces now use `esc account` and return to Account instead of
   Review.
-- Address validation: fake and Lob provider adapters, persisted snapshots, and
-  app-layer checkout/fulfillment gates exist. The remaining product gap is the
-  TUI correction/approval UI that consumes the gate read model instead of
-  making users discover blocked checkout implicitly.
+- Address validation: fake and Lob provider adapters, persisted snapshots,
+  app-layer checkout/fulfillment gates, and the recipient TUI
+  validation/approval preview path exist. Remaining product gaps are
+  return-address/account validation UX, address autocomplete, and broader
+  live-send verification.
 - Checkout/payment navigation: Checkout is not a true top-level tab. Payment is
   contextual to a completed draft, active payment attempt, or relevant Account
   order. Ambient `c checkout` behavior has been removed from the TUI nav and
@@ -650,8 +667,8 @@ Current downstream role split:
   order/payment-attempt model before hardening account/receipt history.
 - Keep extending TUI final-send/status surfaces through app read models only;
   do not add storage or provider calls to the TUI.
-- Build the TUI validation correction/approval flow on top of the app gate read
-  model; do not call providers or parse provider response shapes in the TUI.
+- Extend address validation UI beyond the recipient preview path: return
+  address/account approval still needs a first-class settings flow.
 - Wire saved-contact selection into compose.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment
   boundary.

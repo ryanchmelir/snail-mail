@@ -82,6 +82,24 @@ type fulfillmentStatusLoadedMsg struct {
 	err  error
 }
 
+type addressValidationReviewLoadedMsg struct {
+	review app.AddressValidationReview
+	err    error
+	key    string
+}
+
+type addressValidatedMsg struct {
+	review app.AddressValidationReview
+	err    error
+	key    string
+}
+
+type addressApprovedMsg struct {
+	review app.AddressValidationReview
+	err    error
+	key    string
+}
+
 type fulfillmentStatusReader interface {
 	GetFulfillmentStatus(context.Context, domain.LetterID) (app.FulfillmentStatusView, error)
 }
@@ -111,29 +129,33 @@ type Model struct {
 	address      textarea.Model
 	body         textarea.Model
 
-	userID             domain.UserID
-	sessionLabel       string
-	draftID            domain.DraftID
-	draftService       *app.DraftService
-	checkoutService    *app.CheckoutService
-	paymentStatuses    *app.PaymentStatusService
-	fulfillment        fulfillmentStatusReader
-	contactService     *app.ContactService
-	sendReview         app.SendReview
-	checkoutReview     app.CheckoutReview
-	paymentStatus      app.PaymentStatusView
-	fulfillmentView    app.FulfillmentStatusView
-	accountPayments    []app.PaymentStatusView
-	accountMail        map[domain.LetterID]app.FulfillmentStatusView
-	accountContacts    []domain.Contact
-	accountStatus      string
-	contactStatus      string
-	autosaveStatus     string
-	checkoutStatus     string
-	fulfillStatus      string
-	showRawCheckout    bool
-	paymentFromAccount bool
-	terminalWrite      string
+	userID                 domain.UserID
+	sessionLabel           string
+	draftID                domain.DraftID
+	draftService           *app.DraftService
+	checkoutService        *app.CheckoutService
+	paymentStatuses        *app.PaymentStatusService
+	fulfillment            fulfillmentStatusReader
+	contactService         *app.ContactService
+	addressValidation      *app.AddressValidationService
+	sendReview             app.SendReview
+	checkoutReview         app.CheckoutReview
+	paymentStatus          app.PaymentStatusView
+	fulfillmentView        app.FulfillmentStatusView
+	recipientValidation    app.AddressValidationReview
+	accountPayments        []app.PaymentStatusView
+	accountMail            map[domain.LetterID]app.FulfillmentStatusView
+	accountContacts        []domain.Contact
+	accountStatus          string
+	contactStatus          string
+	addressStatus          string
+	recipientValidationKey string
+	autosaveStatus         string
+	checkoutStatus         string
+	fulfillStatus          string
+	showRawCheckout        bool
+	paymentFromAccount     bool
+	terminalWrite          string
 }
 
 type Option func(*Model)
@@ -172,6 +194,12 @@ func WithFulfillmentStatusService(service fulfillmentStatusReader) Option {
 func WithContactService(service *app.ContactService) Option {
 	return func(m *Model) {
 		m.contactService = service
+	}
+}
+
+func WithAddressValidationService(service *app.AddressValidationService) Option {
+	return func(m *Model) {
+		m.addressValidation = service
 	}
 }
 
@@ -240,6 +268,10 @@ func (m *Model) Init() tea.Cmd {
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
+	recipientValidationKeyBefore := ""
+	if _, ok := msg.(tea.KeyMsg); ok && m.editing() {
+		recipientValidationKeyBefore = m.currentRecipientValidationKey()
+	}
 
 	switch msg := msg.(type) {
 	case launchReadyMsg:
@@ -290,6 +322,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.fulfillmentView = msg.view
 		m.fulfillStatus = ""
 		return m, nil
+	case addressValidationReviewLoadedMsg:
+		m.applyRecipientValidationReview(msg.key, msg.review, msg.err)
+		return m, nil
+	case addressValidatedMsg:
+		m.applyRecipientValidationReview(msg.key, msg.review, msg.err)
+		return m, nil
+	case addressApprovedMsg:
+		m.applyRecipientValidationReview(msg.key, msg.review, msg.err)
+		return m, nil
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.resize()
@@ -330,6 +371,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.body, cmd = m.body.Update(msg)
 	}
 	if _, ok := msg.(tea.KeyMsg); ok && m.editing() {
+		m.clearRecipientValidationIfChanged(recipientValidationKeyBefore)
 		m.saveDraft()
 	}
 	return m, cmd
@@ -501,7 +543,7 @@ func (m *Model) currentActions() []tuiAction {
 		actions = append(actions,
 			action("ctrl+n preview", []string{"ctrl+n"}, func(m *Model, _ string) tea.Cmd {
 				m.next()
-				return nil
+				return m.refreshRecipientAddressValidationCmd()
 			}),
 		)
 		if m.draftSaveAvailable() {
@@ -576,6 +618,16 @@ func (m *Model) saveRecipientAction() tuiAction {
 func (m *Model) saveDraftAction() tuiAction {
 	return action("ctrl+s save draft", []string{"ctrl+s"}, func(m *Model, _ string) tea.Cmd {
 		m.saveDraft()
+		return nil
+	})
+}
+
+func (m *Model) enterReviewAction() tuiAction {
+	return action("enter review", []string{"enter", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+		m.sendReview = m.buildSendReview()
+		m.checkoutStatus = ""
+		m.returnStep = stepPreview
+		m.step = stepReview
 		return nil
 	})
 }
@@ -720,15 +772,37 @@ func (m *Model) previewActions() []tuiAction {
 		)
 	}
 	if m.draftPreview().Complete() {
-		actions = append(actions,
-			action("enter review", []string{"enter", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
-				m.sendReview = m.buildSendReview()
-				m.checkoutStatus = ""
-				m.returnStep = stepPreview
-				m.step = stepReview
-				return nil
-			}),
-		)
+		if m.recipientAddressValidationRequired() {
+			validation := m.currentRecipientValidation()
+			if !m.recipientValidationMatchesCurrent() || validation.CanValidate {
+				actions = append(actions,
+					action("v validate address", []string{"v"}, func(m *Model, _ string) tea.Cmd {
+						m.addressStatus = "validating address"
+						return m.validateRecipientAddressCmd()
+					}),
+				)
+			}
+			if m.recipientValidationMatchesCurrent() && validation.CanApprove {
+				actions = append(actions,
+					action("y approve address", []string{"y"}, func(m *Model, _ string) tea.Cmd {
+						m.addressStatus = "approving address"
+						return m.approveRecipientAddressCmd()
+					}),
+				)
+			}
+			if m.recipientAddressValidationReady() {
+				actions = append(actions, m.enterReviewAction())
+			} else {
+				actions = append(actions,
+					hiddenAction([]string{"enter", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+						m.addressStatus = m.recipientAddressValidationBlockMessage()
+						return m.refreshRecipientAddressValidationCmd()
+					}),
+				)
+			}
+		} else {
+			actions = append(actions, m.enterReviewAction())
+		}
 	}
 	actions = append(actions,
 		action("esc edit", []string{"esc", "shift+tab", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
@@ -945,6 +1019,13 @@ func (m *Model) accountSectionAction() tuiAction {
 }
 
 func (m *Model) createPaymentIntentCmd() tea.Cmd {
+	if m.recipientAddressValidationRequired() && !m.recipientAddressValidationReady() {
+		m.addressStatus = m.recipientAddressValidationBlockMessage()
+		m.checkoutStatus = "validate recipient address before payment"
+		m.step = stepPreview
+		return m.refreshRecipientAddressValidationCmd()
+	}
+
 	review, err := m.checkoutService.CreatePaymentIntentForUser(
 		context.Background(),
 		m.userID,
@@ -1300,6 +1381,11 @@ func (m *Model) previewSummaryLines(preview app.DraftPreview, artifact render.Ar
 		m.kv("From", preview.DisplayFromName()),
 		m.kv("To", preview.DisplayToName()),
 		m.kv("Addr", preview.DisplayAddressBlock()),
+	}
+	if validationLines := m.recipientValidationSummaryLines(); len(validationLines) > 0 {
+		lines = append(lines, validationLines...)
+	}
+	lines = append(lines,
 		"",
 		"Artifact:",
 		m.kv("Format", artifact.Format),
@@ -1308,7 +1394,7 @@ func (m *Model) previewSummaryLines(preview app.DraftPreview, artifact render.Ar
 		m.kv("Bytes", fmt.Sprintf("%d", artifact.ByteCount)),
 		m.kv("Hash", shortHash(artifact.ContentHash)),
 		m.kv("Price", price),
-	}
+	)
 	if !m.compactPreview() {
 		return lines
 	}
@@ -1316,10 +1402,15 @@ func (m *Model) previewSummaryLines(preview app.DraftPreview, artifact render.Ar
 	lines = []string{
 		m.kv("To", preview.DisplayToName()),
 		m.kv("Addr", preview.DisplayAddressBlock()),
+	}
+	if validationLines := m.recipientValidationSummaryLines(); len(validationLines) > 0 {
+		lines = append(lines, validationLines...)
+	}
+	lines = append(lines,
 		m.kv("Pages", fmt.Sprintf("%d", artifact.PageCount)),
 		m.kv("Price", price),
 		m.kv("Hash", shortHash(artifact.ContentHash)),
-	}
+	)
 	if !preview.Complete() {
 		lines = append(lines, m.kv("Missing", preview.MissingSummary()))
 	}
@@ -1398,6 +1489,190 @@ func (m *Model) draftInput() app.DraftInput {
 		Address:  m.address.Value(),
 		Body:     m.body.Value(),
 	}
+}
+
+func (m *Model) currentRecipientValidationInput() (app.AddressValidationInput, bool) {
+	if m.addressValidation == nil || m.userID == "" {
+		return app.AddressValidationInput{}, false
+	}
+	name := strings.TrimSpace(m.toName.Value())
+	address := domain.NewAddress(m.address.Value())
+	if name == "" || address.Empty() {
+		return app.AddressValidationInput{}, false
+	}
+	return app.AddressValidationInput{
+		UserID:  m.userID,
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    name,
+		Address: address,
+		Country: "US",
+	}, true
+}
+
+func (m *Model) currentRecipientValidationKey() string {
+	input, ok := m.currentRecipientValidationInput()
+	if !ok {
+		return ""
+	}
+	return recipientValidationKey(input)
+}
+
+func recipientValidationKey(input app.AddressValidationInput) string {
+	parts := []string{
+		string(input.UserID),
+		string(input.Purpose),
+		strings.TrimSpace(input.Name),
+		strings.ToUpper(strings.TrimSpace(input.Country)),
+	}
+	parts = append(parts, input.Address.Lines()...)
+	return strings.Join(parts, "\x00")
+}
+
+func (m *Model) recipientAddressValidationRequired() bool {
+	if m.addressValidation == nil || m.userID == "" {
+		return false
+	}
+	return m.currentRecipientComplete()
+}
+
+func (m *Model) recipientValidationMatchesCurrent() bool {
+	key := m.currentRecipientValidationKey()
+	return key != "" && key == m.recipientValidationKey
+}
+
+func (m *Model) currentRecipientValidation() app.AddressValidationReview {
+	if m.recipientValidationMatchesCurrent() {
+		return m.recipientValidation
+	}
+	return app.AddressValidationReview{}
+}
+
+func (m *Model) recipientAddressValidationReady() bool {
+	return m.recipientValidationMatchesCurrent() && m.recipientValidation.CanUseForMail
+}
+
+func (m *Model) recipientAddressValidationBlockMessage() string {
+	if m.recipientValidationMatchesCurrent() && m.recipientValidation.Message != "" {
+		return m.recipientValidation.Message
+	}
+	return "validate address before payment"
+}
+
+func (m *Model) clearRecipientValidation() {
+	m.recipientValidation = app.AddressValidationReview{}
+	m.recipientValidationKey = ""
+	m.addressStatus = ""
+}
+
+func (m *Model) clearRecipientValidationIfChanged(beforeKey string) {
+	afterKey := m.currentRecipientValidationKey()
+	if afterKey == "" {
+		m.clearRecipientValidation()
+		return
+	}
+	if beforeKey != "" && beforeKey != afterKey {
+		m.clearRecipientValidation()
+	}
+}
+
+func (m *Model) applyRecipientValidationReview(key string, review app.AddressValidationReview, err error) {
+	if key == "" || key != m.currentRecipientValidationKey() {
+		return
+	}
+	if err != nil {
+		m.recipientValidation = app.AddressValidationReview{}
+		m.recipientValidationKey = ""
+		m.addressStatus = "address validation unavailable"
+		return
+	}
+	m.recipientValidation = review
+	m.recipientValidationKey = key
+	m.addressStatus = review.Message
+}
+
+func (m *Model) refreshRecipientAddressValidationCmd() tea.Cmd {
+	input, ok := m.currentRecipientValidationInput()
+	if !ok {
+		m.clearRecipientValidation()
+		return nil
+	}
+	service := m.addressValidation
+	key := recipientValidationKey(input)
+	return func() tea.Msg {
+		review, err := service.ReviewAddressValidation(context.Background(), input)
+		return addressValidationReviewLoadedMsg{review: review, err: err, key: key}
+	}
+}
+
+func (m *Model) validateRecipientAddressCmd() tea.Cmd {
+	input, ok := m.currentRecipientValidationInput()
+	if !ok {
+		m.clearRecipientValidation()
+		return nil
+	}
+	service := m.addressValidation
+	key := recipientValidationKey(input)
+	return func() tea.Msg {
+		review, err := service.ValidateAddressForReview(context.Background(), input)
+		return addressValidatedMsg{review: review, err: err, key: key}
+	}
+}
+
+func (m *Model) approveRecipientAddressCmd() tea.Cmd {
+	if !m.recipientValidationMatchesCurrent() || m.recipientValidation.ValidationID == "" {
+		m.addressStatus = "validate address before approval"
+		return m.refreshRecipientAddressValidationCmd()
+	}
+	service := m.addressValidation
+	userID := m.userID
+	key := m.recipientValidationKey
+	validationID := m.recipientValidation.ValidationID
+	return func() tea.Msg {
+		review, err := service.ApproveAddressValidationForReview(context.Background(), userID, validationID)
+		return addressApprovedMsg{review: review, err: err, key: key}
+	}
+}
+
+func (m *Model) recipientValidationSummaryLines() []string {
+	if !m.recipientAddressValidationRequired() {
+		return nil
+	}
+
+	status := "not checked"
+	if m.addressStatus != "" {
+		status = m.addressStatus
+	}
+	if m.recipientValidationMatchesCurrent() && m.recipientValidation.Message != "" {
+		status = m.recipientValidation.Message
+	}
+
+	lines := []string{m.kv("Validation", status)}
+	if m.recipientValidationMatchesCurrent() &&
+		!m.recipientValidation.NormalizedAddress.Empty() &&
+		!addressValuesEqual(m.recipientValidation.InputAddress, m.recipientValidation.NormalizedAddress) &&
+		m.recipientValidation.Status == domain.AddressValidationNeedsCorrection &&
+		(m.recipientValidation.CanApprove || m.recipientValidation.CanUseForMail) {
+		lines = append(lines, m.kv("Suggested", singleLineAddress(m.recipientValidation.NormalizedAddress)))
+	}
+	return lines
+}
+
+func addressValuesEqual(left, right domain.Address) bool {
+	leftLines := left.Lines()
+	rightLines := right.Lines()
+	if len(leftLines) != len(rightLines) {
+		return false
+	}
+	for i := range leftLines {
+		if strings.TrimSpace(leftLines[i]) != strings.TrimSpace(rightLines[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func singleLineAddress(address domain.Address) string {
+	return strings.Join(address.Lines(), " / ")
 }
 
 func (m *Model) buildSendReview() app.SendReview {
@@ -2126,6 +2401,7 @@ func (m *Model) applySelectedContact() {
 	contact := m.accountContacts[m.selectedContactIndex()]
 	m.toName.SetValue(contact.Name)
 	m.address.SetValue(contact.Address.String())
+	m.clearRecipientValidation()
 	m.focusRecipientAddress()
 	m.saveDraft()
 	m.contactStatus = "Applied " + contact.Name + "."
@@ -2152,6 +2428,7 @@ func (m *Model) editSelectedContact() {
 	}
 	m.toName.SetValue(contact.Name)
 	m.address.SetValue(contact.Address.String())
+	m.clearRecipientValidation()
 	m.editingContact = contact.ID
 	m.recipientField = recipientFieldName
 	m.returnStep = stepAccount
@@ -2819,6 +3096,7 @@ func (m *Model) startFreshDraft() {
 	m.toName.SetValue("")
 	m.address.SetValue("")
 	m.body.SetValue("")
+	m.clearRecipientValidation()
 	m.draftID = ""
 	m.sendReview = app.SendReview{}
 	m.checkoutReview = app.CheckoutReview{}

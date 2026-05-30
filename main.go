@@ -49,9 +49,16 @@ func main() {
 	}
 	log.Printf("snail-mail payments: %s", paymentName)
 
+	addressProvider, addressProviderName, err := runtimecfg.AddressValidationProviderFromEnv()
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("snail-mail address validation: %s", addressProviderName)
+
 	identityService := app.NewIdentityService(store.Store)
 	draftService := app.NewDraftService(store.Store)
 	contactService := app.NewContactService(store.Store)
+	addressValidationService := app.NewAddressValidationService(store.Store, addressProvider)
 	checkoutLinkConfig, err := runtimecfg.CheckoutLinkConfigFromEnv()
 	if err != nil {
 		log.Fatal(err)
@@ -82,6 +89,7 @@ func main() {
 					tui.WithDraftService(draftService),
 					tui.WithCheckoutService(checkoutService),
 					tui.WithContactService(contactService),
+					tui.WithAddressValidationService(addressValidationService),
 					tui.WithPaymentStatusService(paymentStatusService),
 					tui.WithFulfillmentStatusService(fulfillmentStatusService),
 				}
