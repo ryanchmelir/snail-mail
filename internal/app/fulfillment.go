@@ -21,6 +21,7 @@ type FulfillmentRequest struct {
 	LetterID       domain.LetterID
 	UserID         domain.UserID
 	FromName       string
+	FromAddress    domain.Address
 	ToName         string
 	ToAddress      domain.Address
 	Artifact       domain.RenderedArtifact
@@ -129,9 +130,10 @@ type FulfillmentService struct {
 }
 
 type fulfillmentReturnAddress struct {
-	name    string
-	address domain.Address
-	country string
+	name         string
+	address      domain.Address
+	country      string
+	validationID domain.AddressValidationID
 }
 
 func NewFulfillmentService(store storage.Store, provider FulfillmentProvider) *FulfillmentService {
@@ -262,7 +264,8 @@ func (s *FulfillmentService) SubmitQueuedLetter(ctx context.Context, submissionI
 	if err != nil {
 		return submission, err
 	}
-	if _, err := s.requireReturnAddressValidation(ctx, letter.UserID); err != nil {
+	returnAddress, err := s.requireReturnAddressValidation(ctx, letter.UserID)
+	if err != nil {
 		return submission, err
 	}
 	letter, err = s.persistLetterRecipientAddressValidation(ctx, letter, recipientValidation)
@@ -306,7 +309,8 @@ func (s *FulfillmentService) SubmitQueuedLetter(ctx context.Context, submissionI
 		IdempotencyKey: submission.IdempotencyKey,
 		LetterID:       letter.ID,
 		UserID:         letter.UserID,
-		FromName:       letter.FromName,
+		FromName:       returnAddress.name,
+		FromAddress:    returnAddress.address,
 		ToName:         letter.ToName,
 		ToAddress:      letter.ToAddress,
 		Artifact:       artifact,
@@ -565,31 +569,63 @@ func (s *FulfillmentService) requireRecipientAddressValidation(ctx context.Conte
 	return s.addressValidation.CheckAndRequireApprovedAddress(ctx, input)
 }
 
-func (s *FulfillmentService) requireReturnAddressValidation(ctx context.Context, userID domain.UserID) (AddressValidationGateView, error) {
+func (s *FulfillmentService) requireReturnAddressValidation(ctx context.Context, userID domain.UserID) (fulfillmentReturnAddress, error) {
 	if s.addressValidation == nil {
-		return AddressValidationGateView{}, nil
+		return fulfillmentReturnAddress{}, nil
 	}
 	if userID == "" {
-		return AddressValidationGateView{}, storage.ErrInvalidArgument
+		return fulfillmentReturnAddress{}, storage.ErrInvalidArgument
 	}
-	if strings.TrimSpace(s.returnAddress.name) == "" || s.returnAddress.address.Empty() {
+	returnAddress, err := s.returnAddressForUser(ctx, userID)
+	if err != nil {
+		return fulfillmentReturnAddress{}, err
+	}
+	if strings.TrimSpace(returnAddress.name) == "" || returnAddress.address.Empty() {
 		view := AddressValidationGateView{
 			Purpose: domain.AddressValidationPurposeReturn,
-			Country: normalizeValidationCountry(s.returnAddress.country),
+			Country: normalizeValidationCountry(returnAddress.country),
 			Reason:  AddressValidationGateMissing,
 		}
-		return view, AddressValidationGateError{
+		return fulfillmentReturnAddress{}, AddressValidationGateError{
 			Purpose: view.Purpose,
 			Reason:  view.Reason,
 		}
 	}
-	return s.addressValidation.CheckAndRequireApprovedAddress(ctx, AddressValidationInput{
+	input := AddressValidationInput{
 		UserID:  userID,
 		Purpose: domain.AddressValidationPurposeReturn,
-		Name:    s.returnAddress.name,
-		Address: s.returnAddress.address,
-		Country: s.returnAddress.country,
-	})
+		Name:    returnAddress.name,
+		Address: returnAddress.address,
+		Country: returnAddress.country,
+	}
+	if returnAddress.validationID != "" {
+		if _, err := s.addressValidation.CheckAndRequireApprovedAddressValidation(ctx, input, returnAddress.validationID); err != nil {
+			return fulfillmentReturnAddress{}, err
+		}
+		return returnAddress, nil
+	}
+	if _, err := s.addressValidation.CheckAndRequireApprovedAddress(ctx, input); err != nil {
+		return fulfillmentReturnAddress{}, err
+	}
+	return returnAddress, nil
+}
+
+func (s *FulfillmentService) returnAddressForUser(ctx context.Context, userID domain.UserID) (fulfillmentReturnAddress, error) {
+	if s.store != nil && userID != "" {
+		address, err := s.store.GetReturnAddress(ctx, userID)
+		if err == nil {
+			return fulfillmentReturnAddress{
+				name:         address.Name,
+				address:      address.Address,
+				country:      address.Country,
+				validationID: address.AddressValidationID,
+			}, nil
+		}
+		if err != nil && !errors.Is(err, storage.ErrNotFound) {
+			return fulfillmentReturnAddress{}, err
+		}
+	}
+	return s.returnAddress, nil
 }
 
 func (s *FulfillmentService) persistLetterRecipientAddressValidation(ctx context.Context, letter domain.Letter, view AddressValidationGateView) (domain.Letter, error) {

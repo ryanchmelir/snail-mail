@@ -28,6 +28,7 @@ const (
 	fulfillmentSubmissionReturnColumns = "f.id, f.user_id, f.letter_id, f.rendered_artifact_id, f.payment_intent_id, f.idempotency_key, f.provider, f.provider_submission_id, f.status, f.failure_code, f.failure_message, f.attempt_count, f.created_at, f.updated_at, f.last_attempt_at, f.next_attempt_at, f.lease_owner, f.lease_expires_at, f.submitted_at, f.accepted_at, f.mailed_at, f.cancelled_at"
 	mailOrderSelectColumns             = "id, user_id, letter_id, rendered_artifact_id, idempotency_key, status, currency, amount_cents, artifact_hash, page_count, receipt_email, return_name, return_address_lines, recipient_address_validation_id, current_attempt_id, paid_attempt_id, created_at, updated_at, paid_at, cancelled_at, refunded_at"
 	paymentAttemptSelectColumns        = "id, order_id, user_id, attempt_number, retry_of_attempt_id, superseded_by_attempt_id, idempotency_key, provider, provider_intent_id, provider_checkout_session_id, provider_payment_intent_id, checkout_url, status, currency, amount_cents, provider_status, failure_code, failure_message, expires_at, created_at, updated_at, processing_at, paid_at, failed_at, cancelled_at, expired_at, superseded_at"
+	returnAddressSelectColumns         = "id, user_id, name, address_lines, country, address_validation_id, created_at, updated_at"
 )
 
 func NewStore(db *sql.DB) *Store {
@@ -467,6 +468,65 @@ func (s *Store) ListContacts(ctx context.Context, userID domain.UserID) ([]domai
 		return nil, err
 	}
 	return contacts, nil
+}
+
+func (s *Store) SaveReturnAddress(ctx context.Context, address domain.ReturnAddress) (domain.ReturnAddress, error) {
+	normalizeReturnAddress(&address)
+	if !address.Valid() {
+		return domain.ReturnAddress{}, storage.ErrInvalidArgument
+	}
+	if _, err := s.GetUser(ctx, address.UserID); err != nil {
+		return domain.ReturnAddress{}, err
+	}
+
+	addressLines, err := marshalAddressLines(address.Address)
+	if err != nil {
+		return domain.ReturnAddress{}, err
+	}
+
+	now := s.now()
+	existing, err := s.GetReturnAddress(ctx, address.UserID)
+	if err != nil && !errors.Is(err, storage.ErrNotFound) {
+		return domain.ReturnAddress{}, err
+	}
+	if err == nil {
+		if address.ID != "" && address.ID != existing.ID {
+			return domain.ReturnAddress{}, storage.ErrConflict
+		}
+		address.ID = existing.ID
+		address.CreatedAt = existing.CreatedAt
+	} else {
+		if address.ID == "" {
+			address.ID = domain.ReturnAddressID(newID("returnaddr"))
+		}
+		address.CreatedAt = now
+	}
+	address.UpdatedAt = now
+
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO return_addresses (id, user_id, name, address_lines, country, address_validation_id, created_at, updated_at)
+		VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8)
+		ON CONFLICT (user_id) DO UPDATE SET
+			name = EXCLUDED.name,
+			address_lines = EXCLUDED.address_lines,
+			country = EXCLUDED.country,
+			address_validation_id = EXCLUDED.address_validation_id,
+			updated_at = EXCLUDED.updated_at
+	`, address.ID, address.UserID, address.Name, addressLines, address.Country, nullableString(address.AddressValidationID), address.CreatedAt, address.UpdatedAt)
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.ReturnAddress{}, storage.ErrConflict
+		}
+		return domain.ReturnAddress{}, err
+	}
+	return address, nil
+}
+
+func (s *Store) GetReturnAddress(ctx context.Context, userID domain.UserID) (domain.ReturnAddress, error) {
+	if userID == "" {
+		return domain.ReturnAddress{}, storage.ErrInvalidArgument
+	}
+	return s.getReturnAddress(ctx, "SELECT "+returnAddressSelectColumns+" FROM return_addresses WHERE user_id = $1", userID)
 }
 
 func (s *Store) CreateAddressValidation(ctx context.Context, validation domain.AddressValidation) (domain.AddressValidation, error) {
@@ -2336,8 +2396,56 @@ func normalizeAddressValidation(validation *domain.AddressValidation) {
 	}
 }
 
+func normalizeReturnAddress(address *domain.ReturnAddress) {
+	address.Name = strings.TrimSpace(address.Name)
+	address.Country = strings.ToUpper(strings.TrimSpace(address.Country))
+	address.AddressValidationID = domain.AddressValidationID(strings.TrimSpace(string(address.AddressValidationID)))
+	if address.Country == "" {
+		address.Country = "US"
+	}
+}
+
 type rowScanner interface {
 	Scan(dest ...any) error
+}
+
+func (s *Store) getReturnAddress(ctx context.Context, query string, args ...any) (domain.ReturnAddress, error) {
+	address, err := scanReturnAddress(s.db.QueryRowContext(ctx, query, args...))
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ReturnAddress{}, storage.ErrNotFound
+	}
+	if err != nil {
+		return domain.ReturnAddress{}, err
+	}
+	return address, nil
+}
+
+func scanReturnAddress(scanner rowScanner) (domain.ReturnAddress, error) {
+	var (
+		address      domain.ReturnAddress
+		addressLines []byte
+		validationID sql.NullString
+	)
+	err := scanner.Scan(
+		&address.ID,
+		&address.UserID,
+		&address.Name,
+		&addressLines,
+		&address.Country,
+		&validationID,
+		&address.CreatedAt,
+		&address.UpdatedAt,
+	)
+	if err != nil {
+		return domain.ReturnAddress{}, err
+	}
+	postalAddress, err := unmarshalAddress(addressLines)
+	if err != nil {
+		return domain.ReturnAddress{}, err
+	}
+	address.Address = postalAddress
+	address.AddressValidationID = domain.AddressValidationID(validationID.String)
+	return address, nil
 }
 
 func (s *Store) getAddressValidation(ctx context.Context, query string, args ...any) (domain.AddressValidation, error) {

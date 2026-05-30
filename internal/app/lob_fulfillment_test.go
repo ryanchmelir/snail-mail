@@ -36,7 +36,7 @@ func TestLobFulfillmentProviderSubmitsLetterWithIdempotencyAndAuth(t *testing.T)
 		if got := r.FormValue("to[address_city]"); got != "Arlington" {
 			t.Fatalf("to city = %q", got)
 		}
-		if got := r.FormValue("from[address_zip]"); got != "10001" {
+		if got := r.FormValue("from[address_zip]"); got != "10009" {
 			t.Fatalf("from zip = %q", got)
 		}
 		if got := r.FormValue("metadata[rendered_artifact_id]"); got != "artifact_1" {
@@ -186,13 +186,15 @@ func TestLobFulfillmentProviderBlocksLiveSendsWithoutGuard(t *testing.T) {
 	}
 }
 
-func TestLobFulfillmentProviderValidatesReturnConfig(t *testing.T) {
+func TestLobFulfillmentProviderRequiresReturnAddressForSubmission(t *testing.T) {
 	provider := NewLobFulfillmentProvider(LobConfig{
-		APIKey:        "test_lob_key",
-		ReturnAddress: domain.NewAddress("1 Return Way\nNew York, NY 10001"),
+		APIKey: "test_lob_key",
 	})
+	request := lobFulfillmentRequest()
+	request.FromName = ""
+	request.FromAddress = domain.Address{}
 
-	if err := provider.ValidateSubmitConfig(); !errors.Is(err, ErrFulfillmentConfigurationInvalid) {
+	if _, err := provider.SubmitLetter(context.Background(), request); !errors.Is(err, ErrFulfillmentConfigurationInvalid) {
 		t.Fatalf("error = %v, want ErrFulfillmentConfigurationInvalid", err)
 	}
 }
@@ -387,6 +389,7 @@ func lobFulfillmentRequest() FulfillmentRequest {
 		LetterID:       letter.ID,
 		UserID:         letter.UserID,
 		FromName:       letter.FromName,
+		FromAddress:    domain.NewAddress("9 Request Way\nNew York, NY 10009"),
 		ToName:         letter.ToName,
 		ToAddress:      letter.ToAddress,
 		Artifact: domain.RenderedArtifact{

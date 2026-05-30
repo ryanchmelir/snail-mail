@@ -270,8 +270,9 @@ Slice 6: fulfillment foundation.
   `SNAILMAIL_FULFILLMENT_ENABLED=true`.
 - Added nonterminal `submission_unknown` for ambiguous provider submission
   errors so paid letters stay queued instead of being marked terminally failed.
-- Added Lob submit-config validation for API key, live-send guard, return name,
-  and return address before worker submission mutates paid letters.
+- Added Lob submit-config validation for API key and live-send guard before
+  worker submission mutates paid letters. Return-address validation happens
+  through the app address-validation gate before provider submission.
 - Added a checkout-link secret guard so production-like environments cannot use
   the local development fallback secret.
 - Added `migrations/0011_fulfillment_unknown_active_index.sql` to preserve the
@@ -495,8 +496,8 @@ Slice A3: address validation product gates.
   path, now refuse provider payment creation unless the current recipient
   address has an approved matching validation snapshot.
 - Fulfillment queueing refuses unresolved recipient addresses, and provider
-  submission rechecks recipient validation plus the configured return address
-  before provider submission or letter state mutation.
+  submission rechecks recipient validation plus the return address before
+  provider submission or letter state mutation.
 - Recipient validation snapshot IDs are persisted on letters and copied into
   mail orders for auditability across payment and fulfillment.
 - Gate errors intentionally contain only purpose, reason, status, and
@@ -544,6 +545,25 @@ Slice A5: address correction canonicalization.
   fulfillment rechecks exact recipient validation IDs plus rendered artifact
   agreement before provider submission.
 
+Slice A6: return-address/account validation UX.
+
+- Added a first-class account return-address model with one active return
+  address per user, durable memory/Postgres storage, shared store contract
+  coverage, and `migrations/0018_return_addresses.sql`.
+- Added `app.ReturnAddressService` so account/TUI flows can save, review,
+  explicitly validate, and approve return addresses through the existing
+  address-validation app boundary.
+- Preserved the recipient canonicalization invariant for return addresses:
+  approval applies the provider-normalized canonical name/address back to the
+  account row while the validation snapshot keeps entered and normalized forms
+  for support/audit.
+- Wired Account settings in the SSH TUI to edit the return address, save it
+  without provider calls, validate only through explicit `ctrl+v`, and approve
+  through explicit `ctrl+y`.
+- Fulfillment now prefers the user's account return address over static
+  provider config, exact-checks the stored return validation ID when present,
+  and passes the canonical return address into provider submission requests.
+
 Slice 7H: operator checklist for order/payment-attempt backfill rollout.
 
 - Added `docs/order-attempt-backfill-rollout.md` as the staging/operator runbook
@@ -583,8 +603,10 @@ false promises:
 - Receipt email: the TUI collects a receipt email, but `app.DraftInput`,
   `domain.Letter`, checkout creation, and Stripe Checkout creation do not store
   or use it yet.
-- Return address: the sender panel says return address is not set. There is no
-  return-address domain model, storage, or account setting yet.
+- Return address: Account settings now has a first-class saved return address
+  with explicit validation/approval and canonicalization. The sender panel
+  reads that account model. Broader account preferences are still intentionally
+  not available.
 - Account dashboard: the account tab now uses a single-active-focus model. A
   left Account menu selects overview, address book, recent mail, access, and
   settings; the content area renders only the selected section. `enter`/right
@@ -634,11 +656,11 @@ false promises:
   detail view. Account footers stay local and hide repeated global `w write` /
   `q quit` labels while preserving those shortcuts.
 - Address validation: fake and Lob provider adapters, persisted snapshots,
-  app-layer checkout/fulfillment gates, recipient TUI validation/approval, and
-  approved correction canonicalization exist. Remaining product gaps are
-  return-address/account validation UX, cost/usage observability, address
-  autocomplete as a separate paid-product decision, and broader live-send
-  verification.
+  app-layer checkout/fulfillment gates, recipient TUI validation/approval,
+  approved correction canonicalization, and return-address account
+  validation/approval exist. Remaining product gaps are cost/usage
+  observability, address autocomplete as a separate paid-product decision, and
+  broader live-send verification.
 - Checkout/payment navigation: Checkout is not a true top-level tab. Payment is
   contextual to a completed draft, active payment attempt, or relevant Account
   order. Ambient `c checkout` behavior has been removed from the TUI nav and
@@ -712,8 +734,6 @@ Current downstream role split:
   order/payment-attempt model before hardening account/receipt history.
 - Keep extending TUI final-send/status surfaces through app read models only;
   do not add storage or provider calls to the TUI.
-- Extend address validation UI beyond the recipient preview path: return
-  address/account approval still needs a first-class settings flow.
 - Preserve the address-validation cost contract: real Lob validation must stay
   explicit, snapshot-backed, and observable; do not add background validation or
   autocomplete without product approval on cost and UX.

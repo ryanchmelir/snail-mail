@@ -496,7 +496,7 @@ func addressValidationMatchesInput(validation domain.AddressValidation, input Ad
 	if validation.UserID != input.UserID || validation.Purpose != input.Purpose {
 		return false
 	}
-	if validation.Approved && validation.Purpose == domain.AddressValidationPurposeRecipient {
+	if validation.Approved {
 		return addressValidationMatchesCanonicalInput(validation, input)
 	}
 	return addressValidationMatchesEnteredInput(validation, input)

@@ -27,6 +27,7 @@ type Store struct {
 	nextOrderID      int
 	nextAttemptID    int
 	nextContactID    int
+	nextReturnAddrID int
 	nextAddressValID int
 	nextCheckoutID   int
 	nextFulfillID    int
@@ -37,6 +38,7 @@ type Store struct {
 	invites                   map[string]domain.Invite
 	drafts                    map[domain.DraftID]domain.Draft
 	contacts                  map[domain.ContactID]domain.Contact
+	returnAddresses           map[domain.UserID]domain.ReturnAddress
 	addressValidations        map[domain.AddressValidationID]domain.AddressValidation
 	letters                   map[domain.LetterID]domain.Letter
 	artifacts                 map[domain.RenderedArtifactID]domain.RenderedArtifact
@@ -88,6 +90,7 @@ func NewStoreWithClock(now func() time.Time) *Store {
 		invites:                   make(map[string]domain.Invite),
 		drafts:                    make(map[domain.DraftID]domain.Draft),
 		contacts:                  make(map[domain.ContactID]domain.Contact),
+		returnAddresses:           make(map[domain.UserID]domain.ReturnAddress),
 		addressValidations:        make(map[domain.AddressValidationID]domain.AddressValidation),
 		letters:                   make(map[domain.LetterID]domain.Letter),
 		artifacts:                 make(map[domain.RenderedArtifactID]domain.RenderedArtifact),
@@ -440,6 +443,70 @@ func (s *Store) ListContacts(ctx context.Context, userID domain.UserID) ([]domai
 		return left < right
 	})
 	return contacts, nil
+}
+
+func (s *Store) SaveReturnAddress(ctx context.Context, address domain.ReturnAddress) (domain.ReturnAddress, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.ReturnAddress{}, err
+	}
+	normalizeReturnAddress(&address)
+	if !address.Valid() {
+		return domain.ReturnAddress{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.users[address.UserID]; !ok {
+		return domain.ReturnAddress{}, storage.ErrNotFound
+	}
+
+	now := s.now()
+	if existing, ok := s.returnAddresses[address.UserID]; ok {
+		if address.ID != "" && address.ID != existing.ID {
+			return domain.ReturnAddress{}, storage.ErrConflict
+		}
+		address.ID = existing.ID
+		address.CreatedAt = existing.CreatedAt
+	} else {
+		if address.ID != "" {
+			for _, existing := range s.returnAddresses {
+				if existing.ID == address.ID {
+					return domain.ReturnAddress{}, storage.ErrConflict
+				}
+			}
+		}
+		if address.ID == "" {
+			s.nextReturnAddrID++
+			address.ID = domain.ReturnAddressID(formatID("returnaddr", s.nextReturnAddrID))
+		}
+		address.CreatedAt = now
+	}
+	address.UpdatedAt = now
+
+	s.returnAddresses[address.UserID] = address
+	return address, nil
+}
+
+func (s *Store) GetReturnAddress(ctx context.Context, userID domain.UserID) (domain.ReturnAddress, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.ReturnAddress{}, err
+	}
+	if userID == "" {
+		return domain.ReturnAddress{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if _, ok := s.users[userID]; !ok {
+		return domain.ReturnAddress{}, storage.ErrNotFound
+	}
+	address, ok := s.returnAddresses[userID]
+	if !ok {
+		return domain.ReturnAddress{}, storage.ErrNotFound
+	}
+	return address, nil
 }
 
 func (s *Store) CreateAddressValidation(ctx context.Context, validation domain.AddressValidation) (domain.AddressValidation, error) {
@@ -2259,6 +2326,15 @@ func normalizeAddressValidation(validation *domain.AddressValidation) {
 	validation.ProviderRawStatus = strings.TrimSpace(validation.ProviderRawStatus)
 	if validation.Country == "" {
 		validation.Country = "US"
+	}
+}
+
+func normalizeReturnAddress(address *domain.ReturnAddress) {
+	address.Name = strings.TrimSpace(address.Name)
+	address.Country = strings.ToUpper(strings.TrimSpace(address.Country))
+	address.AddressValidationID = domain.AddressValidationID(strings.TrimSpace(string(address.AddressValidationID)))
+	if address.Country == "" {
+		address.Country = "US"
 	}
 }
 

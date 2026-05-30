@@ -235,9 +235,10 @@ The prototype is intentionally small:
   address-validation provider boundary with app-layer payment/fulfillment
   gates plus a recipient validation approval flow in the SSH preview. The
   accepted correction direction is implemented for recipients: approved
-  normalized addresses become canonical render/payment/fulfillment input. The
-  remaining production gap is return-address/account validation UX and broader
-  end-to-end hardening.
+  normalized addresses become canonical render/payment/fulfillment input.
+  Account return addresses now have the same explicit validation, approval, and
+  canonicalization boundary. The remaining production gaps are validation cost
+  observability and broader end-to-end hardening.
 
 This is a useful proof of concept. It is not yet an application architecture.
 Right now the TUI is the product, the domain layer, and the workflow engine all
@@ -250,15 +251,16 @@ at once. That is fine for a demo and dangerous for production.
 - The app does not yet communicate premium trust. The current copy says
   "prototype" and "stub", which is honest for development but not the target
   emotional texture.
-- The flow asks for "from name" only. Production mail needs a return address
-  model and clear rules for how return mail is handled.
+- The flow now has an account-level return address model, but return-mail
+  handling policy and support operations still need launch decisions.
 - The preview is generated from the render artifact, but it is not yet a
   full small-terminal overflow experience.
 - Missing fields can still advance to preview for editing feedback; field-level
   validation and correction flows are incomplete.
-- Address input is still freeform in the TUI. The preview path can now validate
-  and approve the current recipient address, but autocomplete, field-level
-  correction, and return-address/account validation UX are still missing.
+- Address input is still freeform in the TUI. The preview path can validate and
+  approve the current recipient address, and Account settings can validate and
+  approve the return address, but autocomplete and field-level correction are
+  still missing.
 - There are no contacts, drafts, sent archive, templates, receipts, or status
   timelines.
 - There is no recovery path for disconnects, terminal resize issues, accidental
@@ -560,6 +562,9 @@ Current implementation note:
 - Approved normalized recipient-address corrections become the canonical
   mailed/rendered address. Approval updates the draft before payment review, and
   checkout/fulfillment gates compare against that canonical address.
+- Account return-address approval now stores the approved canonical
+  provider-normalized address on the account row, and fulfillment exact-checks
+  that validation ID before provider submission.
 
 ## 14. Testing Strategy
 
@@ -595,8 +600,8 @@ Production readiness checks:
 - Completed: make Enter on the sent screen actually close.
 - Completed: add basic TUI update tests.
 - Completed: keep README/go.mod Go version requirements aligned.
-- Remaining: address preview overflow and TUI correction UX before any paid
-  flow feels production-ready.
+- Remaining: address preview overflow, field-level correction UX, and
+  validation usage observability before any paid flow feels production-ready.
 
 ### Slice 1: Add A Domain Core
 

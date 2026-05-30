@@ -159,11 +159,24 @@ func TestFulfillmentServiceSubmitsCanonicalRecipientAddress(t *testing.T) {
 	}
 	fixture := createPaidFulfillmentFixtureForUser(t, store, user, canonical.Address, validation.ID)
 	provider := &capturingFulfillmentProvider{}
-	returnAddress := domain.NewAddress("1 Return Way\nNew York, NY 10001")
 	service := NewFulfillmentService(store, provider).
-		WithAddressValidationService(validationService).
-		WithReturnAddressForValidation("Ada Lovelace", returnAddress, "US")
-	approveFulfillmentAddressValidation(t, validationService, user.ID, domain.AddressValidationPurposeReturn, "Ada Lovelace", returnAddress)
+		WithAddressValidationService(validationService)
+	returnAddresses := NewReturnAddressService(store, validationService)
+	if _, err := returnAddresses.SaveReturnAddress(ctx, user.ID, ReturnAddressInput{
+		Name:    "Ada Lovelace",
+		Address: "1 Needs-Correction Way\nNew York, NY 10001",
+		Country: "US",
+	}); err != nil {
+		t.Fatalf("save return address: %v", err)
+	}
+	returnView, err := returnAddresses.ValidateReturnAddressForReview(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("validate return address: %v", err)
+	}
+	returnView, err = returnAddresses.ApproveReturnAddressValidationForReview(ctx, user.ID, returnView.Validation.ValidationID)
+	if err != nil {
+		t.Fatalf("approve return address: %v", err)
+	}
 
 	queued, err := service.QueuePaidLetter(ctx, fixture.letter.ID)
 	if err != nil {
@@ -174,6 +187,9 @@ func TestFulfillmentServiceSubmitsCanonicalRecipientAddress(t *testing.T) {
 	}
 	if provider.request.ToAddress.String() != canonical.Address.String() {
 		t.Fatalf("submitted address = %q, want canonical %q", provider.request.ToAddress.String(), canonical.Address.String())
+	}
+	if provider.request.FromAddress.String() != returnView.ReturnAddress.Address.String() {
+		t.Fatalf("submitted return address = %q, want canonical %q", provider.request.FromAddress.String(), returnView.ReturnAddress.Address.String())
 	}
 }
 
@@ -246,7 +262,8 @@ func TestFulfillmentServiceRequiresApprovedReturnAddressBeforeSubmit(t *testing.
 		t.Fatalf("submission status after unapproved return validation = %s, want pending", got.Status)
 	}
 
-	if _, err := validationService.ApproveAddressValidation(ctx, fixture.user.ID, returnValidation.ID); err != nil {
+	returnValidation, err = validationService.ApproveAddressValidation(ctx, fixture.user.ID, returnValidation.ID)
+	if err != nil {
 		t.Fatalf("approve return address: %v", err)
 	}
 	service.WithReturnAddressForValidation("Ada Lovelace", domain.NewAddress("2 Return Way\nNew York, NY 10001"), "US")
@@ -256,13 +273,58 @@ func TestFulfillmentServiceRequiresApprovedReturnAddressBeforeSubmit(t *testing.
 		t.Fatalf("submission status after stale return validation = %s, want pending", got.Status)
 	}
 
-	service.WithReturnAddressForValidation("Ada Lovelace", returnAddress, "US")
+	canonical, ok := ApprovedCanonicalAddress(returnValidation)
+	if !ok {
+		t.Fatalf("approved return validation missing canonical address: %#v", returnValidation)
+	}
+	service.WithReturnAddressForValidation(canonical.Name, canonical.Address, canonical.Country)
 	submitted, err := service.SubmitQueuedLetter(ctx, queued.ID)
 	if err != nil {
 		t.Fatalf("submit after return approval: %v", err)
 	}
 	if submitted.Status != domain.FulfillmentStatusSubmitted {
 		t.Fatalf("submitted status = %s, want submitted", submitted.Status)
+	}
+}
+
+func TestFulfillmentServiceRejectsStaleAccountReturnAddressValidationID(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createPaidFulfillmentFixture(t, store)
+	validationService := NewAddressValidationService(store, nil)
+	approveFulfillmentAddressValidation(t, validationService, fixture.user.ID, domain.AddressValidationPurposeRecipient, fixture.letter.ToName, fixture.letter.ToAddress)
+	returnAddresses := NewReturnAddressService(store, validationService)
+	if _, err := returnAddresses.SaveReturnAddress(ctx, fixture.user.ID, ReturnAddressInput{
+		Name:    "Ada Lovelace",
+		Address: "1 Needs-Correction Way\nNew York, NY 10001",
+		Country: "US",
+	}); err != nil {
+		t.Fatalf("save return address: %v", err)
+	}
+	review, err := returnAddresses.ValidateReturnAddressForReview(ctx, fixture.user.ID)
+	if err != nil {
+		t.Fatalf("validate return address: %v", err)
+	}
+	review, err = returnAddresses.ApproveReturnAddressValidationForReview(ctx, fixture.user.ID, review.Validation.ValidationID)
+	if err != nil {
+		t.Fatalf("approve return address: %v", err)
+	}
+	stale := review.ReturnAddress
+	stale.Address = domain.NewAddress("2 NEEDS-CORRECTION WAY\nNEW YORK, NY 10001")
+	if _, err := store.SaveReturnAddress(ctx, stale); err != nil {
+		t.Fatalf("save stale return address: %v", err)
+	}
+
+	service := NewFulfillmentService(store, NewFakeFulfillmentProvider()).
+		WithAddressValidationService(validationService)
+	queued, err := service.QueuePaidLetter(ctx, fixture.letter.ID)
+	if err != nil {
+		t.Fatalf("queue after recipient approval: %v", err)
+	}
+	got, err := service.SubmitQueuedLetter(ctx, queued.ID)
+	assertAddressGateError(t, err, AddressValidationGateStale)
+	if got.Status != domain.FulfillmentStatusPending {
+		t.Fatalf("submission status after stale account return address = %s, want pending", got.Status)
 	}
 }
 
