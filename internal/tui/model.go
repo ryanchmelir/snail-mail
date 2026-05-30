@@ -1020,9 +1020,11 @@ func (m *Model) sentText() string {
 		m.kv("Amount", intent.Amount.Display()),
 		m.kv("Provider", provider),
 		m.kv("Status", status),
-		"",
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.paymentNextStep()),
 	)
+	if attempt := m.paymentAttemptLabel(statusView); attempt != "" {
+		lines = append(lines, m.kv("Attempt", attempt))
+	}
+	lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.paymentNextStep()))
 	if storedLine != "" {
 		lines = append(lines, "", storedLine)
 	}
@@ -1051,7 +1053,7 @@ func (m *Model) currentPaymentIntent() app.PaymentIntent {
 
 func (m *Model) checkoutLinkDisplayAllowed() bool {
 	switch m.paymentStatus.State {
-	case app.PaymentStatusPaid, app.PaymentStatusFailed, app.PaymentStatusCanceled, app.PaymentStatusExpired:
+	case app.PaymentStatusPaid, app.PaymentStatusFailed, app.PaymentStatusCanceled, app.PaymentStatusExpired, app.PaymentStatusSuperseded:
 		return false
 	default:
 		return true
@@ -1117,6 +1119,8 @@ func (m *Model) paymentHeadline() string {
 		return "Payment canceled."
 	case app.PaymentStatusExpired:
 		return "Checkout link expired."
+	case app.PaymentStatusSuperseded:
+		return "Checkout link superseded."
 	default:
 		provider := m.currentPaymentIntent().Provider
 		if provider == "" {
@@ -1147,6 +1151,8 @@ func (m *Model) paymentNextStep() string {
 			return "Press p to create a fresh checkout link for this letter."
 		}
 		return "Retry is unavailable in this terminal session."
+	case app.PaymentStatusSuperseded:
+		return "A newer checkout attempt exists for this letter."
 	default:
 		if m.shortCheckoutURL() != "" {
 			return "Open the short checkout link, then press r here to refresh."
@@ -1277,6 +1283,9 @@ func (m *Model) orderDetailText() string {
 	if payment.Retryable {
 		lines = append(lines, m.kv("Retry", "enter open, then p retry"))
 	}
+	if attempt := m.paymentAttemptLabel(payment); attempt != "" {
+		lines = append(lines, m.kv("Attempt", attempt))
+	}
 	if payment.PaymentIntent.ID != "" {
 		lines = append(lines, "", m.kv("Order", string(payment.PaymentIntent.ID)))
 	}
@@ -1301,6 +1310,8 @@ func (m *Model) paymentStatusLabel(payment app.PaymentStatusView) string {
 		return "canceled"
 	case app.PaymentStatusExpired:
 		return "expired"
+	case app.PaymentStatusSuperseded:
+		return "superseded"
 	default:
 		return "waiting"
 	}
@@ -1316,6 +1327,13 @@ func (m *Model) paymentSummary(payment app.PaymentStatusView) string {
 		parts = append(parts, m.fulfillmentStatusLabel(view))
 	}
 	return strings.Join(parts, " • ")
+}
+
+func (m *Model) paymentAttemptLabel(payment app.PaymentStatusView) string {
+	if payment.Attempt.AttemptCount <= 1 || payment.Attempt.AttemptNumber <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d of %d", payment.Attempt.AttemptNumber, payment.Attempt.AttemptCount)
 }
 
 func (m *Model) savedAddressSummary() string {
@@ -1837,6 +1855,9 @@ func (m *Model) copyCheckoutLinkCmd() tea.Cmd {
 
 func (m *Model) retryPaymentAvailable() bool {
 	if m.userID == "" || m.checkoutService == nil || m.currentStoredPaymentID() == "" {
+		return false
+	}
+	if m.paymentStatus.State == app.PaymentStatusSuperseded || m.paymentStatus.Attempt.State == app.CheckoutAttemptSuperseded {
 		return false
 	}
 	if m.paymentStatus.Retryable {

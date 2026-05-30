@@ -813,11 +813,14 @@ func TestCheckoutRetryStatesAreClear(t *testing.T) {
 		name     string
 		state    app.PaymentStatusState
 		status   domain.PaymentIntentStatus
+		retry    bool
 		headline string
+		next     string
 	}{
-		{name: "failed", state: app.PaymentStatusFailed, status: domain.PaymentIntentFailed, headline: "Payment failed."},
-		{name: "canceled", state: app.PaymentStatusCanceled, status: domain.PaymentIntentCanceled, headline: "Payment canceled."},
-		{name: "expired", state: app.PaymentStatusExpired, status: domain.PaymentIntentRequiresAction, headline: "Checkout link expired."},
+		{name: "failed", state: app.PaymentStatusFailed, status: domain.PaymentIntentFailed, retry: true, headline: "Payment failed.", next: "Retry is unavailable in this terminal session."},
+		{name: "canceled", state: app.PaymentStatusCanceled, status: domain.PaymentIntentCanceled, retry: true, headline: "Payment canceled.", next: "Retry is unavailable in this terminal session."},
+		{name: "expired", state: app.PaymentStatusExpired, status: domain.PaymentIntentRequiresAction, retry: true, headline: "Checkout link expired.", next: "Retry is unavailable in this terminal session."},
+		{name: "superseded", state: app.PaymentStatusSuperseded, status: domain.PaymentIntentCanceled, headline: "Checkout link superseded.", next: "A newer checkout attempt exists for this letter."},
 	}
 
 	for _, tt := range tests {
@@ -826,7 +829,7 @@ func TestCheckoutRetryStatesAreClear(t *testing.T) {
 			m.step = stepSent
 			m.paymentStatus = app.PaymentStatusView{
 				State:     tt.state,
-				Retryable: true,
+				Retryable: tt.retry,
 				PaymentIntent: domain.PaymentIntent{
 					ID:          domain.PaymentIntentID("pay_" + tt.name),
 					Provider:    "stripe",
@@ -837,7 +840,7 @@ func TestCheckoutRetryStatesAreClear(t *testing.T) {
 			}
 
 			view := m.View()
-			for _, want := range []string{tt.headline, "Retry is unavailable in this terminal session."} {
+			for _, want := range []string{tt.headline, tt.next} {
 				if !strings.Contains(view, want) {
 					t.Fatalf("%s retry state missing %q: %q", tt.name, want, view)
 				}

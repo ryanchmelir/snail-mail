@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -227,5 +228,96 @@ func TestPaymentStatusServiceTreatsExpiredCheckoutLinkAsRetryable(t *testing.T) 
 	}
 	if view.CheckoutURL != "" || view.RawProviderURL != "" || view.Presentation.RawProviderURL != "" {
 		t.Fatalf("expired checkout URLs should be hidden: %#v", view)
+	}
+	if view.Attempt.State != CheckoutAttemptExpired {
+		t.Fatalf("attempt state = %q, want %q", view.Attempt.State, CheckoutAttemptExpired)
+	}
+	if view.AttemptHistory.AttemptCount != 1 {
+		t.Fatalf("attempt count = %d, want 1", view.AttemptHistory.AttemptCount)
+	}
+	if view.AttemptHistory.RetryableAttemptID != review.StoredPaymentIntent.ID {
+		t.Fatalf("retryable attempt id = %s, want %s", view.AttemptHistory.RetryableAttemptID, review.StoredPaymentIntent.ID)
+	}
+}
+
+func TestPaymentStatusServiceBuildsRetryAttemptHistory(t *testing.T) {
+	store := memory.NewStore()
+	var nonce int
+	checkoutLinks := NewCheckoutLinkService(store, CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			nonce++
+			return fmt.Sprintf("attempt-history-nonce-%d", nonce), nil
+		},
+	})
+	provider := &coordinatorProvider{ids: []string{"cs_test_attempt_first", "cs_test_attempt_retry"}}
+	checkout := NewPersistentCheckoutService(store, DefaultPricingPolicy(), NewFakePaymentProvider()).
+		WithCheckoutCoordinator(NewCheckoutCoordinator(store, DefaultPricingPolicy(), provider, checkoutLinks, PaymentProviderStripe))
+	statuses := NewPaymentStatusServiceWithCheckoutLinks(store, checkoutLinks)
+	ctx := context.Background()
+
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	first, err := checkout.CreatePaymentIntentForUser(ctx, user.ID, "checkout-attempt-history", DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 Main St",
+		Body:     "Retry history should be readable as attempts.",
+	})
+	if err != nil {
+		t.Fatalf("create first checkout: %v", err)
+	}
+	if _, err := store.UpdatePaymentIntentStatus(ctx, first.StoredPaymentIntent.ID, domain.PaymentIntentCanceled); err != nil {
+		t.Fatalf("cancel first checkout: %v", err)
+	}
+	retry, err := checkout.RetryPaymentIntentForUser(ctx, user.ID, first.StoredPaymentIntent.ID)
+	if err != nil {
+		t.Fatalf("retry checkout: %v", err)
+	}
+
+	firstView, err := statuses.GetPayment(ctx, first.StoredPaymentIntent.ID)
+	if err != nil {
+		t.Fatalf("get first payment status: %v", err)
+	}
+	if firstView.State != PaymentStatusSuperseded || firstView.Attempt.State != CheckoutAttemptSuperseded {
+		t.Fatalf("first state = %q/%q, want superseded", firstView.State, firstView.Attempt.State)
+	}
+	if firstView.Retryable || firstView.Refreshable || firstView.ShortCheckoutURL != "" || firstView.RawProviderURL != "" {
+		t.Fatalf("superseded first attempt should not expose retry/link state: %#v", firstView)
+	}
+	if firstView.Attempt.SupersededBy != retry.StoredPaymentIntent.ID {
+		t.Fatalf("superseded by = %s, want %s", firstView.Attempt.SupersededBy, retry.StoredPaymentIntent.ID)
+	}
+	if firstView.AttemptHistory.AttemptCount != 2 {
+		t.Fatalf("first attempt count = %d, want 2", firstView.AttemptHistory.AttemptCount)
+	}
+	if firstView.AttemptHistory.Latest.PaymentIntentID != retry.StoredPaymentIntent.ID {
+		t.Fatalf("latest attempt = %s, want %s", firstView.AttemptHistory.Latest.PaymentIntentID, retry.StoredPaymentIntent.ID)
+	}
+	if firstView.AttemptHistory.ActiveAttemptID != retry.StoredPaymentIntent.ID {
+		t.Fatalf("active attempt = %s, want %s", firstView.AttemptHistory.ActiveAttemptID, retry.StoredPaymentIntent.ID)
+	}
+
+	retryView, err := statuses.GetPayment(ctx, retry.StoredPaymentIntent.ID)
+	if err != nil {
+		t.Fatalf("get retry payment status: %v", err)
+	}
+	if retryView.State != PaymentStatusWaiting || retryView.Attempt.State != CheckoutAttemptOpen {
+		t.Fatalf("retry state = %q/%q, want waiting/open", retryView.State, retryView.Attempt.State)
+	}
+	if retryView.Attempt.AttemptNumber != 2 || retryView.Attempt.AttemptCount != 2 {
+		t.Fatalf("retry attempt number/count = %d/%d, want 2/2", retryView.Attempt.AttemptNumber, retryView.Attempt.AttemptCount)
+	}
+	if !retryView.Refreshable || retryView.Retryable {
+		t.Fatalf("retry refreshable/retryable = %v/%v, want true/false", retryView.Refreshable, retryView.Retryable)
+	}
+	if retryView.ShortCheckoutURL == "" || retryView.ShortCheckoutURL != retry.Presentation.ShortCheckoutURL {
+		t.Fatalf("retry short checkout url = %q, want %q", retryView.ShortCheckoutURL, retry.Presentation.ShortCheckoutURL)
+	}
+	if retryView.AttemptHistory.Attempts[0].State != CheckoutAttemptSuperseded {
+		t.Fatalf("first history attempt state = %q, want superseded", retryView.AttemptHistory.Attempts[0].State)
 	}
 }
