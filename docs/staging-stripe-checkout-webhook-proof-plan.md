@@ -1,8 +1,8 @@
 # Staging Stripe Checkout And Webhook Proof Plan
 
 Date: 2026-05-30
-Status: staging SSH/TUI entrypoint configured; operator proof requires a known
-invite-code secret
+Status: staging SSH/TUI entrypoint configured; public IPv4 proof requires a
+dedicated Fly IPv4 and a known invite-code secret
 
 This plan defines the next Web Checkout staging milestone:
 
@@ -17,7 +17,9 @@ or marketing surfaces.
 ## Current Staging Answer
 
 Current Fly staging can now expose the SSH/TUI checkout creation path, but an
-operator cannot connect until the owner sets a known invite-code secret.
+operator cannot complete the public IPv4 proof until Platform allocates an
+owner-approved dedicated Fly IPv4 for raw SSH/TCP and the owner sets a known
+invite-code secret.
 
 The deployed staging app has:
 
@@ -27,6 +29,11 @@ The deployed staging app has:
 - active Fly process groups: `api` and `sshd`; and
 - public TCP service on port `23234` for SSH/TUI.
 
+The `sshd` process and private Fly proxy path have reached the Wish SSH stack,
+but public IPv4 currently uses a shared Fly IPv4 and closes before the app sees
+the SSH session. See
+`docs/staging-ssh-public-path-investigation-2026-05-30.md`.
+
 Before the platform SSH/TUI slice, the deployed staging app did not have:
 
 - an active SSH/TUI process group;
@@ -35,9 +42,9 @@ Before the platform SSH/TUI slice, the deployed staging app did not have:
 - an HTTP route that creates checkout sessions.
 
 The platform SSH/TUI slice adds the `sshd` process group and TCP service. The
-remaining owner-side input for an operator proof is a known
-`SNAILMAIL_INVITE_CODES` Fly secret value. Do not print the invite code in docs,
-logs, or chat.
+remaining platform/owner inputs for an operator proof are an owner-approved
+dedicated Fly IPv4 for raw SSH/TCP and a known `SNAILMAIL_INVITE_CODES` Fly
+secret value. Do not print the invite code in docs, logs, or chat.
 
 The create-checkout path currently lives in the SSH/TUI entrypoint. The root
 `main.go` wires durable storage, Stripe payment provider selection,
@@ -111,6 +118,7 @@ proof.
 Current owner input needed before the operator can connect:
 
 ```text
+Approve/allocate a dedicated Fly IPv4 for snailmail-staging raw SSH/TCP.
 Set SNAILMAIL_INVITE_CODES as a Fly secret to an owner-known invite code.
 ```
 
@@ -135,7 +143,20 @@ Before creating a checkout:
    curl -fsS https://snailmail-staging.fly.dev/healthz
    ```
 
-5. Confirm Stripe webhook endpoint configuration:
+5. Confirm the public SSH path is not relying on Fly shared IPv4 for raw
+   SSH/TCP:
+
+   ```bash
+   flyctl ips list -a snailmail-staging
+   ```
+
+   Expected before the public SSH proof from an IPv4 operator network:
+
+   ```text
+   v4 public ingress (dedicated)
+   ```
+
+6. Confirm Stripe webhook endpoint configuration:
 
    ```text
    https://snailmail-staging.fly.dev/webhooks/stripe
@@ -154,10 +175,10 @@ Before creating a checkout:
    payment_intent.processing
    ```
 
-6. Confirm the `STRIPE_WEBHOOK_SECRET` Fly secret corresponds to that staging
+7. Confirm the `STRIPE_WEBHOOK_SECRET` Fly secret corresponds to that staging
    Stripe webhook endpoint.
 
-7. Confirm no worker loop or live send setting is enabled:
+8. Confirm no worker loop or live send setting is enabled:
 
    ```text
    SNAILMAIL_FULFILLMENT_ENABLED=false
