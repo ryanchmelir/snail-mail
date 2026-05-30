@@ -44,6 +44,11 @@ const (
 )
 
 const (
+	senderFieldName = iota
+	senderFieldReceipt
+)
+
+const (
 	recipientFieldName = iota
 	recipientFieldAddress
 	recipientFieldSaved
@@ -307,7 +312,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Delegate input to the active control only (keeps rendering stable).
 	switch m.step {
 	case stepFrom:
-		if m.senderField == 1 {
+		if m.senderField == senderFieldReceipt {
 			m.receiptEmail, cmd = m.receiptEmail.Update(msg)
 		} else {
 			m.fromName, cmd = m.fromName.Update(msg)
@@ -473,28 +478,16 @@ func (m *Model) currentActions() []tuiAction {
 			}),
 		)
 	case stepFrom:
-		actions = append(actions,
-			action("enter next", []string{"enter"}, func(m *Model, _ string) tea.Cmd {
-				m.next()
-				return nil
-			}),
-			action("tab next field", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
-				m.next()
-				return nil
-			}),
-			action("esc back", []string{"esc", "shift+tab", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
-				m.back()
-				return nil
-			}),
-		)
+		actions = append(actions, m.senderActions()...)
 	case stepTo:
 		actions = append(actions, m.recipientActions()...)
 	case stepAddress:
 		actions = append(actions,
-			action("tab next", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+			action("tab/ctrl+n letter", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
 				m.next()
 				return nil
 			}),
+			action("enter newline", nil, nil),
 		)
 		if m.recipientSaveAvailable() {
 			actions = append(actions, m.saveRecipientAction())
@@ -505,15 +498,18 @@ func (m *Model) currentActions() []tuiAction {
 		}))
 	case stepBody:
 		actions = append(actions,
-			action("tab next", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+			action("ctrl+n preview", []string{"ctrl+n"}, func(m *Model, _ string) tea.Cmd {
 				m.next()
 				return nil
 			}),
-			action("esc back", []string{"esc", "shift+tab", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
-				m.back()
-				return nil
-			}),
 		)
+		if m.draftSaveAvailable() {
+			actions = append(actions, m.saveDraftAction())
+		}
+		actions = append(actions, action("esc back", []string{"esc", "shift+tab", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
+			m.back()
+			return nil
+		}))
 	case stepPreview:
 		actions = append(actions, m.previewActions()...)
 	case stepReview:
@@ -549,11 +545,6 @@ func (m *Model) currentActions() []tuiAction {
 			}),
 		)
 	}
-	if m.editing() {
-		actions = append(actions, action("ctrl+c quit", []string{"ctrl+c"}, func(*Model, string) tea.Cmd {
-			return tea.Quit
-		}))
-	}
 	return compactActions(actions)
 }
 
@@ -579,6 +570,53 @@ func (m *Model) saveRecipientAction() tuiAction {
 		m.saveCurrentRecipient()
 		return nil
 	})
+}
+
+func (m *Model) saveDraftAction() tuiAction {
+	return action("ctrl+s save draft", []string{"ctrl+s"}, func(m *Model, _ string) tea.Cmd {
+		m.saveDraft()
+		return nil
+	})
+}
+
+func (m *Model) senderActions() []tuiAction {
+	actions := []tuiAction{}
+	if m.senderField == senderFieldReceipt {
+		actions = append(actions,
+			action("enter/tab recipient", []string{"enter", "tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+				m.next()
+				return nil
+			}),
+			action("shift+tab name", []string{"shift+tab"}, func(m *Model, _ string) tea.Cmd {
+				m.focusSenderName()
+				return nil
+			}),
+		)
+	} else {
+		actions = append(actions,
+			action("enter/tab receipt", []string{"enter", "tab"}, func(m *Model, _ string) tea.Cmd {
+				m.focusSenderReceipt()
+				return nil
+			}),
+			hiddenAction([]string{"ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+				m.focusSenderReceipt()
+				m.next()
+				return nil
+			}),
+		)
+	}
+	if m.draftSaveAvailable() {
+		actions = append(actions, m.saveDraftAction())
+	}
+	backKeys := []string{"esc", "ctrl+p"}
+	if m.senderField == senderFieldName {
+		backKeys = append(backKeys, "shift+tab")
+	}
+	actions = append(actions, action("esc back", backKeys, func(m *Model, _ string) tea.Cmd {
+		m.back()
+		return nil
+	}))
+	return actions
 }
 
 func (m *Model) recipientActions() []tuiAction {
@@ -608,7 +646,7 @@ func (m *Model) recipientActions() []tuiAction {
 		)
 	} else if m.recipientField == recipientFieldAddress {
 		actions = append(actions,
-			action("tab letter", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+			action("tab/ctrl+n letter", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
 				m.next()
 				return nil
 			}),
@@ -775,9 +813,6 @@ func (m *Model) paymentActions() []tuiAction {
 			m.openAccount()
 			return nil
 		}),
-		action("enter close", []string{"enter"}, func(*Model, string) tea.Cmd {
-			return tea.Quit
-		}),
 		action("q quit", []string{"q"}, func(*Model, string) tea.Cmd {
 			return tea.Quit
 		}),
@@ -920,6 +955,18 @@ func (m *Model) createPaymentIntentCmd() tea.Cmd {
 	return tea.Batch(m.refreshPaymentStatusCmd(), m.paymentStatusTickCmd())
 }
 
+func (m *Model) focusSenderName() {
+	m.senderField = senderFieldName
+	m.receiptEmail.Blur()
+	m.fromName.Focus()
+}
+
+func (m *Model) focusSenderReceipt() {
+	m.senderField = senderFieldReceipt
+	m.fromName.Blur()
+	m.receiptEmail.Focus()
+}
+
 func (m *Model) focusRecipientName() {
 	m.recipientField = recipientFieldName
 	m.address.Blur()
@@ -953,18 +1000,15 @@ func (m *Model) next() {
 	switch m.step {
 	case stepWelcome:
 		m.step = stepFrom
-		m.senderField = 0
-		m.fromName.Focus()
+		m.focusSenderName()
 	case stepFrom:
-		if m.senderField == 0 {
-			m.senderField = 1
-			m.fromName.Blur()
-			m.receiptEmail.Focus()
+		if m.senderField == senderFieldName {
+			m.focusSenderReceipt()
 			return
 		}
 		m.step = stepTo
-		m.senderField = 0
-		m.receiptEmail.Blur()
+		m.senderField = senderFieldName
+		m.blurInputs()
 		m.recipientField = recipientFieldName
 		m.refreshContacts()
 		m.toName.Focus()
@@ -1081,9 +1125,9 @@ func (m *Model) centerInTerminal(content string) string {
 func (m *Model) senderView() string {
 	left := m.panel("sender", lipgloss.JoinVertical(
 		lipgloss.Left,
-		m.fieldView("name", m.fromName.View(), m.senderField == 0),
+		m.fieldView("name", m.fromName.View(), m.senderField == senderFieldName),
 		"",
-		m.fieldView("receipt email", m.receiptEmail.View(), m.senderField == 1),
+		m.fieldView("receipt email", m.receiptEmail.View(), m.senderField == senderFieldReceipt),
 	))
 	right := m.panel("return", lipgloss.JoinVertical(
 		lipgloss.Left,
@@ -2109,6 +2153,10 @@ func (m *Model) recipientSaveAvailable() bool {
 	return m.userID != "" && m.contactService != nil
 }
 
+func (m *Model) draftSaveAvailable() bool {
+	return m.draftService != nil && m.userID != "" && m.hasDraftContent()
+}
+
 func (m *Model) currentRecipientComplete() bool {
 	return strings.TrimSpace(m.toName.Value()) != "" && strings.TrimSpace(m.address.Value()) != ""
 }
@@ -2765,7 +2813,7 @@ func (m *Model) startFreshDraft() {
 	m.checkoutReview = app.CheckoutReview{}
 	m.paymentStatus = app.PaymentStatusView{}
 	m.fulfillmentView = app.FulfillmentStatusView{}
-	m.senderField = 0
+	m.senderField = senderFieldName
 	m.recipientField = recipientFieldName
 	m.previewPage = 0
 	m.previewScroll = 0
@@ -2815,7 +2863,7 @@ func (m *Model) focusForStep() {
 	m.blurInputs()
 	switch m.step {
 	case stepFrom:
-		if m.senderField == 1 {
+		if m.senderField == senderFieldReceipt {
 			m.receiptEmail.Focus()
 		} else {
 			m.fromName.Focus()
@@ -3026,25 +3074,31 @@ func renderedLineCount(lines []string) int {
 
 func (m *Model) back() {
 	switch m.step {
+	case stepFrom:
+		if m.senderField == senderFieldReceipt {
+			m.focusSenderName()
+			return
+		}
+		m.step = stepWelcome
+		m.senderField = senderFieldName
+		m.blurInputs()
 	case stepTo:
 		if m.recipientField == recipientFieldAddress || m.recipientField == recipientFieldSaved {
 			m.focusRecipientName()
 			return
 		}
 		m.step = stepFrom
-		m.senderField = 1
+		m.senderField = senderFieldReceipt
 		m.editingContact = ""
-		m.toName.Blur()
-		m.receiptEmail.Focus()
+		m.focusForStep()
 	case stepAddress:
 		m.step = stepTo
 		m.recipientField = recipientFieldAddress
-		m.address.Focus()
+		m.focusForStep()
 	case stepBody:
 		m.step = stepTo
 		m.recipientField = recipientFieldAddress
-		m.body.Blur()
-		m.address.Focus()
+		m.focusForStep()
 	case stepPreview:
 		m.step = stepBody
 		m.body.Focus()

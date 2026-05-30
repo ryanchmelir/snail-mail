@@ -367,13 +367,19 @@
   actionable after the user explicitly tabs into the saved-recipient picker.
 - Changed Write preview/review progression to use `enter`/`ctrl+n`; `ctrl+s`
   no longer advances to review or creates payment.
+- Changed Sender navigation so `enter`/`tab` move through sender fields,
+  `esc`/reverse navigation walk back predictably, and `ctrl+n` can skip the
+  optional receipt field.
+- Changed the letter body to use `ctrl+n preview` instead of treating `tab` as
+  a progress command.
 
 ### Fixed
 
 - Prevented `q` from quitting while a user is typing in a text input or
   textarea.
 - Kept `q` as a quit shortcut on non-editing screens.
-- Made Enter on the sent screen actually close the app.
+- Removed the surprising `enter close` payment-screen action; quitting remains
+  explicit through `q`.
 - Removed the unused stored SSH session from the TUI model.
 - Prevented the stub send action from advancing when required draft fields are
   missing.

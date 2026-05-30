@@ -161,13 +161,16 @@ func TestCtrlCAlwaysQuits(t *testing.T) {
 	}
 }
 
-func TestEnterOnSentQuits(t *testing.T) {
+func TestEnterOnSentDoesNotQuit(t *testing.T) {
 	m := newTestModel()
 	m.step = stepSent
 
 	cmd := updateForTest(t, m, controlKey(tea.KeyEnter))
-	if !isQuitCmd(cmd) {
-		t.Fatal("enter on sent screen should quit")
+	if isQuitCmd(cmd) {
+		t.Fatal("enter on sent/payment screen should not quit")
+	}
+	if m.step != stepSent {
+		t.Fatalf("step after enter = %v, want sent/payment", m.step)
 	}
 }
 
@@ -211,8 +214,71 @@ func TestViewRendersStatusForCurrentStep(t *testing.T) {
 	}
 
 	m.next()
-	if view := m.View(); !strings.Contains(view, "enter next") || !strings.Contains(view, "ctrl+c quit") {
+	if view := m.View(); !strings.Contains(view, "enter/tab receipt") || strings.Contains(view, "ctrl+c quit") {
 		t.Fatalf("from view missing current status: %q", view)
+	}
+}
+
+func TestSenderBackNavigationMovesThroughSenderFields(t *testing.T) {
+	m := newTestModel()
+	m.step = stepFrom
+	m.focusSenderName()
+
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.step != stepFrom || m.senderField != senderFieldReceipt {
+		t.Fatalf("tab from sender name = step %v field %d, want receipt field", m.step, m.senderField)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyShiftTab))
+	if m.step != stepFrom || m.senderField != senderFieldName {
+		t.Fatalf("shift+tab from receipt = step %v field %d, want name field", m.step, m.senderField)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	updateForTest(t, m, controlKey(tea.KeyEsc))
+	if m.step != stepFrom || m.senderField != senderFieldName {
+		t.Fatalf("esc from receipt = step %v field %d, want sender name", m.step, m.senderField)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyEsc))
+	if m.step != stepWelcome {
+		t.Fatalf("esc from sender name = step %v, want welcome", m.step)
+	}
+
+	m.step = stepFrom
+	m.focusSenderName()
+	updateForTest(t, m, controlKey(tea.KeyCtrlN))
+	if m.step != stepTo || m.recipientField != recipientFieldName {
+		t.Fatalf("ctrl+n from sender name = step %v recipient field %d, want recipient name", m.step, m.recipientField)
+	}
+}
+
+func TestBodyUsesCtrlNForPreviewInsteadOfTab(t *testing.T) {
+	m := newTestModel()
+	m.step = stepBody
+	m.body.Focus()
+
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.step != stepBody {
+		t.Fatalf("tab from body should stay in body, got %v", m.step)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyCtrlN))
+	if m.step != stepPreview {
+		t.Fatalf("ctrl+n from body = %v, want preview", m.step)
+	}
+}
+
+func TestPaymentFooterOmitsEnterClose(t *testing.T) {
+	m := newTestModel()
+	m.step = stepSent
+
+	view := m.View()
+	if strings.Contains(view, "enter close") {
+		t.Fatalf("payment footer should not advertise enter close: %q", view)
+	}
+	if !strings.Contains(view, "q quit") {
+		t.Fatalf("payment footer should keep explicit quit action: %q", view)
 	}
 }
 
@@ -694,7 +760,7 @@ func TestComposeCanSaveRecipientAndReuseInNewSession(t *testing.T) {
 		WithContactService(contacts),
 	)
 	nextSession.step = stepFrom
-	nextSession.senderField = 1
+	nextSession.senderField = senderFieldReceipt
 	nextSession.next()
 	if view := nextSession.View(); !strings.Contains(view, "saved recipients") || !strings.Contains(view, "Anne Chmelir") {
 		t.Fatalf("new session recipient compose should show saved recipient: %q", view)
@@ -1133,7 +1199,7 @@ func TestRecipientCanSelectSavedAddressDuringCompose(t *testing.T) {
 		WithContactService(app.NewContactService(store)),
 	)
 	m.step = stepFrom
-	m.senderField = 1
+	m.senderField = senderFieldReceipt
 	m.next()
 	if m.step != stepTo || len(m.accountContacts) != 1 {
 		t.Fatalf("entering recipient should load contacts, step=%v contacts=%d", m.step, len(m.accountContacts))
