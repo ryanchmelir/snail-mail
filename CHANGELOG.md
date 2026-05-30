@@ -403,6 +403,9 @@
   a progress command.
 - Changed Account-origin payment screens to show `esc account` and return to
   Account instead of using Review-oriented back navigation.
+- Changed Account detail views so up/down move between sibling rows, tab/arrow
+  moves to sibling sections, and local footers no longer repeat global
+  `w write` / `q quit` actions.
 
 ### Fixed
 

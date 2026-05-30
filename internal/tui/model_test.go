@@ -621,6 +621,56 @@ func TestAccountAddressBookCanUseSavedRecipient(t *testing.T) {
 	}
 }
 
+func TestAccountRecipientDetailNavigationIsLocal(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	contacts := app.NewContactService(store)
+	if _, err := contacts.SaveContact(context.Background(), user.ID, "", app.ContactInput{
+		Name:    "Grace Hopper",
+		Address: "123 Main St\nArlington, VA 22201",
+	}); err != nil {
+		t.Fatalf("save first contact: %v", err)
+	}
+	if _, err := contacts.SaveContact(context.Background(), user.ID, "", app.ContactInput{
+		Name:    "Katherine Johnson",
+		Address: "456 Orbit Rd\nHampton, VA 23666",
+	}); err != nil {
+		t.Fatalf("save second contact: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithContactService(contacts),
+	)
+	updateForTest(t, m, runeKey('a'))
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	updateForTest(t, m, controlKey(tea.KeyEnter))
+	if m.accountFocus != accountFocusRecipientDetail {
+		t.Fatalf("enter should open recipient detail, got focus %v", m.accountFocus)
+	}
+	if status := m.statusText(); !strings.Contains(status, "tab sections") || !strings.Contains(status, "up/down recipients") || strings.Contains(status, "w write") || strings.Contains(status, "q quit") {
+		t.Fatalf("recipient detail footer should be local to detail focus: %q", status)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.accountFocus != accountFocusRecipientDetail {
+		t.Fatalf("down in recipient detail should keep detail focus, got %v", m.accountFocus)
+	}
+	if view := m.View(); !strings.Contains(view, "Katherine Johnson") {
+		t.Fatalf("down in recipient detail should show next recipient: %q", view)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	if m.accountFocus != accountFocusDashboard {
+		t.Fatalf("right from recipient detail should wrap to account dashboard, got %v", m.accountFocus)
+	}
+}
+
 func TestAccountCanEditSavedRecipient(t *testing.T) {
 	store := memory.NewStore()
 	user, err := store.CreateUser(context.Background())
@@ -975,6 +1025,31 @@ func TestAccountOrderNavigationShowsSelectedOrderDetail(t *testing.T) {
 	if view := m.View(); !strings.Contains(view, "order detail") || !strings.Contains(view, "To: Grace Hopper") || strings.Contains(view, "order detail stays in account") {
 		t.Fatalf("account detail should be a real in-account detail surface: %q", view)
 	}
+	if status := m.statusText(); !strings.Contains(status, "tab sections") || !strings.Contains(status, "up/down orders") || strings.Contains(status, "w write") || strings.Contains(status, "q quit") {
+		t.Fatalf("order detail footer should be local to detail focus: %q", status)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyUp))
+	if m.accountFocus != accountFocusOrderDetail {
+		t.Fatalf("up in order detail should keep detail focus, got %v", m.accountFocus)
+	}
+	if view := m.View(); !strings.Contains(view, "To: Katherine Johnson") {
+		t.Fatalf("up in order detail should show previous order: %q", view)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	if m.accountFocus != accountFocusRecipients {
+		t.Fatalf("right from order detail should move to next account section, got %v", m.accountFocus)
+	}
+	if status := m.statusText(); strings.Contains(status, "w write") || strings.Contains(status, "q quit") {
+		t.Fatalf("account section footer should not repeat global nav: %q", status)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyLeft))
+	if m.accountFocus != accountFocusOrders {
+		t.Fatalf("left from recipients should return to orders, got %v", m.accountFocus)
+	}
+	updateForTest(t, m, controlKey(tea.KeyEnter))
 
 	updateForTest(t, m, runeKey('p'))
 	if m.step != stepSent {
@@ -1129,10 +1204,24 @@ func TestAccountDashboardDoesNotExposeAmbientCheckoutAction(t *testing.T) {
 		t.Fatalf("account focus = %v, want dashboard", m.accountFocus)
 	}
 	assertNoCheckoutPaymentAction(t, m)
+	if status := m.statusText(); strings.Contains(status, "w write") || strings.Contains(status, "q quit") {
+		t.Fatalf("account dashboard footer should stay local to account focus: %q", status)
+	}
 
 	updateForTest(t, m, controlKey(tea.KeyRight))
 	if status := m.statusText(); !strings.Contains(status, "p continue payment") {
 		t.Fatalf("order focus should expose contextual payment action, status=%q", status)
+	}
+
+	updateForTest(t, m, runeKey('w'))
+	if m.step != stepWelcome {
+		t.Fatalf("hidden write shortcut from account = %v, want welcome write surface", m.step)
+	}
+
+	updateForTest(t, m, runeKey('a'))
+	cmd := updateForTest(t, m, runeKey('q'))
+	if !isQuitCmd(cmd) {
+		t.Fatal("hidden q shortcut should still quit from account")
 	}
 }
 
