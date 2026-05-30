@@ -532,6 +532,9 @@ false promises:
   and idempotent not-found behavior.
 - Manual QA: use `docs/tui-account-manual-qa.md` for Account, order detail,
   payment action, and address-book verification.
+- Deferred TUI polish critique: `docs/tui-ux-polish-backlog.md` captures the
+  larger Account/focus/footer/internal-ID/draft-autosave critique to return to
+  after the current navigation-contract WIP clears.
 - Navigation/keymap direction: use `docs/tui-navigation-keymap-contract.md` as
   the source of truth before adding more TUI keybindings. The accepted model is
   fewer global controls, explicit focus states, `enter` for activation/progress,

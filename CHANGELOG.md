@@ -28,6 +28,9 @@
 - Added `docs/worktree-operating-model.md` to define separate branch/worktree
   operating rules and immediate assignments for Web Checkout, Fulfillment, and
   TUI/UX workstreams.
+- Added `docs/tui-ux-polish-backlog.md` to preserve deferred Account, footer,
+  saved-recipient picker, internal-ID, and draft/autosave UX critique for the
+  next larger TUI polish slice.
 - Clarified `docs/worktree-operating-model.md` for the Address &
   Deliverability workstream, including branch prefix, worktree path,
   handoff `Commit` field, and the rule that downstream engineers do not develop

@@ -1,0 +1,116 @@
+# TUI UX Polish Backlog
+
+This note captures deferred product/UX critique that should not interrupt the
+current TUI workstream, but also should not be lost. Treat this as the next
+larger TUI polish direction after the current navigation-contract slices land.
+
+## Product Principle
+
+The TUI should feel like a polished customer product, not an exposed app
+implementation. The terminal can be technical and delightful, but customer
+surfaces should hide internal IDs, noisy global controls, and partial concepts
+that do not yet have an understandable workflow.
+
+## Footer Scope
+
+The bottom footer should be local to the current focus.
+
+Do not use it as a dump of global app controls that are already obvious from
+top-level navigation. For example, Account recent-mail focus should not need to
+show `w write` in the footer when Write is a persistent top-level destination.
+
+Preferred rule:
+
+- Footer shows what can be done with the current focused object.
+- Top nav shows app-level destinations.
+- Hard-global escape/quit behavior can exist without being repeated everywhere.
+
+## Account Navigation Model
+
+The current Account section model is hard to navigate because the page has
+multiple panels with header focus, row focus, and selection memory competing for
+attention.
+
+Preferred direction to explore:
+
+```text
+account
+> overview
+  address book
+  recent mail
+  invites
+  settings
+```
+
+Then the right/content panel changes based on menu selection.
+
+Suggested behavior:
+
+- Up/down moves the left menu.
+- Right or enter enters the selected section.
+- Left or escape returns from the section to the menu.
+- Only one thing on the screen should look actively focused.
+- Inactive sections may remember selection, but their remembered row should be
+  visually subdued and should not show the same strong `>` cursor as the active
+  focus.
+
+## Saved Recipient Picker
+
+The current recipient compose flow improved by requiring explicit picker focus,
+but `tab` moving from name to saved recipients to address may still feel odd.
+
+Open question for TUI/UX:
+
+- Should `tab` stay within manual-entry fields, while right/left moves between
+  manual entry and saved-recipient picker?
+- If arrow keys are used to move into the picker, preserve normal left/right
+  movement inside text inputs while those inputs are focused.
+
+The key contract matters more than the exact choice: `enter` and `tab` should
+not mean "next" in one place and "jump to side panel" in another unless the
+focus model makes that obvious.
+
+## Internal IDs And Dev Strings
+
+Customer-facing TUI surfaces should not expose long internal IDs, raw provider
+IDs, artifact IDs, payment row IDs, user IDs, or implementation-shaped status
+strings unless the user explicitly opens a support/debug view.
+
+Preferred customer identifiers should be short and product-shaped, for example:
+
+```text
+mail_9K2M
+paid
+queued for mailing
+```
+
+Admin/support tooling can expose precise internal IDs.
+
+## Draft And Autosave UX
+
+The product mentions draft/autosave, but the user value is not yet obvious.
+
+Either make it a coherent workflow:
+
+- show `draft saved 12:41 AM`;
+- offer `resume last draft`;
+- offer `discard draft`;
+- explain recovery only when relevant;
+
+or keep autosave quiet until the feature has visible recovery and discard
+behavior.
+
+## Proposed Future Slice
+
+TUI/UX Account And Focus Model Polish:
+
+- Redesign Account around one active focus model.
+- Remove global/top-nav clutter from local footers.
+- Ensure only one active selection indicator is visually dominant.
+- Propose recipient picker key behavior before implementation.
+- Hide internal IDs and dev strings from customer surfaces.
+- Clarify or hide draft/autosave UX until it is product-real.
+
+Do not start address correction UX until the app-level address validation and
+correction contract is stable enough for the TUI to consume without provider or
+storage knowledge.
