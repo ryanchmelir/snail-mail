@@ -318,7 +318,7 @@ Slice 7A: fulfillment worker operations.
   `app.VerifyLobTestSubmission` for an operator-safe Lob test-mode submission
   smoke path. It requires explicit confirmation, requires `LOB_API_KEY` to
   begin with `test_`, forces live sends off, uses synthetic PDF content, and
-  validates Lob's response id/status shape.
+  validates Lob's response id plus raw status against an explicit allowlist.
 - Changed `cmd/snailmail-worker` to use the app worker orchestration instead of
   directly listing and submitting pending rows.
 

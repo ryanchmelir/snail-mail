@@ -160,7 +160,7 @@
 - Added `cmd/snailmail-admin fulfillment lob verify-test-submit` for
   operator-safe Lob test-mode submission verification with explicit
   confirmation, test-key-only enforcement, synthetic PDF content, response-shape
-  validation, and live-send rejection.
+  validation against an explicit raw-status allowlist, and live-send rejection.
 - Added `migrations/0014_fulfillment_retry_exhausted_active_index.sql` so
   retry-exhausted rows remain active for per-letter uniqueness.
 - Added `docs/fulfillment-worker-operations.md` to define lease behavior,

@@ -50,12 +50,13 @@ key_mode: test
 live_sends_allowed: false
 response_shape_valid: true
 provider_submission_id: ltr_...
+raw_status: rendered
 status: accepted
 idempotency_key: lob-test-...
 artifact_hash: sha256:...
 page_count: 1
 verified_at: 2026-05-29T00:00:00Z
-operator_note: Lob test-mode submission accepted; no live mail was authorized by this command
+operator_note: Lob test-mode submission returned a known status; no live mail was authorized by this command
 ```
 
 ## What It Validates
@@ -70,8 +71,10 @@ existing `LobFulfillmentProvider.SubmitLetter` adapter. The request includes:
 - a `letter.pdf` multipart upload
 - fulfillment metadata for letter, user, rendered artifact, and artifact hash
 
-The response is accepted only when Lob returns a non-empty letter id and a
-status the fulfillment domain can map.
+The response is accepted only when Lob returns a non-empty letter id and a raw
+status in the explicit verification allowlist. Unknown raw statuses fail the
+command instead of being treated as `submitted` by the normal fulfillment
+fallback mapping.
 
 ## Troubleshooting
 
@@ -81,6 +84,9 @@ status the fulfillment domain can map.
   `SNAILMAIL_RETURN_NAME`, and `SNAILMAIL_RETURN_ADDRESS`.
 - `lob api error (...)`: inspect the Lob test-mode response and rerun with a
   fresh idempotency key if the previous request was malformed.
+- `unknown Lob test submit status`: the adapter reached Lob, but the response
+  status is not in the explicit verification allowlist. Treat this as an
+  integration review item before trusting the submit path.
 
 This command is a test-mode provider smoke path. Production readiness still
 requires worker monitoring, routed alerts, and manual reconciliation runbooks

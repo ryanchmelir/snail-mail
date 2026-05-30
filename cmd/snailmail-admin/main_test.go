@@ -153,6 +153,7 @@ func TestAdminFulfillmentLobVerifyTestSubmit(t *testing.T) {
 	for _, want := range []string{
 		"lob_test_submission_verified=true",
 		"provider_submission_id: ltr_lob_admin_test",
+		"raw_status: rendered",
 		"status: accepted",
 		"key_mode: test",
 		"live_sends_allowed: false",
@@ -161,6 +162,28 @@ func TestAdminFulfillmentLobVerifyTestSubmit(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Fatalf("output = %q, missing %q", text, want)
 		}
+	}
+}
+
+func TestAdminFulfillmentLobVerifyTestSubmitRejectsUnknownStatus(t *testing.T) {
+	ctx := context.Background()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"ltr_lob_admin_unknown","status":"unexpected_new_status"}`))
+	}))
+	defer server.Close()
+	t.Setenv("LOB_API_KEY", "test_lob_key")
+	t.Setenv("LOB_API_BASE_URL", server.URL)
+	t.Setenv("SNAILMAIL_RETURN_NAME", "Snail Mail")
+	t.Setenv("SNAILMAIL_RETURN_ADDRESS", "1 Return Way\nNew York, NY 10001")
+
+	err := runAdmin(ctx, []string{
+		"fulfillment", "lob", "verify-test-submit",
+		"--confirm-lob-test-mode",
+		"--idempotency-key", "admin-lob-unknown-status",
+	}, ioDiscard(), ioDiscard(), testStoreOpener(memory.NewStore()))
+	if err == nil || !strings.Contains(err.Error(), "unexpected_new_status") {
+		t.Fatalf("error = %v, want unknown raw status error", err)
 	}
 }
 

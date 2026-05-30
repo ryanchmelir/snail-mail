@@ -544,6 +544,7 @@ func writeLobTestVerification(w io.Writer, result app.LobTestSubmissionVerificat
 	fmt.Fprintf(w, "live_sends_allowed: %t\n", result.LiveSendsAllowed)
 	fmt.Fprintf(w, "response_shape_valid: %t\n", result.RawStatusValidated)
 	fmt.Fprintf(w, "provider_submission_id: %s\n", result.ProviderSubmissionID)
+	fmt.Fprintf(w, "raw_status: %s\n", result.RawStatus)
 	fmt.Fprintf(w, "status: %s\n", result.Status)
 	fmt.Fprintf(w, "idempotency_key: %s\n", result.IdempotencyKey)
 	fmt.Fprintf(w, "artifact_hash: %s\n", result.ArtifactHash)

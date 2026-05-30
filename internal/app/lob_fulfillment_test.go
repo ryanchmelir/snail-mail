@@ -128,6 +128,7 @@ func TestVerifyLobTestSubmissionUsesTestKeyAndSyntheticLetter(t *testing.T) {
 		t.Fatal("test server did not see request")
 	}
 	if result.ProviderSubmissionID != "ltr_lob_verify" ||
+		result.RawStatus != "rendered" ||
 		result.Status != domain.FulfillmentStatusAccepted ||
 		!result.RawStatusValidated ||
 		result.KeyMode != "test" ||
@@ -136,6 +137,27 @@ func TestVerifyLobTestSubmissionUsesTestKeyAndSyntheticLetter(t *testing.T) {
 	}
 	if result.IdempotencyKey != "lob-test-verify" || result.PageCount != 1 || result.ArtifactHash == "" {
 		t.Fatalf("result metadata = %#v", result)
+	}
+}
+
+func TestVerifyLobTestSubmissionRejectsUnknownRawStatus(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"ltr_lob_unknown","status":"unexpected_new_status"}`))
+	}))
+	defer server.Close()
+
+	provider := NewLobFulfillmentProvider(LobConfig{
+		APIKey:        "test_lob_key",
+		BaseURL:       server.URL,
+		ReturnName:    "Snail Mail",
+		ReturnAddress: domain.NewAddress("1 Return Way\nNew York, NY 10001"),
+	})
+	_, err := VerifyLobTestSubmission(context.Background(), provider, LobTestSubmissionVerificationOptions{
+		IdempotencyKey: "lob-test-unknown-status",
+	})
+	if err == nil || !strings.Contains(err.Error(), "unexpected_new_status") {
+		t.Fatalf("error = %v, want unknown raw status error", err)
 	}
 }
 

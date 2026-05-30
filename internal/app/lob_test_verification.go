@@ -22,6 +22,7 @@ type LobTestSubmissionVerificationResult struct {
 	LiveSendsAllowed     bool
 	IdempotencyKey       string
 	ProviderSubmissionID string
+	RawStatus            string
 	Status               domain.FulfillmentSubmissionStatus
 	RawStatusValidated   bool
 	ArtifactHash         string
@@ -59,29 +60,52 @@ func VerifyLobTestSubmission(ctx context.Context, provider *LobFulfillmentProvid
 	if idempotencyKey == "" {
 		idempotencyKey = "lob-test-fulfillment-" + now().UTC().Format("20060102T150405.000000000Z")
 	}
-	request := lobTestVerificationRequest(now())
+	verifiedAt := now()
+	request := lobTestVerificationRequest(verifiedAt)
 	request.IdempotencyKey = idempotencyKey
 
-	submission, err := provider.SubmitLetter(ctx, request)
+	rawResponse, err := provider.submitLetterRaw(ctx, request)
 	if err != nil {
 		return LobTestSubmissionVerificationResult{}, err
 	}
-	if submission.ProviderSubmissionID == "" || !submission.Status.Valid() {
+	if rawResponse.ID == "" {
 		return LobTestSubmissionVerificationResult{}, storage.ErrInvalidArgument
+	}
+	rawStatus := strings.TrimSpace(rawResponse.Status)
+	status, ok := lobTestSubmitStatus(rawStatus)
+	if !ok || !status.Valid() {
+		if rawStatus == "" {
+			rawStatus = "-"
+		}
+		return LobTestSubmissionVerificationResult{}, fmt.Errorf("%w: unknown Lob test submit status %q", storage.ErrInvalidArgument, rawStatus)
 	}
 	return LobTestSubmissionVerificationResult{
 		Provider:             FulfillmentProviderLob,
 		KeyMode:              "test",
 		LiveSendsAllowed:     false,
 		IdempotencyKey:       idempotencyKey,
-		ProviderSubmissionID: submission.ProviderSubmissionID,
-		Status:               submission.Status,
+		ProviderSubmissionID: rawResponse.ID,
+		RawStatus:            rawStatus,
+		Status:               status,
 		RawStatusValidated:   true,
 		ArtifactHash:         request.Artifact.ContentHash,
 		PageCount:            request.Artifact.PageCount,
-		VerifiedAt:           now().UTC().Format(time.RFC3339),
-		Message:              "Lob test-mode submission accepted; no live mail was authorized by this command",
+		VerifiedAt:           verifiedAt.UTC().Format(time.RFC3339),
+		Message:              "Lob test-mode submission returned a known status; no live mail was authorized by this command",
 	}, nil
+}
+
+func lobTestSubmitStatus(rawStatus string) (domain.FulfillmentSubmissionStatus, bool) {
+	switch strings.TrimSpace(rawStatus) {
+	case "rendered":
+		return domain.FulfillmentStatusAccepted, true
+	case "processed":
+		return domain.FulfillmentStatusSubmitted, true
+	case "failed":
+		return domain.FulfillmentStatusFailed, true
+	default:
+		return "", false
+	}
 }
 
 func lobTestVerificationRequest(now time.Time) FulfillmentRequest {
