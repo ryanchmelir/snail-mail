@@ -157,6 +157,10 @@
   later.
 - Added loop-level `fulfillment_repeated_submit_errors` alerting after a
   configurable number of consecutive submit-error runs.
+- Added `cmd/snailmail-admin fulfillment lob verify-test-submit` for
+  operator-safe Lob test-mode submission verification with explicit
+  confirmation, test-key-only enforcement, synthetic PDF content, response-shape
+  validation against an explicit raw-status allowlist, and live-send rejection.
 - Added `migrations/0014_fulfillment_retry_exhausted_active_index.sql` so
   retry-exhausted rows remain active for per-letter uniqueness.
 - Added `docs/fulfillment-worker-operations.md` to define lease behavior,
@@ -164,6 +168,8 @@
   `submission_unknown`.
 - Added `docs/fulfillment-unknown-recovery.md` to document unknown-submission
   recovery policy and non-goals.
+- Added `docs/lob-test-mode-fulfillment-verification.md` to document the exact
+  safe Lob test-mode verification command and guardrails.
 - Added checkout TUI polish around first-party short checkout links: the raw
   provider URL is hidden behind an explicit fallback action, `y` requests OSC
   52 clipboard copy with a visible manual-copy fallback, and displayed checkout

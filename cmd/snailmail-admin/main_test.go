@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -92,6 +94,117 @@ func TestAdminFulfillmentSubmissionsInspectProvider(t *testing.T) {
 		!strings.Contains(text, "provider_inspection_found: true") ||
 		!strings.Contains(text, "provider_inspection_lookup_mode: fake_local") {
 		t.Fatalf("inspect output = %q", text)
+	}
+}
+
+func TestAdminFulfillmentLobVerifyTestSubmit(t *testing.T) {
+	ctx := context.Background()
+	var sawRequest bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawRequest = true
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/letters" {
+			t.Fatalf("request = %s %s", r.Method, r.URL.Path)
+		}
+		username, password, ok := r.BasicAuth()
+		if !ok || username != "test_lob_key" || password != "" {
+			t.Fatalf("basic auth = %q/%q/%v", username, password, ok)
+		}
+		if got := r.Header.Get("Idempotency-Key"); got != "admin-lob-test" {
+			t.Fatalf("idempotency key = %q", got)
+		}
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Fatalf("parse multipart: %v", err)
+		}
+		if got := r.FormValue("to[name]"); got != "Lob Test Recipient" {
+			t.Fatalf("to name = %q", got)
+		}
+		if got := r.FormValue("from[name]"); got != "Snail Mail" {
+			t.Fatalf("from name = %q", got)
+		}
+		if got := r.FormValue("metadata[user_id]"); got != "user_lob_verify" {
+			t.Fatalf("metadata user id = %q", got)
+		}
+		if files := r.MultipartForm.File["file"]; len(files) != 1 || files[0].Filename != "letter.pdf" {
+			t.Fatalf("file uploads = %#v", files)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"ltr_lob_admin_test","status":"rendered"}`))
+	}))
+	defer server.Close()
+	t.Setenv("LOB_API_KEY", "test_lob_key")
+	t.Setenv("LOB_API_BASE_URL", server.URL)
+	t.Setenv("SNAILMAIL_RETURN_NAME", "Snail Mail")
+	t.Setenv("SNAILMAIL_RETURN_ADDRESS", "1 Return Way\nNew York, NY 10001")
+	t.Setenv("SNAILMAIL_FULFILLMENT_LIVE_SENDS", "true")
+
+	var out bytes.Buffer
+	err := runAdmin(ctx, []string{
+		"fulfillment", "lob", "verify-test-submit",
+		"--confirm-lob-test-mode",
+		"--idempotency-key", "admin-lob-test",
+	}, &out, ioDiscard(), testStoreOpener(memory.NewStore()))
+	if err != nil {
+		t.Fatalf("run Lob verify test submit: %v", err)
+	}
+	if !sawRequest {
+		t.Fatal("test server did not see request")
+	}
+	text := out.String()
+	for _, want := range []string{
+		"lob_test_submission_verified=true",
+		"provider_submission_id: ltr_lob_admin_test",
+		"raw_status: rendered",
+		"status: accepted",
+		"key_mode: test",
+		"live_sends_allowed: false",
+		"response_shape_valid: true",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("output = %q, missing %q", text, want)
+		}
+	}
+}
+
+func TestAdminFulfillmentLobVerifyTestSubmitRejectsUnknownStatus(t *testing.T) {
+	ctx := context.Background()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"ltr_lob_admin_unknown","status":"unexpected_new_status"}`))
+	}))
+	defer server.Close()
+	t.Setenv("LOB_API_KEY", "test_lob_key")
+	t.Setenv("LOB_API_BASE_URL", server.URL)
+	t.Setenv("SNAILMAIL_RETURN_NAME", "Snail Mail")
+	t.Setenv("SNAILMAIL_RETURN_ADDRESS", "1 Return Way\nNew York, NY 10001")
+
+	err := runAdmin(ctx, []string{
+		"fulfillment", "lob", "verify-test-submit",
+		"--confirm-lob-test-mode",
+		"--idempotency-key", "admin-lob-unknown-status",
+	}, ioDiscard(), ioDiscard(), testStoreOpener(memory.NewStore()))
+	if err == nil || !strings.Contains(err.Error(), "unexpected_new_status") {
+		t.Fatalf("error = %v, want unknown raw status error", err)
+	}
+}
+
+func TestAdminFulfillmentLobVerifyTestSubmitRequiresConfirmAndTestKey(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("LOB_API_KEY", "test_lob_key")
+
+	err := runAdmin(ctx, []string{
+		"fulfillment", "lob", "verify-test-submit",
+	}, ioDiscard(), ioDiscard(), testStoreOpener(memory.NewStore()))
+	if err == nil || !strings.Contains(err.Error(), "--confirm-lob-test-mode") {
+		t.Fatalf("error = %v, want missing confirmation error", err)
+	}
+
+	t.Setenv("LOB_API_KEY", "live_lob_key")
+	err = runAdmin(ctx, []string{
+		"fulfillment", "lob", "verify-test-submit",
+		"--confirm-lob-test-mode",
+	}, ioDiscard(), ioDiscard(), testStoreOpener(memory.NewStore()))
+	if !errors.Is(err, app.ErrLiveFulfillmentDisabled) {
+		t.Fatalf("error = %v, want ErrLiveFulfillmentDisabled", err)
 	}
 }
 

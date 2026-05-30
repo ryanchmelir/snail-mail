@@ -122,6 +122,9 @@ func runFulfillmentAdmin(ctx context.Context, args []string, stdout io.Writer, s
 		if args[0] == "submissions" {
 			return runFulfillmentSubmissionsAdmin(ctx, args[1:], stdout, stderr, openStore)
 		}
+		if args[0] == "lob" {
+			return runFulfillmentLobAdmin(ctx, args[1:], stdout, stderr)
+		}
 		writeFulfillmentUsage(stderr)
 		return fmt.Errorf("unknown fulfillment command %q", args[0])
 	}
@@ -160,6 +163,65 @@ func runFulfillmentSubmissionsAdmin(ctx context.Context, args []string, stdout i
 		writeSubmissionsUsage(stderr)
 		return fmt.Errorf("unknown fulfillment submissions command %q", args[0])
 	}
+}
+
+func runFulfillmentLobAdmin(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer) error {
+	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+		writeLobUsage(stdout)
+		return nil
+	}
+	switch args[0] {
+	case "verify-test-submit":
+		return runLobVerifyTestSubmit(ctx, args[1:], stdout, stderr)
+	default:
+		writeLobUsage(stderr)
+		return fmt.Errorf("unknown fulfillment lob command %q", args[0])
+	}
+}
+
+func runLobVerifyTestSubmit(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer) error {
+	fs := flag.NewFlagSet("snailmail-admin fulfillment lob verify-test-submit", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	confirmTestMode := fs.Bool("confirm-lob-test-mode", false, "confirm this should create a Lob test-mode letter with a test API key")
+	idempotencyKey := fs.String("idempotency-key", "", "optional Lob idempotency key for a repeatable verification")
+	timeoutSeconds := fs.Int("timeout-seconds", 15, "request timeout in seconds")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	if !*confirmTestMode {
+		return errors.New("verify-test-submit requires --confirm-lob-test-mode and a Lob test API key")
+	}
+	apiKey := runtimecfg.String("LOB_API_KEY", "")
+	if !app.IsLobTestAPIKey(apiKey) {
+		if app.IsLobLiveAPIKey(apiKey) {
+			return fmt.Errorf("%w: verify-test-submit requires LOB_API_KEY to begin with test_", app.ErrLiveFulfillmentDisabled)
+		}
+		return fmt.Errorf("%w: verify-test-submit requires LOB_API_KEY to begin with test_", app.ErrFulfillmentConfigurationInvalid)
+	}
+	if *timeoutSeconds <= 0 {
+		return errors.New("--timeout-seconds must be greater than zero")
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(*timeoutSeconds)*time.Second)
+	defer cancel()
+	provider := app.NewLobFulfillmentProvider(app.LobConfig{
+		APIKey:         apiKey,
+		BaseURL:        runtimecfg.String("LOB_API_BASE_URL", ""),
+		AllowLiveSends: false,
+		ReturnName:     runtimecfg.String("SNAILMAIL_RETURN_NAME", ""),
+		ReturnAddress:  domain.NewAddress(runtimecfg.String("SNAILMAIL_RETURN_ADDRESS", "")),
+	})
+	result, err := app.VerifyLobTestSubmission(ctx, provider, app.LobTestSubmissionVerificationOptions{
+		IdempotencyKey: *idempotencyKey,
+	})
+	if err != nil {
+		return err
+	}
+	writeLobTestVerification(stdout, result)
+	return nil
 }
 
 func runUnknownList(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
@@ -421,14 +483,20 @@ func runUnknownRecovery(ctx context.Context, args []string, stdout io.Writer, st
 
 func writeAdminUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage:")
-	fmt.Fprintln(w, "  snailmail-admin fulfillment <unknown|submissions> ...")
+	fmt.Fprintln(w, "  snailmail-admin fulfillment <unknown|submissions|lob> ...")
 	fmt.Fprintln(w, "  snailmail-admin payments order-attempts backfill [--dry-run|--apply] [--limit N]")
 }
 
 func writeFulfillmentUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage:")
+	fmt.Fprintln(w, "  snailmail-admin fulfillment lob <verify-test-submit> [flags]")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment unknown <list|release-retry|mark-failed> [flags]")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions <list|detail|inspect-provider> [flags]")
+}
+
+func writeLobUsage(w io.Writer) {
+	fmt.Fprintln(w, "usage:")
+	fmt.Fprintln(w, "  snailmail-admin fulfillment lob verify-test-submit --confirm-lob-test-mode [--idempotency-key KEY] [--timeout-seconds N]")
 }
 
 func writeUnknownUsage(w io.Writer) {
@@ -574,6 +642,22 @@ func writeOrderAttemptBackfillReport(w io.Writer, report app.OrderAttemptBackfil
 		)
 	}
 	_ = tw.Flush()
+}
+
+func writeLobTestVerification(w io.Writer, result app.LobTestSubmissionVerificationResult) {
+	fmt.Fprintln(w, "lob_test_submission_verified=true")
+	fmt.Fprintf(w, "provider: %s\n", result.Provider)
+	fmt.Fprintf(w, "key_mode: %s\n", result.KeyMode)
+	fmt.Fprintf(w, "live_sends_allowed: %t\n", result.LiveSendsAllowed)
+	fmt.Fprintf(w, "response_shape_valid: %t\n", result.RawStatusValidated)
+	fmt.Fprintf(w, "provider_submission_id: %s\n", result.ProviderSubmissionID)
+	fmt.Fprintf(w, "raw_status: %s\n", result.RawStatus)
+	fmt.Fprintf(w, "status: %s\n", result.Status)
+	fmt.Fprintf(w, "idempotency_key: %s\n", result.IdempotencyKey)
+	fmt.Fprintf(w, "artifact_hash: %s\n", result.ArtifactHash)
+	fmt.Fprintf(w, "page_count: %d\n", result.PageCount)
+	fmt.Fprintf(w, "verified_at: %s\n", result.VerifiedAt)
+	fmt.Fprintf(w, "operator_note: %s\n", result.Message)
 }
 
 func operatorNote(submission domain.FulfillmentSubmission) string {

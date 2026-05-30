@@ -69,6 +69,111 @@ func TestLobFulfillmentProviderSubmitsLetterWithIdempotencyAndAuth(t *testing.T)
 	}
 }
 
+func TestVerifyLobTestSubmissionUsesTestKeyAndSyntheticLetter(t *testing.T) {
+	now := time.Date(2026, 5, 29, 15, 4, 5, 0, time.UTC)
+	var sawRequest bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawRequest = true
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/letters" {
+			t.Fatalf("request = %s %s", r.Method, r.URL.Path)
+		}
+		username, password, ok := r.BasicAuth()
+		if !ok || username != "test_lob_key" || password != "" {
+			t.Fatalf("basic auth = %q/%q/%v", username, password, ok)
+		}
+		if got := r.Header.Get("Idempotency-Key"); got != "lob-test-verify" {
+			t.Fatalf("idempotency key = %q", got)
+		}
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Fatalf("parse multipart: %v", err)
+		}
+		if got := r.FormValue("to[name]"); got != "Lob Test Recipient" {
+			t.Fatalf("to name = %q", got)
+		}
+		if got := r.FormValue("to[address_city]"); got != "San Francisco" {
+			t.Fatalf("to city = %q", got)
+		}
+		if got := r.FormValue("metadata[user_id]"); got != "user_lob_verify" {
+			t.Fatalf("metadata user id = %q", got)
+		}
+		if got := r.FormValue("metadata[letter_id]"); got != "letter_lob_verify_20260529T150405Z" {
+			t.Fatalf("metadata letter id = %q", got)
+		}
+		if got := r.FormValue("metadata[rendered_artifact_id]"); got != "artifact_lob_verify_20260529T150405Z" {
+			t.Fatalf("metadata artifact id = %q", got)
+		}
+		files := r.MultipartForm.File["file"]
+		if len(files) != 1 || files[0].Filename != "letter.pdf" {
+			t.Fatalf("file uploads = %#v", files)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"ltr_lob_verify","status":"rendered"}`))
+	}))
+	defer server.Close()
+
+	provider := NewLobFulfillmentProvider(LobConfig{
+		APIKey:        "test_lob_key",
+		BaseURL:       server.URL,
+		ReturnName:    "Snail Mail",
+		ReturnAddress: domain.NewAddress("1 Return Way\nNew York, NY 10001"),
+	})
+	result, err := VerifyLobTestSubmission(context.Background(), provider, LobTestSubmissionVerificationOptions{
+		IdempotencyKey: "lob-test-verify",
+		Now:            func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatalf("verify Lob test submission: %v", err)
+	}
+	if !sawRequest {
+		t.Fatal("test server did not see request")
+	}
+	if result.ProviderSubmissionID != "ltr_lob_verify" ||
+		result.RawStatus != "rendered" ||
+		result.Status != domain.FulfillmentStatusAccepted ||
+		!result.RawStatusValidated ||
+		result.KeyMode != "test" ||
+		result.LiveSendsAllowed {
+		t.Fatalf("result = %#v", result)
+	}
+	if result.IdempotencyKey != "lob-test-verify" || result.PageCount != 1 || result.ArtifactHash == "" {
+		t.Fatalf("result metadata = %#v", result)
+	}
+}
+
+func TestVerifyLobTestSubmissionRejectsUnknownRawStatus(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"ltr_lob_unknown","status":"unexpected_new_status"}`))
+	}))
+	defer server.Close()
+
+	provider := NewLobFulfillmentProvider(LobConfig{
+		APIKey:        "test_lob_key",
+		BaseURL:       server.URL,
+		ReturnName:    "Snail Mail",
+		ReturnAddress: domain.NewAddress("1 Return Way\nNew York, NY 10001"),
+	})
+	_, err := VerifyLobTestSubmission(context.Background(), provider, LobTestSubmissionVerificationOptions{
+		IdempotencyKey: "lob-test-unknown-status",
+	})
+	if err == nil || !strings.Contains(err.Error(), "unexpected_new_status") {
+		t.Fatalf("error = %v, want unknown raw status error", err)
+	}
+}
+
+func TestVerifyLobTestSubmissionRejectsLiveKey(t *testing.T) {
+	provider := NewLobFulfillmentProvider(LobConfig{
+		APIKey:        "live_lob_key",
+		ReturnName:    "Snail Mail",
+		ReturnAddress: domain.NewAddress("1 Return Way\nNew York, NY 10001"),
+	})
+
+	_, err := VerifyLobTestSubmission(context.Background(), provider, LobTestSubmissionVerificationOptions{})
+	if !errors.Is(err, ErrLiveFulfillmentDisabled) {
+		t.Fatalf("error = %v, want ErrLiveFulfillmentDisabled", err)
+	}
+}
+
 func TestLobFulfillmentProviderBlocksLiveSendsWithoutGuard(t *testing.T) {
 	provider := NewLobFulfillmentProvider(LobConfig{
 		APIKey:        "live_lob_key",

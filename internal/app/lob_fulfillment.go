@@ -99,21 +99,32 @@ func (p *LobFulfillmentProvider) ValidateSubmitConfig() error {
 }
 
 func (p *LobFulfillmentProvider) SubmitLetter(ctx context.Context, request FulfillmentRequest) (FulfillmentProviderSubmission, error) {
+	out, err := p.submitLetterRaw(ctx, request)
+	if err != nil {
+		return FulfillmentProviderSubmission{}, err
+	}
+	return FulfillmentProviderSubmission{
+		ProviderSubmissionID: out.ID,
+		Status:               lobLetterStatus(out.Status),
+	}, nil
+}
+
+func (p *LobFulfillmentProvider) submitLetterRaw(ctx context.Context, request FulfillmentRequest) (lobLetterResponse, error) {
 	apiKey := strings.TrimSpace(p.APIKey)
 	if request.IdempotencyKey == "" || request.ToName == "" || request.ToAddress.Empty() || !request.Artifact.Valid() {
-		return FulfillmentProviderSubmission{}, storage.ErrInvalidArgument
+		return lobLetterResponse{}, storage.ErrInvalidArgument
 	}
 	if err := p.ValidateSubmitConfig(); err != nil {
-		return FulfillmentProviderSubmission{}, err
+		return lobLetterResponse{}, err
 	}
 
 	toAddress, err := parseLobAddress(request.ToName, request.ToAddress)
 	if err != nil {
-		return FulfillmentProviderSubmission{}, err
+		return lobLetterResponse{}, err
 	}
 	fromAddress, err := parseLobAddress(strings.TrimSpace(p.ReturnName), p.ReturnAddress)
 	if err != nil {
-		return FulfillmentProviderSubmission{}, err
+		return lobLetterResponse{}, err
 	}
 
 	body := &bytes.Buffer{}
@@ -131,18 +142,18 @@ func (p *LobFulfillmentProvider) SubmitLetter(ctx context.Context, request Fulfi
 	_ = writer.WriteField("metadata[artifact_hash]", request.Artifact.ContentHash)
 	part, err := writer.CreateFormFile("file", "letter.pdf")
 	if err != nil {
-		return FulfillmentProviderSubmission{}, err
+		return lobLetterResponse{}, err
 	}
 	if _, err := part.Write(request.Artifact.Content); err != nil {
-		return FulfillmentProviderSubmission{}, err
+		return lobLetterResponse{}, err
 	}
 	if err := writer.Close(); err != nil {
-		return FulfillmentProviderSubmission{}, err
+		return lobLetterResponse{}, err
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(lobBaseURL(p.BaseURL), "/")+"/v1/letters", body)
 	if err != nil {
-		return FulfillmentProviderSubmission{}, err
+		return lobLetterResponse{}, err
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	req.Header.Set("Idempotency-Key", request.IdempotencyKey)
@@ -150,29 +161,26 @@ func (p *LobFulfillmentProvider) SubmitLetter(ctx context.Context, request Fulfi
 
 	resp, err := p.HTTPClient.Do(req)
 	if err != nil {
-		return FulfillmentProviderSubmission{}, err
+		return lobLetterResponse{}, err
 	}
 	defer resp.Body.Close()
 
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return FulfillmentProviderSubmission{}, err
+		return lobLetterResponse{}, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return FulfillmentProviderSubmission{}, parseLobAPIError(resp.StatusCode, respBody)
+		return lobLetterResponse{}, parseLobAPIError(resp.StatusCode, respBody)
 	}
 
 	var out lobLetterResponse
 	if err := json.Unmarshal(respBody, &out); err != nil {
-		return FulfillmentProviderSubmission{}, err
+		return lobLetterResponse{}, err
 	}
 	if out.ID == "" {
-		return FulfillmentProviderSubmission{}, storage.ErrInvalidArgument
+		return lobLetterResponse{}, storage.ErrInvalidArgument
 	}
-	return FulfillmentProviderSubmission{
-		ProviderSubmissionID: out.ID,
-		Status:               lobLetterStatus(out.Status),
-	}, nil
+	return out, nil
 }
 
 func (p *LobFulfillmentProvider) InspectFulfillmentSubmission(ctx context.Context, query FulfillmentProviderInspectionQuery) (FulfillmentProviderInspection, error) {
@@ -388,6 +396,10 @@ func NewLobSignature(secret string, timestamp time.Time, payload []byte) string 
 
 func IsLobLiveAPIKey(apiKey string) bool {
 	return strings.HasPrefix(strings.TrimSpace(apiKey), "live_")
+}
+
+func IsLobTestAPIKey(apiKey string) bool {
+	return strings.HasPrefix(strings.TrimSpace(apiKey), "test_")
 }
 
 func lobBaseURL(baseURL string) string {

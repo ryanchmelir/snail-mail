@@ -204,3 +204,14 @@ The worker still requires:
 - `SNAILMAIL_FULFILLMENT_LIVE_SENDS=true` before live Lob keys can submit mail
 
 Provider-specific request construction remains inside provider adapters.
+
+For Lob test-mode request/response verification, use:
+
+```bash
+go run ./cmd/snailmail-admin fulfillment lob verify-test-submit \
+  --confirm-lob-test-mode
+```
+
+That command is not a worker path: it rejects live keys, sends only synthetic
+test-mode data, and does not claim queued fulfillment rows. See
+`docs/lob-test-mode-fulfillment-verification.md`.
