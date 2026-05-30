@@ -50,10 +50,67 @@ func runAdmin(ctx context.Context, args []string, stdout io.Writer, stderr io.Wr
 	switch args[0] {
 	case "fulfillment":
 		return runFulfillmentAdmin(ctx, args[1:], stdout, stderr, openStore)
+	case "payments":
+		return runPaymentsAdmin(ctx, args[1:], stdout, stderr, openStore)
 	default:
 		writeAdminUsage(stderr)
 		return fmt.Errorf("unknown command %q", args[0])
 	}
+}
+
+func runPaymentsAdmin(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
+	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+		writePaymentsUsage(stdout)
+		return nil
+	}
+	if args[0] != "order-attempts" {
+		writePaymentsUsage(stderr)
+		return fmt.Errorf("unknown payments command %q", args[0])
+	}
+	if len(args) < 2 || args[1] == "help" || args[1] == "-h" || args[1] == "--help" {
+		writePaymentOrderAttemptsUsage(stdout)
+		return nil
+	}
+	switch args[1] {
+	case "backfill":
+		return runPaymentOrderAttemptBackfill(ctx, args[2:], stdout, stderr, openStore)
+	default:
+		writePaymentOrderAttemptsUsage(stderr)
+		return fmt.Errorf("unknown payments order-attempts command %q", args[1])
+	}
+}
+
+func runPaymentOrderAttemptBackfill(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
+	fs := flag.NewFlagSet("snailmail-admin payments order-attempts backfill", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	apply := fs.Bool("apply", false, "write missing order/attempt records; default is dry-run report only")
+	dryRun := fs.Bool("dry-run", false, "force dry-run report mode")
+	limit := fs.Int("limit", 0, "maximum order groups to scan")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	if *apply && *dryRun {
+		return errors.New("--apply and --dry-run cannot be combined")
+	}
+
+	handle, err := openStore(ctx)
+	if err != nil {
+		return err
+	}
+	defer handle.Close()
+
+	report, err := app.NewOrderAttemptBackfillService(handle.Store).Run(ctx, app.OrderAttemptBackfillOptions{
+		Apply: *apply,
+		Limit: *limit,
+	})
+	writeOrderAttemptBackfillReport(stdout, report)
+	if err != nil {
+		return fmt.Errorf("payments order-attempts backfill: %w", err)
+	}
+	return nil
 }
 
 func runFulfillmentAdmin(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
@@ -363,7 +420,9 @@ func runUnknownRecovery(ctx context.Context, args []string, stdout io.Writer, st
 }
 
 func writeAdminUsage(w io.Writer) {
-	fmt.Fprintln(w, "usage: snailmail-admin fulfillment <unknown|submissions> ...")
+	fmt.Fprintln(w, "usage:")
+	fmt.Fprintln(w, "  snailmail-admin fulfillment <unknown|submissions> ...")
+	fmt.Fprintln(w, "  snailmail-admin payments order-attempts backfill [--dry-run|--apply] [--limit N]")
 }
 
 func writeFulfillmentUsage(w io.Writer) {
@@ -385,6 +444,17 @@ func writeSubmissionsUsage(w io.Writer) {
 	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions detail --submission-id ID")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions inspect-provider --submission-id ID")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions release-retry --submission-id ID --confirm-operator-reviewed")
+}
+
+func writePaymentsUsage(w io.Writer) {
+	fmt.Fprintln(w, "usage:")
+	fmt.Fprintln(w, "  snailmail-admin payments order-attempts backfill [--dry-run|--apply] [--limit N]")
+}
+
+func writePaymentOrderAttemptsUsage(w io.Writer) {
+	fmt.Fprintln(w, "usage:")
+	fmt.Fprintln(w, "  snailmail-admin payments order-attempts backfill [--dry-run|--apply] [--limit N]")
+	fmt.Fprintln(w, "default mode is dry-run; pass --apply only after reviewing the report")
 }
 
 func parseSubmissionStatuses(raw string) ([]domain.FulfillmentSubmissionStatus, error) {
@@ -467,6 +537,43 @@ func writeProviderInspection(w io.Writer, inspection app.FulfillmentProviderInsp
 	fmt.Fprintf(w, "provider_inspection_status: %s\n", emptyDash(string(inspection.Status)))
 	fmt.Fprintf(w, "provider_inspection_checked_at: %s\n", emptyDash(inspection.CheckedAt))
 	fmt.Fprintf(w, "provider_inspection_message: %s\n", emptyDash(inspection.Message))
+}
+
+func writeOrderAttemptBackfillReport(w io.Writer, report app.OrderAttemptBackfillReport) {
+	mode := "dry-run"
+	if report.Apply {
+		mode = "apply"
+	}
+	fmt.Fprintf(w, "mode: %s\n", mode)
+	fmt.Fprintf(w, "payment_intents_scanned: %d\n", report.PaymentIntentsScanned)
+	fmt.Fprintf(w, "groups_scanned: %d\n", report.GroupsScanned)
+	fmt.Fprintf(w, "orders_existing: %d\n", report.OrdersExisting)
+	fmt.Fprintf(w, "orders_to_create: %d\n", report.OrdersToCreate)
+	fmt.Fprintf(w, "orders_created: %d\n", report.OrdersCreated)
+	fmt.Fprintf(w, "orders_to_update: %d\n", report.OrdersToUpdate)
+	fmt.Fprintf(w, "orders_updated: %d\n", report.OrdersUpdated)
+	fmt.Fprintf(w, "attempts_existing: %d\n", report.AttemptsExisting)
+	fmt.Fprintf(w, "attempts_to_create: %d\n", report.AttemptsToCreate)
+	fmt.Fprintf(w, "attempts_created: %d\n", report.AttemptsCreated)
+	fmt.Fprintf(w, "attempts_to_update: %d\n", report.AttemptsToUpdate)
+	fmt.Fprintf(w, "attempts_updated: %d\n", report.AttemptsUpdated)
+	fmt.Fprintf(w, "issues: %d\n", len(report.Issues))
+	if len(report.Issues) == 0 {
+		return
+	}
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "SEVERITY\tCODE\tPAYMENT_INTENT\tORDER\tATTEMPT\tMESSAGE")
+	for _, issue := range report.Issues {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n",
+			issue.Severity,
+			issue.Code,
+			emptyDash(string(issue.PaymentIntentID)),
+			emptyDash(string(issue.MailOrderID)),
+			emptyDash(string(issue.PaymentAttemptID)),
+			issue.Message,
+		)
+	}
+	_ = tw.Flush()
 }
 
 func operatorNote(submission domain.FulfillmentSubmission) string {

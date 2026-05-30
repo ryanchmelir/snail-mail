@@ -294,15 +294,27 @@ populated for the future read-model flip.
 ## Migration Strategy
 
 The foundation migration has completed step 1, and new checkout/webhook writes
-now perform step 7 for forward traffic. Existing historical rows still need a
-separate backfill before reads can flip.
+now perform step 7 for forward traffic. Historical backfill now has a safe
+operator path:
+
+```text
+snailmail-admin payments order-attempts backfill --dry-run
+snailmail-admin payments order-attempts backfill --apply
+```
+
+Dry-run is the default. The command reports scanned legacy rows, order/attempt
+creates and updates, and blocking consistency issues before any write occurs.
+Read paths should still stay on legacy payment intents until the downstream
+foreign-key and read-model flips below are complete.
 
 1. Add `mail_orders` and `payment_attempts` alongside existing tables.
 2. Backfill one order per existing `(user_id, letter_id, rendered_artifact_id)`
    group, preserving the existing artifact hash, page count, currency, and
-   amount.
+   amount. This is implemented as an operator dry-run/apply command.
 3. Backfill one payment attempt per existing `payment_intents` row, ordered by
-   creation time inside each order.
+   creation time inside each order. Older unpaid rows become explicit
+   `superseded` attempts pointing at the paid attempt when present, otherwise
+   the latest attempt.
 4. Backfill `checkout_links.payment_attempt_id`, keeping
    `checkout_links.payment_intent_id` during transition.
 5. Backfill `payment_events.payment_attempt_id` and later `mail_order_id`.
@@ -334,5 +346,6 @@ separate backfill before reads can flip.
 - Where should tax, postage, discount, and shipping breakdowns live once pricing
   moves beyond one total amount?
 - How long should unpaid orders remain retryable after all attempts expire?
-- Should backfill preserve old `payment_intents.id` values as
-  `payment_attempts.id`, or map them through a legacy reference column?
+- Should later audit tables preserve old `payment_intents.id` values as
+  explicit legacy references on `payment_attempts`, or is provider/idempotency
+  lookup sufficient during the transition?

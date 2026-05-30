@@ -662,6 +662,36 @@ func (s *Store) ListPaymentIntents(ctx context.Context, userID domain.UserID) ([
 	return intents, nil
 }
 
+func (s *Store) ListPaymentIntentsForBackfill(ctx context.Context) ([]domain.PaymentIntent, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	intents := make([]domain.PaymentIntent, 0, len(s.paymentIntents))
+	for _, intent := range s.paymentIntents {
+		intents = append(intents, intent)
+	}
+	sort.Slice(intents, func(i, j int) bool {
+		if intents[i].UserID != intents[j].UserID {
+			return intents[i].UserID < intents[j].UserID
+		}
+		if intents[i].LetterID != intents[j].LetterID {
+			return intents[i].LetterID < intents[j].LetterID
+		}
+		if intents[i].ArtifactID != intents[j].ArtifactID {
+			return intents[i].ArtifactID < intents[j].ArtifactID
+		}
+		if intents[i].CreatedAt.Equal(intents[j].CreatedAt) {
+			return intents[i].ID < intents[j].ID
+		}
+		return intents[i].CreatedAt.Before(intents[j].CreatedAt)
+	})
+	return intents, nil
+}
+
 func (s *Store) GetPaymentIntentByIdempotencyKey(ctx context.Context, userID domain.UserID, idempotencyKey string) (domain.PaymentIntent, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.PaymentIntent{}, err

@@ -42,6 +42,7 @@ type Store interface {
 	CreatePaymentIntent(ctx context.Context, intent domain.PaymentIntent) (domain.PaymentIntent, error)
 	GetPaymentIntent(ctx context.Context, id domain.PaymentIntentID) (domain.PaymentIntent, error)
 	ListPaymentIntents(ctx context.Context, userID domain.UserID) ([]domain.PaymentIntent, error)
+	ListPaymentIntentsForBackfill(ctx context.Context) ([]domain.PaymentIntent, error)
 	GetPaymentIntentByIdempotencyKey(ctx context.Context, userID domain.UserID, idempotencyKey string) (domain.PaymentIntent, error)
 	GetPaymentIntentByProviderIntent(ctx context.Context, provider string, providerIntentID string) (domain.PaymentIntent, error)
 	GetPaymentIntentByProviderReference(ctx context.Context, provider string, providerReferenceID string) (domain.PaymentIntent, error)

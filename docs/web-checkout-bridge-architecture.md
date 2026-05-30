@@ -202,8 +202,10 @@ Rules:
   from payment-row-as-attempt to an explicit order/payment-attempt model.
   The current design proposal lives in
   `docs/order-payment-attempt-schema-design.md`; the schema foundation and
-  forward dual-write exist, but payment status and checkout-link reads still use
-  legacy payment intents.
+  forward dual-write exist, and historical backfill is available through
+  `snailmail-admin payments order-attempts backfill`. Payment status and
+  checkout-link reads still use legacy payment intents until the read-model
+  flip.
 
 ## Token Policy
 
