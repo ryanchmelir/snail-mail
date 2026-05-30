@@ -78,11 +78,14 @@ contacts persist across reconnects.
 8. Reconnect or start a fresh session with the same SSH identity.
 9. Start Write again and navigate to recipient.
 10. Expect the saved recipient to be visible without recreating it.
-11. Press `tab` to focus the saved-recipient picker.
+11. Press right arrow to focus the saved-recipient picker.
 12. Expect the saved-recipient panel title/row marker and footer to show that
     the picker is focused.
 13. Press `enter` on the selected saved recipient.
 14. Expect name and address to populate cleanly.
+15. Repeat with focus on the recipient address field: right arrow should enter
+    the saved-recipient picker, and left arrow or `esc` should return to the
+    address field without applying a recipient.
 
 ## Address Book Reuse
 
@@ -132,8 +135,8 @@ contract yet. The required backend contract is:
 ## Over-Capacity Lists
 
 1. Save at least six recipients for the same SSH account.
-2. In Write recipient compose, use down arrow until the sixth saved recipient is
-   selected.
+2. In Write recipient compose, press right arrow to focus saved recipients, then
+   use down arrow until the sixth saved recipient is selected.
 3. Expect the selected recipient to remain visible, with an `↑` cue for earlier
    rows.
 4. Press `a`, select `address book` in the Account menu, and press `enter` or

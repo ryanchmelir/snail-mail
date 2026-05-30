@@ -631,9 +631,11 @@ false promises:
   level and editable preferences without implying an invite-only product.
 - Saved recipients: recipient compose can save the current recipient via
   `ContactService.SaveFromDraft`, Account shows the durable address book, and
-  saved recipients can be applied from compose after the user explicitly tabs
-  into the saved-recipient picker, or reused from Account. There is visible list
-  windowing for over-capacity address books. Repeated saves of the same
+  saved recipients can be used from compose only after the user explicitly
+  moves right into the saved-recipient picker, or reused from Account. `tab`
+  stays within the manual recipient fields, and left/esc returns from the
+  picker to the form without applying anything. There is visible list windowing
+  for over-capacity address books. Repeated saves of the same
   normalized recipient are treated as already saved in the TUI. Account can edit
   a selected recipient through `ContactService.SaveContact` with the
   existing contact ID. Delete is intentionally not wired yet because there is no
@@ -663,7 +665,9 @@ false promises:
   Sender back navigation, removed `tab` as the letter-body preview command, and
   dropped the noisy payment-screen `enter close` footer action. Account-origin
   payment surfaces now use `esc account` and return to Account instead of
-  Review. The planned Account navigation polish now uses one active Account
+  Review. Recipient compose now keeps `tab` on manual fields and uses
+  right/left for the saved-recipient picker boundary. The planned Account
+  navigation polish now uses one active Account
   focus at a time: menu selection, address-book list, recent-mail list, or one
   detail view. Account footers stay local and hide repeated global `w write` /
   `q quit` labels while preserving those shortcuts.

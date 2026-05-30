@@ -14,6 +14,9 @@
   address validation/canonicalization as satisfied while keeping live sends
   blocked on validation cost observability, exact-commit preflight, alert
   posture, and principal/product approval.
+- Updated recipient compose navigation so saved recipients are entered with
+  explicit right-arrow focus, `tab` stays on manual fields, and focused picker
+  copy uses `enter use recipient`.
 
 ## 2026-05-29
 

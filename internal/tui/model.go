@@ -159,6 +159,7 @@ type Model struct {
 	previewScroll   int
 	senderField     int
 	recipientField  int
+	recipientReturn int
 	selectedOrder   int
 	selectedContact int
 	accountFocus    accountFocus
@@ -776,7 +777,7 @@ func (m *Model) recipientActions() []tuiAction {
 				}
 				return nil
 			}),
-			action("enter apply", []string{"enter"}, func(m *Model, _ string) tea.Cmd {
+			action("enter use recipient", []string{"enter"}, func(m *Model, _ string) tea.Cmd {
 				m.applySelectedContact()
 				return nil
 			}),
@@ -784,53 +785,68 @@ func (m *Model) recipientActions() []tuiAction {
 				m.focusRecipientAddress()
 				return nil
 			}),
-			action("shift+tab name", []string{"shift+tab"}, func(m *Model, _ string) tea.Cmd {
-				m.focusRecipientName()
+			action("left/esc form", []string{"left", "h", "esc", "shift+tab"}, func(m *Model, _ string) tea.Cmd {
+				m.focusRecipientReturn()
 				return nil
 			}),
 		)
 	} else if m.recipientField == recipientFieldAddress {
 		actions = append(actions,
-			action("tab/ctrl+n letter", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+			action("tab/shift+tab name", []string{"tab", "shift+tab"}, func(m *Model, _ string) tea.Cmd {
+				m.focusRecipientName()
+				return nil
+			}),
+			action("ctrl+n letter", []string{"ctrl+n"}, func(m *Model, _ string) tea.Cmd {
 				m.next()
 				return nil
 			}),
 			action("enter newline", nil, nil),
 		)
+		if m.savedRecipientPickerAvailable() {
+			actions = append(actions, action("right saved", []string{"right", "l"}, func(m *Model, _ string) tea.Cmd {
+				m.focusSavedRecipients()
+				return nil
+			}))
+		}
 	} else {
 		actions = append(actions,
-			action("enter address", []string{"enter"}, func(m *Model, _ string) tea.Cmd {
+			action("enter/tab address", []string{"enter", "tab"}, func(m *Model, _ string) tea.Cmd {
 				m.next()
 				return nil
 			}),
 		)
-		if m.editingContact == "" && len(m.accountContacts) > 0 {
+		if m.savedRecipientPickerAvailable() {
 			actions = append(actions,
-				action("tab saved", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
+				action("right saved", []string{"right", "l"}, func(m *Model, _ string) tea.Cmd {
 					m.focusSavedRecipients()
 					return nil
 				}),
-				action("ctrl+n address", []string{"ctrl+n"}, func(m *Model, _ string) tea.Cmd {
-					m.next()
-					return nil
-				}),
 			)
-		} else {
-			actions = append(actions, action("tab address", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
-				m.next()
-				return nil
-			}))
 		}
+		actions = append(actions, action("ctrl+n address", []string{"ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+			m.next()
+			return nil
+		}))
 	}
 	if m.recipientSaveAvailable() {
 		actions = append(actions, m.saveRecipientAction())
 	}
-	actions = append(actions,
-		action("esc back", []string{"esc", "shift+tab", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
+	if m.recipientField == recipientFieldName {
+		actions = append(actions, action("esc/shift+tab back", []string{"esc", "shift+tab", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
 			m.back()
 			return nil
-		}),
-	)
+		}))
+	} else if m.recipientField == recipientFieldAddress {
+		actions = append(actions, action("esc back", []string{"esc", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
+			m.back()
+			return nil
+		}))
+	} else {
+		actions = append(actions, hiddenAction([]string{"ctrl+p"}, func(m *Model, _ string) tea.Cmd {
+			m.back()
+			return nil
+		}))
+	}
 	return actions
 }
 
@@ -1246,9 +1262,24 @@ func (m *Model) focusRecipientAddress() {
 }
 
 func (m *Model) focusSavedRecipients() {
+	if m.recipientField == recipientFieldName || m.recipientField == recipientFieldAddress {
+		m.recipientReturn = m.recipientField
+	}
 	m.recipientField = recipientFieldSaved
 	m.toName.Blur()
 	m.address.Blur()
+}
+
+func (m *Model) focusRecipientReturn() {
+	if m.recipientReturn == recipientFieldAddress {
+		m.focusRecipientAddress()
+		return
+	}
+	m.focusRecipientName()
+}
+
+func (m *Model) savedRecipientPickerAvailable() bool {
+	return m.editingContact == "" && len(m.accountContacts) > 0
 }
 
 func (m *Model) sessionText() string {
@@ -1270,6 +1301,7 @@ func (m *Model) next() {
 		m.senderField = senderFieldName
 		m.blurInputs()
 		m.recipientField = recipientFieldName
+		m.recipientReturn = recipientFieldName
 		m.refreshContacts()
 		m.toName.Focus()
 	case stepTo:
@@ -1430,11 +1462,12 @@ func (m *Model) savedContactListText() string {
 	if len(m.accountContacts) > 0 {
 		if m.recipientField == recipientFieldSaved {
 			lines = append(lines,
-				m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("enter apply selected"),
+				m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("enter use recipient"),
 				m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("up/down choose"),
+				m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("left returns to form"),
 			)
 		} else {
-			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("tab to choose saved recipient"))
+			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("right to choose saved recipient"))
 		}
 	}
 	if m.recipientSaveAvailable() {
@@ -2946,6 +2979,7 @@ func (m *Model) editSelectedContact() {
 	m.clearRecipientValidation()
 	m.editingContact = contact.ID
 	m.recipientField = recipientFieldName
+	m.recipientReturn = recipientFieldName
 	m.returnStep = stepAccount
 	m.step = stepTo
 	m.focusForStep()
@@ -3665,6 +3699,7 @@ func (m *Model) startFreshDraft() {
 	m.fulfillmentView = app.FulfillmentStatusView{}
 	m.senderField = senderFieldName
 	m.recipientField = recipientFieldName
+	m.recipientReturn = recipientFieldName
 	m.previewPage = 0
 	m.previewScroll = 0
 	m.showRawCheckout = false
@@ -4006,10 +4041,12 @@ func (m *Model) back() {
 	case stepAddress:
 		m.step = stepTo
 		m.recipientField = recipientFieldAddress
+		m.recipientReturn = recipientFieldAddress
 		m.focusForStep()
 	case stepBody:
 		m.step = stepTo
 		m.recipientField = recipientFieldAddress
+		m.recipientReturn = recipientFieldAddress
 		m.focusForStep()
 	case stepPreview:
 		m.step = stepBody

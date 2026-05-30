@@ -69,19 +69,20 @@ Remaining follow-up:
 
 ## Saved Recipient Picker
 
-The current recipient compose flow improved by requiring explicit picker focus,
-but `tab` moving from name to saved recipients to address may still feel odd.
+Implemented direction:
 
-Open question for TUI/UX:
+- `tab` and `shift+tab` stay within the manual recipient fields.
+- Right arrow intentionally enters the saved-recipient picker when contacts
+  exist.
+- Left arrow, `esc`, or `shift+tab` returns from the picker to the field that
+  opened it.
+- The picker shows no active row or `enter` action until it has explicit focus.
+- The focused picker says `enter use recipient`, not `enter apply`.
 
-- Should `tab` stay within manual-entry fields, while right/left moves between
-  manual entry and saved-recipient picker?
-- If arrow keys are used to move into the picker, preserve normal left/right
-  movement inside text inputs while those inputs are focused.
+Watch in manual QA:
 
-The key contract matters more than the exact choice: `enter` and `tab` should
-not mean "next" in one place and "jump to side panel" in another unless the
-focus model makes that obvious.
+- Arrow-key entry into the picker should feel intentional and should not make
+  ordinary text editing feel brittle.
 
 ## Internal IDs And Dev Strings
 

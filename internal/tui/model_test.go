@@ -1092,9 +1092,9 @@ func TestComposeCanSaveRecipientAndReuseInNewSession(t *testing.T) {
 		t.Fatalf("new session recipient compose should show saved recipient: %q", view)
 	}
 
-	updateForTest(t, nextSession, controlKey(tea.KeyTab))
+	updateForTest(t, nextSession, controlKey(tea.KeyRight))
 	if nextSession.recipientField != recipientFieldSaved {
-		t.Fatalf("tab should focus saved-recipient picker, got %d", nextSession.recipientField)
+		t.Fatalf("right should focus saved-recipient picker, got %d", nextSession.recipientField)
 	}
 	updateForTest(t, nextSession, controlKey(tea.KeyEnter))
 	if got := nextSession.toName.Value(); got != "Anne Chmelir" {
@@ -1131,9 +1131,9 @@ func TestSavedRecipientPickerWindowsSelectedContact(t *testing.T) {
 	m.toName.Focus()
 	m.refreshContacts()
 
-	updateForTest(t, m, controlKey(tea.KeyTab))
+	updateForTest(t, m, controlKey(tea.KeyRight))
 	if m.recipientField != recipientFieldSaved {
-		t.Fatalf("tab should focus saved-recipient picker, got %d", m.recipientField)
+		t.Fatalf("right should focus saved-recipient picker, got %d", m.recipientField)
 	}
 	for range 5 {
 		updateForTest(t, m, controlKey(tea.KeyDown))
@@ -1575,7 +1575,7 @@ func TestRecipientCanSelectSavedAddressDuringCompose(t *testing.T) {
 	if view := m.View(); !strings.Contains(view, "saved recipients") || !strings.Contains(view, "Grace Hopper") {
 		t.Fatalf("recipient view missing saved contacts: %q", view)
 	}
-	if view := m.View(); !strings.Contains(view, "tab saved") || !strings.Contains(view, "tab to choose saved recipient") || strings.Contains(view, "enter apply selected") || strings.Contains(view, "› Grace Hopper") {
+	if view := m.View(); !strings.Contains(view, "right saved") || !strings.Contains(view, "right to choose saved recipient") || strings.Contains(view, "enter use recipient") || strings.Contains(view, "› Grace Hopper") {
 		t.Fatalf("recipient view should show saved contacts without making them actionable: %q", view)
 	}
 
@@ -1588,9 +1588,22 @@ func TestRecipientCanSelectSavedAddressDuringCompose(t *testing.T) {
 	}
 	m.focusRecipientName()
 	updateForTest(t, m, controlKey(tea.KeyTab))
-	if view := m.View(); !strings.Contains(view, "› saved recipients") || !strings.Contains(view, "enter apply selected") || !strings.Contains(view, "› Grace Hopper") {
-		t.Fatalf("focused saved-recipient picker should expose apply action: %q", view)
+	if m.recipientField != recipientFieldAddress {
+		t.Fatalf("tab from name field should focus address, got %d", m.recipientField)
 	}
+	updateForTest(t, m, controlKey(tea.KeyShiftTab))
+	if m.recipientField != recipientFieldName {
+		t.Fatalf("shift+tab from address should focus name, got %d", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	if view := m.View(); !strings.Contains(view, "› saved recipients") || !strings.Contains(view, "enter use recipient") || !strings.Contains(view, "› Grace Hopper") {
+		t.Fatalf("focused saved-recipient picker should expose use action: %q", view)
+	}
+	updateForTest(t, m, controlKey(tea.KeyLeft))
+	if m.recipientField != recipientFieldName {
+		t.Fatalf("left from picker should return to previous field, got %d", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyRight))
 	updateForTest(t, m, controlKey(tea.KeyEnter))
 	if got := m.toName.Value(); got != "Grace Hopper" {
 		t.Fatalf("selected contact name = %q, want Grace Hopper", got)
@@ -1632,16 +1645,53 @@ func TestSavedAddressRequiresPickerFocusBeforeEnterApplies(t *testing.T) {
 		t.Fatalf("enter from name should preserve typed value, got %q", got)
 	}
 	if got := m.address.Value(); strings.Contains(got, "123 Main St") {
-		t.Fatalf("enter from name should not apply selected saved address, got %q", got)
+		t.Fatalf("enter from name should not use selected saved address, got %q", got)
 	}
-	m.focusRecipientName()
+	if m.recipientField != recipientFieldAddress {
+		t.Fatalf("enter from name should focus address, got %d", m.recipientField)
+	}
 	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.recipientField != recipientFieldName {
+		t.Fatalf("tab from address should return to name, got %d", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyCtrlN))
+	if m.recipientField != recipientFieldAddress {
+		t.Fatalf("ctrl+n from name should focus address, got %d", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyShiftTab))
+	if m.recipientField != recipientFieldName {
+		t.Fatalf("shift+tab from address should focus name, got %d", m.recipientField)
+	}
+
+	m.focusRecipientName()
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	if m.recipientField != recipientFieldSaved {
+		t.Fatalf("right from name should focus saved-recipient picker, got %d", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyLeft))
+	if m.recipientField != recipientFieldName {
+		t.Fatalf("left from picker should return to name, got %d", m.recipientField)
+	}
+	m.focusRecipientAddress()
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	if m.recipientField != recipientFieldSaved {
+		t.Fatalf("right from address should focus saved-recipient picker, got %d", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyShiftTab))
+	if m.recipientField != recipientFieldAddress {
+		t.Fatalf("shift+tab from picker should return to address, got %d", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyRight))
 	updateForTest(t, m, controlKey(tea.KeyEnter))
 	if got := m.toName.Value(); got != "Grace Hopper" {
-		t.Fatalf("enter from picker should apply selected saved contact, got name %q", got)
+		t.Fatalf("enter from picker should use selected saved contact, got name %q", got)
 	}
 	if got := m.address.Value(); !strings.Contains(got, "123 Main St") {
-		t.Fatalf("enter from picker should apply selected saved address, got %q", got)
+		t.Fatalf("enter from picker should use selected saved address, got %q", got)
+	}
+	updateForTest(t, m, controlKey(tea.KeyCtrlN))
+	if m.step != stepBody {
+		t.Fatalf("ctrl+n from address should continue to letter body, got %v", m.step)
 	}
 }
 
