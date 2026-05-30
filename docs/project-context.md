@@ -351,6 +351,18 @@ Slice 7C: checkout attempt read-model foundation.
 - Kept the bridge small: no account pages, receipt pages, or marketing site in
   the checkout branch.
 
+Slice 7D: order/payment-attempt design.
+
+- Added `docs/order-payment-attempt-schema-design.md` as a design-only proposal
+  for splitting the current payment-row retry model into a durable
+  `MailOrder` plus `PaymentAttempt` boundary.
+- Proposed that orders own the letter/artifact/price/final payment outcome,
+  while attempts own one provider checkout session and one checkout link.
+- Documented the intended service changes for checkout orchestration, retry,
+  token resolution, Stripe webhooks, payment status reads, and fulfillment
+  queueing.
+- Deferred migrations and runtime implementation until the model is aligned.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
@@ -377,8 +389,10 @@ false promises:
 - Payment retry: failed, canceled, and expired checkout attempts expose `p retry`
   in the checkout screen. The TUI calls the app retry boundary only; provider
   and storage details stay outside the terminal layer. Retry history is now
-  grouped into an app read model over payment rows; a dedicated order and
-  payment-attempt schema can make this durable for public scale.
+  grouped into an app read model over payment rows. The explicit order and
+  payment-attempt model is drafted in
+  `docs/order-payment-attempt-schema-design.md`, but migrations are deliberately
+  deferred pending alignment.
 - Checkout URL UX: the TUI now presents first-party short URLs backed by
   token-specific Stripe return URLs, uses optional OSC 52 copy and OSC 8
   hyperlink enhancements, and keeps raw provider URLs behind an explicit
@@ -418,6 +432,8 @@ Current downstream role split:
 - Keep checkout orchestration focused on the bridge and retry attempt model;
   account/receipt history can consume the checkout attempt read model later
   without expanding `/pay/{token}` into a full website.
+- Align on the explicit order/payment-attempt schema before adding migrations
+  or hardening account/receipt history.
 - Keep extending TUI final-send/status surfaces through app read models only;
   do not add storage or provider calls to the TUI.
 - Add worker loop cadence before always-on deployment.
