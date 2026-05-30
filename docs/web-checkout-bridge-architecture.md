@@ -198,15 +198,17 @@ Rules:
   `expired` attempts in the read model.
 - The TUI and `/pay/{token}` pages should consume this same app read model so
   canceled, expired, superseded, processing, and paid states tell one story.
-- This remains low-volume-launch scale. Before public account history/support tooling, move
-  from payment-row-as-attempt to an explicit order/payment-attempt model.
-  The current design proposal lives in
+- This remains low-volume-launch scale. Before public account history/support
+  tooling, move from payment-row-as-attempt to an explicit
+  order/payment-attempt model. The current design proposal lives in
   `docs/order-payment-attempt-schema-design.md`; the schema foundation and
   forward dual-write exist, and historical backfill is available through
   `snailmail-admin payments order-attempts backfill`. Payment status and
-  checkout-link reads still use legacy payment intents until the read-model
-  flip. Operators should use `docs/order-attempt-backfill-rollout.md` for the
-  dry-run/apply rollout checklist.
+  checkout-link reads still use legacy payment intents until the controlled
+  read-model flip. Operators should use
+  `docs/order-attempt-backfill-rollout.md` for the dry-run/apply rollout
+  checklist and `docs/payment-read-model-flip-plan-2026-05-30.md` for the
+  read-flip criteria.
 
 ## Token Policy
 

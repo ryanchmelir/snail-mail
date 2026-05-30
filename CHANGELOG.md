@@ -4,6 +4,11 @@
 
 ### Added
 
+- Added `docs/payment-read-model-flip-plan-2026-05-30.md` to define the
+  controlled Web Checkout payment read-model flip plan: staging proof evidence,
+  remaining legacy `payment_intents` dependencies, target `MailOrder` /
+  `PaymentAttempt` reads, affected surfaces, dry-run/apply gates, rollback,
+  observability, and exact flip criteria.
 - Added a redacted Fly staging Stripe checkout/webhook proof rerun report:
   public SSH, first-party `/pay` redirect, and Stripe test Checkout succeeded,
   but the proof stopped because the expected staging Stripe webhook endpoint is
