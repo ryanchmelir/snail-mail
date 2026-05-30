@@ -30,6 +30,10 @@
   cost source/date, `--lob-unit-cost-cents 5` launch command posture, pilot
   stop thresholds for excessive address checks, and the still-pending real
   Postgres contract follow-up.
+- Added `docs/address-validation-cost-reuse-readiness-audit-2026-05-30.md` to
+  audit saved-recipient validation reuse, return-address validation posture,
+  provider-spending paths, cache/staleness rules, and the preconditions for
+  switching address validation from fake to Lob.
 - Added `docs/address-validation-usage-observability.md` with the operator
   command, cost controls, no-background-validation contract, and Lob test-mode
   deliverability caveat.

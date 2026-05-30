@@ -87,6 +87,8 @@ checked off.
   provider calls and show checked/needs-check state honestly.
 - [x] Validation request counts and outcomes are observable before public launch,
   without logging full addresses.
+- [x] Address validation cost/reuse readiness audit is recorded in
+  `docs/address-validation-cost-reuse-readiness-audit-2026-05-30.md`.
 - [x] Address autocomplete is either explicitly out of scope or separately
   approved with pricing/rate-limit awareness.
 
