@@ -1933,6 +1933,7 @@ func TestEnterFromReviewPersistsPaymentIntentForIdentifiedUser(t *testing.T) {
 	m.step = stepReview
 	fillCompleteDraft(m)
 	m.sendReview = m.buildSendReview()
+	previewReference := previewMailReference(m.sendReview.Preview.Artifact)
 
 	updateForTest(t, m, controlKey(tea.KeyEnter))
 	if m.step != stepSent {
@@ -1951,6 +1952,9 @@ func TestEnterFromReviewPersistsPaymentIntentForIdentifiedUser(t *testing.T) {
 	}
 	if view := m.View(); !strings.Contains(view, "Reference: mail_") || strings.Contains(view, "Stored:") || strings.Contains(view, string(m.checkoutReview.StoredPaymentIntent.ID)) {
 		t.Fatalf("sent view should show a customer reference, not stored payment id: %q", view)
+	}
+	if got := m.currentMailReference(); got != previewReference {
+		t.Fatalf("mail reference changed after checkout = %q, want preview reference %q", got, previewReference)
 	}
 }
 

@@ -3357,11 +3357,11 @@ func previewMailReference(artifact render.Artifact) string {
 func paymentReference(payment app.PaymentStatusView) string {
 	return customerReference(
 		"mail",
+		payment.PaymentIntent.ArtifactHash,
+		string(payment.PaymentIntent.ArtifactID),
 		string(payment.Letter.ID),
 		string(payment.PaymentIntent.LetterID),
 		string(payment.PaymentIntent.ID),
-		string(payment.PaymentIntent.ArtifactID),
-		payment.PaymentIntent.ArtifactHash,
 	)
 }
 
@@ -3369,30 +3369,34 @@ func (m *Model) currentMailReference() string {
 	intent := m.currentPaymentIntent()
 	return customerReference(
 		"mail",
+		intent.ArtifactHash,
+		m.checkoutReview.StoredPaymentIntent.ArtifactHash,
+		m.paymentStatus.PaymentIntent.ArtifactHash,
+		m.checkoutReview.Artifact.ContentHash,
+		m.draftPreview().Artifact.ContentHash,
 		string(m.paymentStatus.Letter.ID),
 		string(m.paymentStatus.PaymentIntent.LetterID),
 		string(m.checkoutReview.Letter.ID),
 		string(m.checkoutReview.StoredPaymentIntent.LetterID),
 		string(m.checkoutReview.StoredPaymentIntent.ID),
 		intent.ID,
-		intent.ArtifactHash,
-		m.draftPreview().Artifact.ContentHash,
 	)
 }
 
 func customerReference(prefix string, values ...string) string {
-	seedParts := make([]string, 0, len(values))
+	seed := ""
 	for _, value := range values {
 		value = strings.TrimSpace(value)
 		if value != "" {
-			seedParts = append(seedParts, value)
+			seed = value
+			break
 		}
 	}
-	if len(seedParts) == 0 {
+	if seed == "" {
 		return prefix + "_PENDING"
 	}
 	hash := fnv.New32a()
-	_, _ = hash.Write([]byte(strings.Join(seedParts, "|")))
+	_, _ = hash.Write([]byte(seed))
 	code := strings.ToUpper(strconv.FormatUint(uint64(hash.Sum32()), 36))
 	if len(code) > 5 {
 		code = code[:5]
