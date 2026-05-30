@@ -70,6 +70,8 @@ checked off.
 - [x] Real Lob Address Verification calls happen only on explicit
   user/operator validation actions; autosave, reconnect, preview rendering,
   checkout, account display, fulfillment, and polling reuse snapshots only.
+- [x] Saved recipients reuse approved matching validation metadata without
+  provider calls and show checked/needs-check state honestly.
 - [x] Validation request counts and outcomes are observable before public launch,
   without logging full addresses.
 - [x] Address autocomplete is either explicitly out of scope or separately

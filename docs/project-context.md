@@ -579,6 +579,21 @@ Slice A7: address validation cost and usage observability.
   `docs/address-validation-usage-observability.md`, including that Lob test
   mode verifies request shape rather than real deliverability.
 
+Slice A8: saved-recipient validation reuse.
+
+- Added recipient-validation metadata to saved contacts: approved validation
+  ID, checked timestamp, and a hashed fingerprint for the canonical saved
+  name/address.
+- `app.ContactService` can attach an already-approved matching recipient
+  validation to a saved contact and clears metadata on normal saved-recipient
+  edits.
+- Applying a checked saved recipient hydrates the existing
+  `AddressValidationService` review model from the durable snapshot, so checkout
+  can reuse the approval without a provider call.
+- The SSH saved-recipient picker and Account address-book detail surfaces now
+  label saved recipients as `checked` or `needs check` from stored metadata.
+- No autocomplete or passive/background Lob validation was introduced.
+
 Slice F-live-readiness-audit: recipient canonicalization review.
 
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against
@@ -685,11 +700,12 @@ false promises:
 - Address validation: fake and Lob provider adapters, persisted snapshots,
   app-layer checkout/fulfillment gates, recipient TUI validation/approval,
   approved correction canonicalization, return-address account
-  validation/approval, and aggregate usage/cost observability exist. Remaining
-  product gaps are address autocomplete as a separate paid-product decision and
-  broader live-send verification. Normal TUI copy should describe this as an
-  address check with `check address` / `use address` actions; avoid exposing
-  validation, approval, snapshot, or provider terminology on customer surfaces.
+  validation/approval, aggregate usage/cost observability, and saved-recipient
+  validation reuse exist. Remaining product gaps are address autocomplete as a
+  separate paid-product decision and broader live-send verification. Normal TUI
+  copy should describe this as an address check with `check address` /
+  `use address` actions; avoid exposing validation, approval, snapshot, or
+  provider terminology on customer surfaces.
 - Checkout/payment navigation: Checkout is not a true top-level tab. Payment is
   contextual to a completed draft, active payment attempt, or relevant Account
   order. Ambient `c checkout` behavior has been removed from the TUI nav and

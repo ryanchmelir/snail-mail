@@ -9,6 +9,10 @@
   `snailmail-admin address validations usage` for provider/purpose/outcome
   counts and operator-supplied Lob spend estimates without printing full
   addresses.
+- Added saved-recipient validation reuse: contacts can store an approved
+  validation ID, checked timestamp, and hashed canonical-address fingerprint;
+  the TUI shows checked/needs-check states and reuses checked saved recipients
+  without passive Lob calls.
 - Added `docs/address-validation-usage-observability.md` with the operator
   command, cost controls, no-background-validation contract, and Lob test-mode
   deliverability caveat.

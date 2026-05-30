@@ -888,6 +888,73 @@ func TestAccountAddressBookCanUseSavedRecipient(t *testing.T) {
 	}
 }
 
+func TestAccountAddressBookReusesCheckedSavedRecipient(t *testing.T) {
+	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	addressValidation := app.NewAddressValidationService(store, provider)
+	contacts := app.NewContactService(store)
+
+	validation, err := addressValidation.ValidateRecipientAddress(context.Background(), user.ID, "Checked Recipient", domain.NewAddress("123 Main St\nArlington, VA 22201"), "US")
+	if err != nil {
+		t.Fatalf("validate recipient: %v", err)
+	}
+	validation, err = addressValidation.ApproveAddressValidation(context.Background(), user.ID, validation.ID)
+	if err != nil {
+		t.Fatalf("approve recipient: %v", err)
+	}
+	canonical, ok := app.ApprovedCanonicalAddress(validation)
+	if !ok {
+		t.Fatal("approved validation should produce canonical address")
+	}
+	if _, err := contacts.SaveContact(context.Background(), user.ID, "", app.ContactInput{
+		Name:                canonical.Name,
+		Address:             canonical.Address.String(),
+		AddressValidationID: validation.ID,
+	}); err != nil {
+		t.Fatalf("save checked contact: %v", err)
+	}
+	if _, err := contacts.SaveContact(context.Background(), user.ID, "", app.ContactInput{
+		Name:    "Needs Check",
+		Address: "456 New St\nArlington, VA 22201",
+	}); err != nil {
+		t.Fatalf("save unchecked contact: %v", err)
+	}
+	if provider.calls != 1 {
+		t.Fatalf("setup provider calls = %d, want 1 explicit validation", provider.calls)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithContactService(contacts),
+		WithAddressValidationService(addressValidation),
+	)
+
+	openAccountMenuSection(t, m, accountSectionRecipients)
+	view := m.View()
+	if !strings.Contains(view, "address check: checked") || !strings.Contains(view, "address check: needs check") {
+		t.Fatalf("address book should show checked and needs-check states: %q", view)
+	}
+	if provider.calls != 1 {
+		t.Fatalf("rendering saved recipients provider calls = %d, want no passive calls", provider.calls)
+	}
+
+	updateForTest(t, m, runeKey('u'))
+	if provider.calls != 1 {
+		t.Fatalf("using checked saved recipient provider calls = %d, want no new calls", provider.calls)
+	}
+	if !m.recipientAddressValidationReady() {
+		t.Fatalf("checked saved recipient should reuse approved validation: %#v", m.recipientValidation)
+	}
+	if m.recipientValidation.ValidationID != validation.ID {
+		t.Fatalf("reused validation id = %s, want %s", m.recipientValidation.ValidationID, validation.ID)
+	}
+}
+
 func TestAccountRecipientDetailNavigationIsLocal(t *testing.T) {
 	store := memory.NewStore()
 	user, err := store.CreateUser(context.Background())

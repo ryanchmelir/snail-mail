@@ -368,6 +368,7 @@ func (s *Store) SaveContact(ctx context.Context, contact domain.Contact) (domain
 	if err := ctx.Err(); err != nil {
 		return domain.Contact{}, err
 	}
+	normalizeContact(&contact)
 	if !contact.Valid() {
 		return domain.Contact{}, storage.ErrInvalidArgument
 	}
@@ -394,8 +395,8 @@ func (s *Store) SaveContact(ctx context.Context, contact domain.Contact) (domain
 	}
 	contact.UpdatedAt = now
 
-	s.contacts[contact.ID] = contact
-	return contact, nil
+	s.contacts[contact.ID] = cloneContact(contact)
+	return cloneContact(contact), nil
 }
 
 func (s *Store) GetContact(ctx context.Context, id domain.ContactID) (domain.Contact, error) {
@@ -410,7 +411,7 @@ func (s *Store) GetContact(ctx context.Context, id domain.ContactID) (domain.Con
 	if !ok {
 		return domain.Contact{}, storage.ErrNotFound
 	}
-	return contact, nil
+	return cloneContact(contact), nil
 }
 
 func (s *Store) ListContacts(ctx context.Context, userID domain.UserID) ([]domain.Contact, error) {
@@ -431,7 +432,7 @@ func (s *Store) ListContacts(ctx context.Context, userID domain.UserID) ([]domai
 	var contacts []domain.Contact
 	for _, contact := range s.contacts {
 		if contact.UserID == userID {
-			contacts = append(contacts, contact)
+			contacts = append(contacts, cloneContact(contact))
 		}
 	}
 	sort.Slice(contacts, func(i, j int) bool {
@@ -2408,6 +2409,16 @@ func normalizeAddressValidation(validation *domain.AddressValidation) {
 	}
 }
 
+func normalizeContact(contact *domain.Contact) {
+	contact.Name = strings.TrimSpace(contact.Name)
+	contact.AddressValidationID = domain.AddressValidationID(strings.TrimSpace(string(contact.AddressValidationID)))
+	contact.AddressValidationFingerprint = strings.TrimSpace(contact.AddressValidationFingerprint)
+	if contact.AddressValidationCheckedAt != nil {
+		checkedAt := contact.AddressValidationCheckedAt.UTC()
+		contact.AddressValidationCheckedAt = &checkedAt
+	}
+}
+
 func normalizeReturnAddress(address *domain.ReturnAddress) {
 	address.Name = strings.TrimSpace(address.Name)
 	address.Country = strings.ToUpper(strings.TrimSpace(address.Country))
@@ -2423,6 +2434,14 @@ func cloneAddressValidation(validation domain.AddressValidation) domain.AddressV
 		validation.ApprovedAt = &approvedAt
 	}
 	return validation
+}
+
+func cloneContact(contact domain.Contact) domain.Contact {
+	if contact.AddressValidationCheckedAt != nil {
+		checkedAt := *contact.AddressValidationCheckedAt
+		contact.AddressValidationCheckedAt = &checkedAt
+	}
+	return contact
 }
 
 func sortAddressValidationUsageBuckets(buckets []domain.AddressValidationUsageBucket) {

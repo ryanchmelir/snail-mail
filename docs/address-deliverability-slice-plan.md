@@ -481,6 +481,49 @@ surface, with optional time/provider/purpose filters and no provider dependency.
 The companion runbook is
 `docs/address-validation-usage-observability.md`.
 
+## Slice A8: Saved-Recipient Validation Reuse
+
+Saved recipients should not create hidden validation spend, but they also
+should not imply a recipient remains checked after the saved name/address is
+edited.
+
+Acceptance:
+
+- Saved contacts can persist an approved recipient validation ID, checked
+  timestamp, and hashed fingerprint of the canonical saved name/address.
+- A saved contact with reusable metadata displays as checked; saved contacts
+  without reusable metadata display as needing a check.
+- Saving a recipient after an approved address check stores the canonical
+  corrected name/address and attaches the approved validation metadata.
+- Editing an existing saved contact clears validation metadata unless a later
+  explicit address check is approved and reattached.
+- Applying a checked saved recipient hydrates the app validation read model from
+  the approved snapshot without calling the provider.
+- Applying an unchecked or stale saved recipient requires the normal explicit
+  check before payment.
+- No autocomplete or background provider calls are introduced.
+
+### A8 Implementation Notes
+
+`domain.Contact` carries recipient-validation metadata:
+`address_validation_id`, `address_validation_checked_at`, and
+`address_validation_fingerprint`. The fingerprint is a SHA-256 digest over the
+user, recipient purpose, canonical name, canonical address lines, and country;
+it lets the app reject stale saved metadata without storing or logging another
+full address copy.
+
+`app.ContactService` is the only writer that attaches validation metadata. It
+loads the approved validation snapshot, requires `recipient` purpose and a
+canonical name/address match, then stores the saved contact as the canonical
+recipient. Plain edits save through the normal contact path and clear the
+metadata.
+
+The SSH TUI shows `checked` / `needs check` in saved-recipient lists and detail
+views. Selecting a checked saved recipient calls
+`AddressValidationService.ReviewSavedRecipientValidation`, which reads the
+durable snapshot and returns the same review model used by preview/checkout; it
+does not call Lob.
+
 ## Non-Goals
 
 - International address validation in the first slice.

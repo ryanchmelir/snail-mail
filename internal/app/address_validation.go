@@ -226,6 +226,33 @@ func (s *AddressValidationService) ApproveAddressValidationForReview(ctx context
 	return addressValidationReviewFromSnapshot(validation), nil
 }
 
+func (s *AddressValidationService) ReviewSavedRecipientValidation(ctx context.Context, contact domain.Contact) (AddressValidationReview, error) {
+	if s == nil || s.store == nil || contact.UserID == "" || strings.TrimSpace(contact.Name) == "" || contact.Address.Empty() {
+		return AddressValidationReview{}, storage.ErrInvalidArgument
+	}
+	input := AddressValidationInput{
+		UserID:  contact.UserID,
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    contact.Name,
+		Address: contact.Address,
+		Country: "US",
+	}
+	if contact.AddressValidationID == "" {
+		return addressValidationReviewFromGateView(newAddressValidationGateView(input)), nil
+	}
+	if !contact.HasReusableRecipientAddressValidation() {
+		view := newAddressValidationGateView(input)
+		view.ValidationID = contact.AddressValidationID
+		view.Reason = AddressValidationGateStale
+		return addressValidationReviewFromGateView(view), nil
+	}
+	view, err := s.CheckApprovedAddressValidation(ctx, input, contact.AddressValidationID)
+	if err != nil {
+		return AddressValidationReview{}, err
+	}
+	return addressValidationReviewFromGateView(view), nil
+}
+
 func (s *AddressValidationService) CheckApprovedAddress(ctx context.Context, input AddressValidationInput) (AddressValidationGateView, error) {
 	view := newAddressValidationGateView(input)
 	if s.store == nil || input.UserID == "" || !input.Purpose.Valid() || strings.TrimSpace(input.Name) == "" || input.Address.Empty() {

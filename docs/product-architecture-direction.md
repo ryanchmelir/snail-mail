@@ -238,8 +238,9 @@ The prototype is intentionally small:
   normalized addresses become canonical render/payment/fulfillment input.
   Account return addresses now have the same explicit validation, approval, and
   canonicalization boundary. Aggregate validation usage/cost observability is
-  available through the admin command. The remaining production gaps are broader
-  end-to-end hardening and launch approval.
+  available through the admin command, and saved recipients can reuse approved
+  checked-address metadata without background provider calls. The remaining
+  production gaps are broader end-to-end hardening and launch approval.
 
 This is a useful proof of concept. It is not yet an application architecture.
 Right now the TUI is the product, the domain layer, and the workflow engine all

@@ -186,10 +186,33 @@ func Run(t *testing.T, factory Factory) {
 			t.Fatalf("updated address = %q", updated.Address.String())
 		}
 
-		_, err = store.SaveContact(ctx, domain.NewContact(user.ID, "Ada Lovelace", domain.NewAddress("789 Code Ave")))
+		validation := createStoreTestAddressValidation(t, ctx, store, user.ID, domain.AddressValidationPurposeRecipient, "Ada Lovelace", domain.NewAddress("789 CODE AVE\nARLINGTON, VA 22203"))
+		checkedContact := domain.NewContact(user.ID, "Ada Lovelace", domain.NewAddress("789 CODE AVE\nARLINGTON, VA 22203"))
+		checkedContact.ApplyRecipientAddressValidation(validation.ID, validation.CreatedAt)
+		checkedContact, err = store.SaveContact(ctx, checkedContact)
 		if err != nil {
-			t.Fatalf("save second contact: %v", err)
+			t.Fatalf("save checked contact: %v", err)
 		}
+		if checkedContact.AddressValidationID != validation.ID || checkedContact.AddressValidationCheckedAt == nil || !checkedContact.HasReusableRecipientAddressValidation() {
+			t.Fatalf("checked contact metadata = %#v", checkedContact)
+		}
+		gotChecked, err := store.GetContact(ctx, checkedContact.ID)
+		if err != nil {
+			t.Fatalf("get checked contact: %v", err)
+		}
+		if gotChecked.AddressValidationID != validation.ID || gotChecked.AddressValidationCheckedAt == nil || gotChecked.AddressValidationFingerprint != checkedContact.AddressValidationFingerprint {
+			t.Fatalf("stored checked contact = %#v, want metadata %#v", gotChecked, checkedContact)
+		}
+		checkedContact.Address = domain.NewAddress("999 Changed Ave\nArlington, VA 22204")
+		checkedContact.ClearAddressValidation()
+		checkedContact, err = store.SaveContact(ctx, checkedContact)
+		if err != nil {
+			t.Fatalf("save edited checked contact: %v", err)
+		}
+		if checkedContact.AddressValidationID != "" || checkedContact.AddressValidationCheckedAt != nil || checkedContact.AddressValidationFingerprint != "" {
+			t.Fatalf("edited checked contact should clear metadata: %#v", checkedContact)
+		}
+
 		contacts, err := store.ListContacts(ctx, user.ID)
 		if err != nil {
 			t.Fatalf("list contacts: %v", err)

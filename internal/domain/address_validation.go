@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 	"time"
 )
@@ -154,4 +156,27 @@ func (f AddressValidationUsageFilter) Valid() bool {
 		return false
 	}
 	return true
+}
+
+func AddressValidationFingerprint(userID UserID, purpose AddressValidationPurpose, name string, address Address, country string) string {
+	country = strings.ToUpper(strings.TrimSpace(country))
+	if country == "" {
+		country = "US"
+	}
+
+	hash := sha256.New()
+	for _, part := range []string{
+		string(userID),
+		string(purpose),
+		strings.TrimSpace(name),
+		country,
+	} {
+		_, _ = hash.Write([]byte(part))
+		_, _ = hash.Write([]byte{0})
+	}
+	for _, line := range address.Lines() {
+		_, _ = hash.Write([]byte(line))
+		_, _ = hash.Write([]byte{0})
+	}
+	return hex.EncodeToString(hash.Sum(nil))
 }
