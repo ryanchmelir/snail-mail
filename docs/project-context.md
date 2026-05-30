@@ -670,6 +670,21 @@ Slice 7J: real staging order/payment-attempt backfill dry-run blocker.
   local Postgres.
 - No `--apply` command was run, and no TUI/API/payment read model was flipped.
 
+Slice 7K: real Fly staging order/payment-attempt backfill dry-run report.
+
+- Used the Fly staging target from
+  `docs/fly-staging-provisioning-run-2026-05-30.md`: app
+  `snailmail-staging`, org slug `stamps-sh`, backup ID
+  `backup_1780169032_0613dc5345dbf5d0`, release
+  `L4gbaJ933MmgDHgQjjLNJMv8l`, and deployed commit `9c21f4b`.
+- Ran the limited and full order/attempt backfill dry-runs inside Fly through
+  `flyctl ssh console -a snailmail-staging --process-group api`.
+- Both dry-runs scanned 0 legacy payment intents, reported 0 groups, and
+  produced 0 issues.
+- Preserved the redacted report in
+  `docs/order-attempt-backfill-fly-staging-dry-run-report-2026-05-30.md`.
+- No `--apply` command was run, and no TUI/API/payment read model was flipped.
+
 Slice P1: platform staging/release foundation.
 
 - Added `docs/staging-release-foundation.md` as the minimum staging target and
