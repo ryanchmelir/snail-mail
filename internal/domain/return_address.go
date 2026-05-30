@@ -13,6 +13,7 @@ type ReturnAddress struct {
 	Name                string
 	Address             Address
 	Country             string
+	ReceiptEmail        string
 	AddressValidationID AddressValidationID
 	CreatedAt           time.Time
 	UpdatedAt           time.Time

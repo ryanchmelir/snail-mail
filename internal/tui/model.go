@@ -58,12 +58,14 @@ const (
 
 const (
 	senderFieldName = iota
+	senderFieldReturnAddress
 	senderFieldReceipt
 )
 
 const (
 	returnAddressFieldName = iota
 	returnAddressFieldAddress
+	returnAddressFieldReceipt
 )
 
 const (
@@ -436,7 +438,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Delegate input to the active control only (keeps rendering stable).
 	switch m.step {
 	case stepFrom:
-		if m.senderField == senderFieldReceipt {
+		if m.senderField == senderFieldReturnAddress {
+			m.returnAddr, cmd = m.returnAddr.Update(msg)
+		} else if m.senderField == senderFieldReceipt {
 			m.receiptEmail, cmd = m.receiptEmail.Update(msg)
 		} else {
 			m.fromName, cmd = m.fromName.Update(msg)
@@ -453,7 +457,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.body, cmd = m.body.Update(msg)
 	case stepAccount:
 		if m.accountFocus == accountFocusReturnAddress {
-			if m.returnField == returnAddressFieldAddress {
+			if m.returnField == returnAddressFieldReceipt {
+				m.receiptEmail, cmd = m.receiptEmail.Update(msg)
+			} else if m.returnField == returnAddressFieldAddress {
 				m.returnAddr, cmd = m.returnAddr.Update(msg)
 			} else {
 				m.returnName, cmd = m.returnName.Update(msg)
@@ -733,23 +739,46 @@ func (m *Model) senderActions() []tuiAction {
 				m.next()
 				return nil
 			}),
+			action("shift+tab back", []string{"shift+tab"}, func(m *Model, _ string) tea.Cmd {
+				m.focusSenderPrevious()
+				return nil
+			}),
+		)
+	} else if m.senderField == senderFieldReturnAddress {
+		actions = append(actions,
+			action("tab/ctrl+n receipt", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+				m.focusSenderReceipt()
+				return nil
+			}),
 			action("shift+tab name", []string{"shift+tab"}, func(m *Model, _ string) tea.Cmd {
 				m.focusSenderName()
 				return nil
 			}),
+			action("enter newline", nil, nil),
 		)
 	} else {
+		nextLabel := "enter/tab receipt"
+		if m.senderProfileNeedsAttention() {
+			nextLabel = "enter/tab return address"
+		}
 		actions = append(actions,
-			action("enter/tab receipt", []string{"enter", "tab"}, func(m *Model, _ string) tea.Cmd {
-				m.focusSenderReceipt()
+			action(nextLabel, []string{"enter", "tab"}, func(m *Model, _ string) tea.Cmd {
+				m.focusSenderNext()
 				return nil
 			}),
 			hiddenAction([]string{"ctrl+n"}, func(m *Model, _ string) tea.Cmd {
-				m.focusSenderReceipt()
-				m.next()
+				if m.senderProfileNeedsAttention() {
+					m.focusSenderReturnAddress()
+				} else {
+					m.focusSenderReceipt()
+					m.next()
+				}
 				return nil
 			}),
 		)
+	}
+	if m.senderField == senderFieldReturnAddress {
+		actions = append(actions, m.returnAddressPersistenceActions()...)
 	}
 	if m.draftSaveAvailable() {
 		actions = append(actions, m.saveDraftAction())
@@ -880,7 +909,16 @@ func (m *Model) previewActions() []tuiAction {
 		)
 	}
 	if m.draftPreview().Complete() {
-		if m.recipientAddressValidationRequired() {
+		if m.returnAddressRequired() && !m.returnAddressView.Ready {
+			actions = append(actions,
+				action("enter sender profile", []string{"enter", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+					m.returnAddressStatus = m.returnAddressValidationSummary()
+					m.step = stepFrom
+					m.focusSenderReturnAddress()
+					return nil
+				}),
+			)
+		} else if m.recipientAddressValidationRequired() {
 			validation := m.currentRecipientValidation()
 			if !m.recipientValidationMatchesCurrent() || validation.CanValidate {
 				actions = append(actions,
@@ -1138,8 +1176,19 @@ func (m *Model) accountActions() []tuiAction {
 
 func (m *Model) returnAddressActions() []tuiAction {
 	actions := []tuiAction{}
-	if m.returnField == returnAddressFieldAddress {
+	if m.returnField == returnAddressFieldReceipt {
 		actions = append(actions,
+			action("shift+tab address", []string{"shift+tab"}, func(m *Model, _ string) tea.Cmd {
+				m.focusReturnAddressAddress()
+				return nil
+			}),
+		)
+	} else if m.returnField == returnAddressFieldAddress {
+		actions = append(actions,
+			action("tab receipt", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+				m.focusReturnAddressReceipt()
+				return nil
+			}),
 			action("shift+tab name", []string{"shift+tab"}, func(m *Model, _ string) tea.Cmd {
 				m.focusReturnAddressName()
 				return nil
@@ -1154,6 +1203,17 @@ func (m *Model) returnAddressActions() []tuiAction {
 			}),
 		)
 	}
+	actions = append(actions, m.returnAddressPersistenceActions()...)
+	actions = append(actions, action("left/esc menu", []string{"left", "h", "esc"}, func(m *Model, _ string) tea.Cmd {
+		m.accountFocus = accountFocusDashboard
+		m.blurInputs()
+		return nil
+	}))
+	return actions
+}
+
+func (m *Model) returnAddressPersistenceActions() []tuiAction {
+	actions := []tuiAction{}
 	if m.returnAddressComplete() {
 		actions = append(actions,
 			action("ctrl+s save", []string{"ctrl+s"}, func(m *Model, _ string) tea.Cmd {
@@ -1172,11 +1232,6 @@ func (m *Model) returnAddressActions() []tuiAction {
 			return m.approveReturnAddressCmd()
 		}))
 	}
-	actions = append(actions, action("left/esc menu", []string{"left", "h", "esc"}, func(m *Model, _ string) tea.Cmd {
-		m.accountFocus = accountFocusDashboard
-		m.blurInputs()
-		return nil
-	}))
 	return actions
 }
 
@@ -1199,6 +1254,13 @@ func (m *Model) accountDetailSelectionAction(label string) tuiAction {
 }
 
 func (m *Model) createPaymentIntentCmd() tea.Cmd {
+	if m.returnAddressRequired() && !m.returnAddressView.Ready {
+		m.returnAddressStatus = m.returnAddressValidationSummary()
+		m.checkoutStatus = "check sender profile before payment"
+		m.step = stepFrom
+		m.focusSenderReturnAddress()
+		return nil
+	}
 	if m.recipientAddressValidationRequired() && !m.recipientAddressValidationReady() {
 		m.addressStatus = m.recipientAddressValidationBlockMessage()
 		m.checkoutStatus = "check recipient address before payment"
@@ -1228,25 +1290,59 @@ func (m *Model) createPaymentIntentCmd() tea.Cmd {
 func (m *Model) focusSenderName() {
 	m.senderField = senderFieldName
 	m.receiptEmail.Blur()
+	m.returnAddr.Blur()
 	m.fromName.Focus()
+}
+
+func (m *Model) focusSenderReturnAddress() {
+	m.senderField = senderFieldReturnAddress
+	m.fromName.Blur()
+	m.receiptEmail.Blur()
+	m.returnAddr.Focus()
 }
 
 func (m *Model) focusSenderReceipt() {
 	m.senderField = senderFieldReceipt
 	m.fromName.Blur()
+	m.returnAddr.Blur()
 	m.receiptEmail.Focus()
+}
+
+func (m *Model) focusSenderNext() {
+	if m.senderProfileNeedsAttention() {
+		m.focusSenderReturnAddress()
+		return
+	}
+	m.focusSenderReceipt()
+}
+
+func (m *Model) focusSenderPrevious() {
+	if m.senderProfileNeedsAttention() {
+		m.focusSenderReturnAddress()
+		return
+	}
+	m.focusSenderName()
 }
 
 func (m *Model) focusReturnAddressName() {
 	m.returnField = returnAddressFieldName
 	m.returnAddr.Blur()
+	m.receiptEmail.Blur()
 	m.returnName.Focus()
 }
 
 func (m *Model) focusReturnAddressAddress() {
 	m.returnField = returnAddressFieldAddress
 	m.returnName.Blur()
+	m.receiptEmail.Blur()
 	m.returnAddr.Focus()
+}
+
+func (m *Model) focusReturnAddressReceipt() {
+	m.returnField = returnAddressFieldReceipt
+	m.returnName.Blur()
+	m.returnAddr.Blur()
+	m.receiptEmail.Focus()
 }
 
 func (m *Model) focusRecipientName() {
@@ -1294,6 +1390,10 @@ func (m *Model) next() {
 		m.focusSenderName()
 	case stepFrom:
 		if m.senderField == senderFieldName {
+			m.focusSenderNext()
+			return
+		}
+		if m.senderField == senderFieldReturnAddress {
 			m.focusSenderReceipt()
 			return
 		}
@@ -1362,11 +1462,11 @@ func (m *Model) welcomeView() string {
 			m.kv("pages", fmt.Sprintf("%d", review.Quote.PageCount)),
 			m.kv("total", review.Quote.Total.Display()),
 		)),
-		m.panel("account", lipgloss.JoinVertical(
+		m.panel("sender profile", lipgloss.JoinVertical(
 			lipgloss.Left,
-			m.kv("identity", m.accountLabel()),
-			m.kv("saved recipients", m.accountAvailabilityLabel()),
-			m.kv("recent mail", m.accountAvailabilityLabel()),
+			m.kv("name", m.senderProfileNameSummary()),
+			m.kv("return address", m.returnAddressValidationSummary()),
+			m.kv("receipt", m.senderProfileReceiptSummary()),
 		)),
 	)
 }
@@ -1421,13 +1521,28 @@ func (m *Model) senderView() string {
 		"",
 		m.fieldView("receipt email", m.receiptEmail.View(), m.senderField == senderFieldReceipt),
 	))
-	right := m.panel("return", lipgloss.JoinVertical(
-		lipgloss.Left,
-		m.kv("address", m.returnAddressSummary()),
-		m.kv("address check", m.returnAddressValidationSummary()),
-		m.kv("receipt", m.valueOr(m.receiptEmail.Value(), "optional")),
-	))
+	right := m.senderProfilePanel()
 	return m.joinPanels(left, right)
+}
+
+func (m *Model) senderProfilePanel() string {
+	lines := []string{
+		m.kv("sender", m.valueOr(m.fromName.Value(), m.senderProfileNameSummary())),
+		m.kv("receipt", m.valueOr(m.receiptEmail.Value(), m.senderProfileReceiptSummary())),
+	}
+	if m.senderProfileNeedsAttention() {
+		lines = append(lines,
+			"",
+			m.fieldView("return address", m.returnAddr.View(), m.senderField == senderFieldReturnAddress),
+		)
+		lines = append(lines, m.returnValidationSummaryLines()...)
+		return m.panel("sender profile", lipgloss.JoinVertical(lipgloss.Left, lines...))
+	}
+	lines = append(lines,
+		m.kv("return address", m.returnAddressSummary()),
+		m.kv("address check", m.returnAddressValidationSummary()),
+	)
+	return m.panel("sender profile", lipgloss.JoinVertical(lipgloss.Left, lines...))
 }
 
 func (m *Model) recipientView() string {
@@ -1902,18 +2017,26 @@ func addressCheckMessage(message string) string {
 }
 
 func (m *Model) returnAddressEditing() bool {
-	return m.step == stepAccount && m.accountFocus == accountFocusReturnAddress
+	return (m.step == stepAccount && m.accountFocus == accountFocusReturnAddress) ||
+		(m.step == stepFrom && m.senderField == senderFieldReturnAddress)
 }
 
 func (m *Model) returnAddressComplete() bool {
-	return strings.TrimSpace(m.returnName.Value()) != "" && strings.TrimSpace(m.returnAddr.Value()) != ""
+	return strings.TrimSpace(m.returnAddressNameValue()) != "" && strings.TrimSpace(m.returnAddr.Value()) != ""
+}
+
+func (m *Model) returnAddressNameValue() string {
+	if m.step == stepFrom {
+		return m.fromName.Value()
+	}
+	return m.returnName.Value()
 }
 
 func (m *Model) currentReturnAddressValidationInput() (app.AddressValidationInput, bool) {
 	if m.returnAddressService == nil || m.userID == "" {
 		return app.AddressValidationInput{}, false
 	}
-	name := strings.TrimSpace(m.returnName.Value())
+	name := strings.TrimSpace(m.returnAddressNameValue())
 	address := domain.NewAddress(m.returnAddr.Value())
 	if name == "" || address.Empty() {
 		return app.AddressValidationInput{}, false
@@ -1975,6 +2098,12 @@ func (m *Model) applyReturnAddressView(view app.ReturnAddressView, err error, up
 	if updateFields && view.Configured {
 		m.returnName.SetValue(view.ReturnAddress.Name)
 		m.returnAddr.SetValue(view.ReturnAddress.Address.String())
+		if strings.TrimSpace(m.fromName.Value()) == "" {
+			m.fromName.SetValue(view.ReturnAddress.Name)
+		}
+		if strings.TrimSpace(m.receiptEmail.Value()) == "" {
+			m.receiptEmail.SetValue(view.ReturnAddress.ReceiptEmail)
+		}
 	}
 	m.returnValidationKey = m.currentReturnAddressValidationKey()
 	if view.Message != "" {
@@ -2035,9 +2164,10 @@ func (m *Model) currentReturnAddressInput() (app.ReturnAddressInput, bool) {
 		return app.ReturnAddressInput{}, false
 	}
 	return app.ReturnAddressInput{
-		Name:    m.returnName.Value(),
-		Address: strings.TrimSpace(m.returnAddr.Value()),
-		Country: "US",
+		Name:         m.returnAddressNameValue(),
+		Address:      strings.TrimSpace(m.returnAddr.Value()),
+		Country:      "US",
+		ReceiptEmail: m.receiptEmail.Value(),
 	}, true
 }
 
@@ -2065,6 +2195,34 @@ func (m *Model) returnAddressSummary() string {
 		return singleLineAddress(m.returnAddressView.ReturnAddress.Address)
 	}
 	return "not set"
+}
+
+func (m *Model) senderProfileNameSummary() string {
+	if m.returnAddressView.Configured && strings.TrimSpace(m.returnAddressView.ReturnAddress.Name) != "" {
+		return m.returnAddressView.ReturnAddress.Name
+	}
+	if strings.TrimSpace(m.fromName.Value()) != "" {
+		return m.fromName.Value()
+	}
+	return "not set"
+}
+
+func (m *Model) senderProfileReceiptSummary() string {
+	if m.returnAddressView.Configured && strings.TrimSpace(m.returnAddressView.ReturnAddress.ReceiptEmail) != "" {
+		return m.returnAddressView.ReturnAddress.ReceiptEmail
+	}
+	if strings.TrimSpace(m.receiptEmail.Value()) != "" {
+		return m.receiptEmail.Value()
+	}
+	return "optional"
+}
+
+func (m *Model) senderProfileNeedsAttention() bool {
+	return m.userID != "" && m.returnAddressService != nil && !m.returnAddressView.Ready
+}
+
+func (m *Model) returnAddressRequired() bool {
+	return m.userID != "" && m.returnAddressService != nil
 }
 
 func (m *Model) returnAddressValidationSummary() string {
@@ -2607,6 +2765,7 @@ func (m *Model) accountSettingsText() string {
 	lines := []string{
 		m.kv("return address", m.returnAddressSummary()),
 		m.kv("address check", m.returnAddressValidationSummary()),
+		m.kv("receipt", m.senderProfileReceiptSummary()),
 	}
 	if m.returnAddressStatus != "" {
 		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.returnAddressStatus))
@@ -2622,6 +2781,8 @@ func (m *Model) returnAddressEditorText() string {
 		m.fieldView("name", m.returnName.View(), m.returnField == returnAddressFieldName),
 		"",
 		m.fieldView("address", m.returnAddr.View(), m.returnField == returnAddressFieldAddress),
+		"",
+		m.fieldView("receipt email", m.receiptEmail.View(), m.returnField == returnAddressFieldReceipt),
 	}
 	validationLines := m.returnValidationSummaryLines()
 	if len(validationLines) > 0 {
@@ -3190,13 +3351,13 @@ func (m *Model) breadcrumbs() string {
 		}
 	}
 	if m.step == stepReview {
-		return strings.Join([]string{"write", "preview", "payment", "confirmation"}, " / ")
+		return strings.Join([]string{"write", "payment"}, " / ")
 	}
 	if m.step == stepSent {
-		return strings.Join([]string{"write", "preview", "payment", "confirmation"}, " / ")
+		return strings.Join([]string{"write", "confirmation"}, " / ")
 	}
 
-	return strings.Join([]string{"write", "sender", "recipient", "address", "letter", "preview", "payment"}, " / ")
+	return m.compactBreadcrumbs()
 }
 
 func (m *Model) accountSectionLabel(section accountSection) string {
@@ -3752,7 +3913,9 @@ func (m *Model) focusForStep() {
 	m.blurInputs()
 	switch m.step {
 	case stepFrom:
-		if m.senderField == senderFieldReceipt {
+		if m.senderField == senderFieldReturnAddress {
+			m.returnAddr.Focus()
+		} else if m.senderField == senderFieldReceipt {
 			m.receiptEmail.Focus()
 		} else {
 			m.fromName.Focus()
@@ -3769,7 +3932,9 @@ func (m *Model) focusForStep() {
 		m.body.Focus()
 	case stepAccount:
 		if m.accountFocus == accountFocusReturnAddress {
-			if m.returnField == returnAddressFieldAddress {
+			if m.returnField == returnAddressFieldReceipt {
+				m.receiptEmail.Focus()
+			} else if m.returnField == returnAddressFieldAddress {
 				m.returnAddr.Focus()
 			} else {
 				m.returnName.Focus()
@@ -4023,6 +4188,10 @@ func (m *Model) back() {
 	switch m.step {
 	case stepFrom:
 		if m.senderField == senderFieldReceipt {
+			m.focusSenderPrevious()
+			return
+		}
+		if m.senderField == senderFieldReturnAddress {
 			m.focusSenderName()
 			return
 		}

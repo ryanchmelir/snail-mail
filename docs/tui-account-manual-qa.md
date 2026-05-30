@@ -154,20 +154,41 @@ contract yet. The required backend contract is:
 ## Navigation Keymap Regression
 
 1. Start Write and land on Sender `name`.
-2. Press `tab`.
+2. If the saved sender profile is ready, press `tab`.
 3. Expect focus to move to `receipt email`, not leave Write.
-4. Press `shift+tab`.
-5. Expect focus to return to Sender `name`.
-6. Press `tab`, then `esc`.
-7. Expect focus to return to Sender `name`.
-8. Press `esc` again.
-9. Expect the Write welcome surface.
-10. Go to the letter body and press `tab`.
-11. Expect the body to stay active.
-12. Press `ctrl+n`.
-13. Expect Preview to open.
-14. On the payment screen, expect no `enter close` footer action; quitting
+4. If the sender profile is missing, unchecked, or stale, press `tab`.
+5. Expect focus to move to the promoted return-address field inside `write /
+   sender`; `tab` or `ctrl+n` then moves to `receipt email`.
+6. Press `shift+tab`.
+7. Expect focus to move back through the active sender fields without leaving
+   Write.
+8. Press `esc` until the Write welcome surface appears.
+9. Go to the letter body and press `tab`.
+10. Expect the body to stay active.
+11. Press `ctrl+n`.
+12. Expect Preview to open.
+13. On the payment screen, expect no `enter close` footer action; quitting
     should remain explicit through `q`.
+
+## Sender Profile
+
+1. Start Write with no saved return address.
+2. Expect the welcome surface to show `sender profile`, not Account identity,
+   saved-recipient, or recent-mail status.
+3. Press `enter`.
+4. Expect `write / sender` to show only the current step, not the full future
+   Write flow.
+5. Enter sender name, return address, and optional receipt email.
+6. Press `ctrl+s`.
+7. Expect the profile to save without running an address check.
+8. Press `ctrl+v`.
+9. Expect the return address check to run and, if a suggestion appears,
+   `ctrl+y use address` to approve it.
+10. Reconnect or start a fresh session with the same SSH identity.
+11. Start Write again.
+12. Expect sender name, return address, and receipt email defaults to load from
+    the saved sender profile, with Account Settings still available as the
+    permanent management home.
 
 ## Customer Copy Regression
 

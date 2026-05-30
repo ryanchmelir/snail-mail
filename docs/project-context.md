@@ -612,13 +612,16 @@ The current TUI now previews several product surfaces before the backend fully
 supports them. Keep these visible in planning so the UI does not drift into
 false promises:
 
-- Receipt email: the TUI collects a receipt email, but `app.DraftInput`,
-  `domain.Letter`, checkout creation, and Stripe Checkout creation do not store
-  or use it yet.
-- Return address: Account settings now has a first-class saved return address
-  with explicit validation/approval and canonicalization. The sender panel
-  reads that account model. Broader account preferences are still intentionally
-  not available.
+- Sender profile: the TUI now treats sender name, return address, and optional
+  receipt email as the saved sender profile. The profile is backed by the app
+  return-address boundary, can be managed from Account settings, and is promoted
+  directly inside `write / sender` when missing, unchecked, or stale.
+- Return address: Account settings still has the permanent return-address
+  management home with explicit validation/approval and canonicalization.
+  Because Lob requires a `from` address for mail submission, Write keeps return
+  address setup visible before payment instead of making users hunt through
+  Account mid-draft. Broader account preferences are still intentionally not
+  available.
 - Account dashboard: the account tab now uses a single-active-focus model. A
   left Account menu selects overview, address book, recent mail, access, and
   settings; the content area renders only the selected section. `enter`/right
@@ -666,8 +669,10 @@ false promises:
   dropped the noisy payment-screen `enter close` footer action. Account-origin
   payment surfaces now use `esc account` and return to Account instead of
   Review. Recipient compose now keeps `tab` on manual fields and uses
-  right/left for the saved-recipient picker boundary. The planned Account
-  navigation polish now uses one active Account
+  right/left for the saved-recipient picker boundary. Sender compose now
+  promotes the saved sender profile/return-address check inside `write /
+  sender` when needed and keeps the Write breadcrumb focused on the current
+  step. The planned Account navigation polish now uses one active Account
   focus at a time: menu selection, address-book list, recent-mail list, or one
   detail view. Account footers stay local and hide repeated global `w write` /
   `q quit` labels while preserving those shortcuts.

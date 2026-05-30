@@ -10,9 +10,10 @@ import (
 )
 
 type ReturnAddressInput struct {
-	Name    string
-	Address string
-	Country string
+	Name         string
+	Address      string
+	Country      string
+	ReceiptEmail string
 }
 
 type ReturnAddressView struct {
@@ -37,6 +38,7 @@ func (s *ReturnAddressService) SaveReturnAddress(ctx context.Context, userID dom
 		return ReturnAddressView{}, storage.ErrInvalidArgument
 	}
 	address := domain.NewReturnAddress(userID, input.Name, domain.NewAddress(input.Address), input.Country)
+	address.ReceiptEmail = strings.TrimSpace(input.ReceiptEmail)
 	address.AddressValidationID = ""
 	saved, err := s.store.SaveReturnAddress(ctx, address)
 	if err != nil {
@@ -108,6 +110,7 @@ func (s *ReturnAddressService) ApproveReturnAddressValidationForReview(ctx conte
 		return ReturnAddressView{}, storage.ErrConflict
 	}
 	address := domain.NewReturnAddress(userID, canonical.Name, canonical.Address, canonical.Country)
+	address.ReceiptEmail = current.ReceiptEmail
 	address.AddressValidationID = canonical.ValidationID
 	saved, err := s.store.SaveReturnAddress(ctx, address)
 	if err != nil {

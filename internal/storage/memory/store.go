@@ -2332,6 +2332,7 @@ func normalizeAddressValidation(validation *domain.AddressValidation) {
 func normalizeReturnAddress(address *domain.ReturnAddress) {
 	address.Name = strings.TrimSpace(address.Name)
 	address.Country = strings.ToUpper(strings.TrimSpace(address.Country))
+	address.ReceiptEmail = strings.TrimSpace(address.ReceiptEmail)
 	address.AddressValidationID = domain.AddressValidationID(strings.TrimSpace(string(address.AddressValidationID)))
 	if address.Country == "" {
 		address.Country = "US"

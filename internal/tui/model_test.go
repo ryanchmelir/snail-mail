@@ -571,6 +571,164 @@ func TestAccountReturnAddressPassiveReviewDoesNotCallProvider(t *testing.T) {
 	}
 }
 
+func TestWriteWelcomeShowsSenderProfileInsteadOfAccountStatus(t *testing.T) {
+	m := newTestModel()
+
+	view := m.View()
+	if !strings.Contains(view, "sender profile") || !strings.Contains(view, "return address") {
+		t.Fatalf("welcome should show sender profile summary: %q", view)
+	}
+	for _, leak := range []string{"saved recipients", "recent mail", "identity:"} {
+		if strings.Contains(view, leak) {
+			t.Fatalf("welcome should not show account status %q: %q", leak, view)
+		}
+	}
+	if !strings.Contains(view, "write") || strings.Contains(view, "write / sender / recipient") {
+		t.Fatalf("welcome breadcrumb should not render future write steps: %q", view)
+	}
+}
+
+func TestWriteSenderPromotesMissingReturnAddressProfile(t *testing.T) {
+	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	addressValidation := app.NewAddressValidationService(store, provider)
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithReturnAddressService(app.NewReturnAddressService(store, addressValidation)),
+	)
+
+	m.next()
+	if m.step != stepFrom || m.senderField != senderFieldName {
+		t.Fatalf("start write = step %v sender field %d", m.step, m.senderField)
+	}
+	view := m.View()
+	if !strings.Contains(view, "write / sender") || strings.Contains(view, "write / sender / recipient") {
+		t.Fatalf("sender breadcrumb should show only current step: %q", view)
+	}
+	if !strings.Contains(view, "enter/tab return address") || !strings.Contains(view, "return address not") {
+		t.Fatalf("missing return address should be promoted in sender: %q", view)
+	}
+
+	m.fromName.SetValue("Ada Lovelace")
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.senderField != senderFieldReturnAddress {
+		t.Fatalf("tab from sender name should focus return address, got %d", m.senderField)
+	}
+	m.returnAddr.SetValue("1 Return Way\nNew York, NY 10001")
+	m.receiptEmail.SetValue("ada@example.test")
+
+	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyCtrlS))))
+	if provider.calls != 0 {
+		t.Fatalf("saving sender profile should not call provider, calls=%d", provider.calls)
+	}
+	saved, err := store.GetReturnAddress(context.Background(), user.ID)
+	if err != nil {
+		t.Fatalf("get return address: %v", err)
+	}
+	if saved.Name != "Ada Lovelace" || saved.ReceiptEmail != "ada@example.test" || saved.Address.String() != "1 Return Way\nNew York, NY 10001" {
+		t.Fatalf("saved sender profile = %#v", saved)
+	}
+
+	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyCtrlV))))
+	if provider.calls != 1 {
+		t.Fatalf("checking sender profile should call provider once, calls=%d", provider.calls)
+	}
+	if view := m.View(); !strings.Contains(view, "ctrl+y use address") {
+		t.Fatalf("checked sender profile should expose use action: %q", view)
+	}
+	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyCtrlY))))
+	if !m.returnAddressView.Ready {
+		t.Fatal("approved sender profile should be ready")
+	}
+	approved, err := store.GetReturnAddress(context.Background(), user.ID)
+	if err != nil {
+		t.Fatalf("get approved return address: %v", err)
+	}
+	if approved.ReceiptEmail != "ada@example.test" {
+		t.Fatalf("approval should preserve receipt email, got %q", approved.ReceiptEmail)
+	}
+}
+
+func TestWriteSenderUsesReadySenderProfileDefaults(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	addressValidation := app.NewAddressValidationService(store, addressvalidation.NewFakeProvider())
+	returnAddresses := app.NewReturnAddressService(store, addressValidation)
+	if _, err := returnAddresses.SaveReturnAddress(context.Background(), user.ID, app.ReturnAddressInput{
+		Name:         "Ada Lovelace",
+		Address:      "1 Return Way\nNew York, NY 10001",
+		Country:      "US",
+		ReceiptEmail: "ada@example.test",
+	}); err != nil {
+		t.Fatalf("save return address: %v", err)
+	}
+	checked, err := returnAddresses.ValidateReturnAddressForReview(context.Background(), user.ID)
+	if err != nil {
+		t.Fatalf("check return address: %v", err)
+	}
+	if _, err := returnAddresses.ApproveReturnAddressValidationForReview(context.Background(), user.ID, checked.Validation.ValidationID); err != nil {
+		t.Fatalf("approve return address: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithReturnAddressService(returnAddresses),
+	)
+	m.next()
+	if got := m.fromName.Value(); got != "Ada Lovelace" {
+		t.Fatalf("sender name default = %q", got)
+	}
+	if got := m.receiptEmail.Value(); got != "ada@example.test" {
+		t.Fatalf("receipt email default = %q", got)
+	}
+	if !m.returnAddressView.Ready {
+		t.Fatal("return address should be ready")
+	}
+	if view := m.View(); strings.Contains(view, "enter/tab return address") || strings.Contains(view, "ctrl+v check") {
+		t.Fatalf("ready sender profile should not force return-address setup: %q", view)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.senderField != senderFieldReceipt {
+		t.Fatalf("tab from sender name should skip ready return address and focus receipt, got %d", m.senderField)
+	}
+}
+
+func TestPreviewRequiresSenderProfileBeforePayment(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	addressValidation := app.NewAddressValidationService(store, addressvalidation.NewFakeProvider())
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithReturnAddressService(app.NewReturnAddressService(store, addressValidation)),
+	)
+	fillCompleteDraft(m)
+	m.step = stepPreview
+	m.refreshReturnAddress()
+
+	view := m.View()
+	if !strings.Contains(view, "enter sender profile") || !strings.Contains(view, "esc edit") || strings.Contains(view, "enter review") {
+		t.Fatalf("preview should route missing sender profile before payment while keeping edit escape: %q", view)
+	}
+	updateForTest(t, m, controlKey(tea.KeyEnter))
+	if m.step != stepFrom || m.senderField != senderFieldReturnAddress {
+		t.Fatalf("enter from preview should focus sender return address, step=%v sender=%d", m.step, m.senderField)
+	}
+}
+
 func TestPreviewAddressValidationBlocksUndeliverable(t *testing.T) {
 	m := newAddressValidationTestModel(t)
 	fillCompleteDraft(m)

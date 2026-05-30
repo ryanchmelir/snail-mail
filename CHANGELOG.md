@@ -17,6 +17,9 @@
 - Updated recipient compose navigation so saved recipients are entered with
   explicit right-arrow focus, `tab` stays on manual fields, and focused picker
   copy uses `enter use recipient`.
+- Promoted sender profile setup into `write / sender`, persisted optional
+  receipt email with the saved return address, and shortened Write breadcrumbs
+  so future steps no longer appear current.
 
 ## 2026-05-29
 

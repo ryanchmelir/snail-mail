@@ -141,7 +141,7 @@ Allowed key meanings by workflow:
 | Context | `enter` | `tab` | `ctrl+n` | `ctrl+s` |
 | --- | --- | --- | --- | --- |
 | Welcome | Start Write | No-op or next focus if introduced | Start Write | No save action unless a draft exists. |
-| Sender name/email | Advance to next sender field or Recipient after final sender field | Move sender field focus | Move to next step | Save draft only if draft persistence is active. |
+| Sender name/profile/email | Advance to next sender field or Recipient after final sender field | Move sender field focus | Move to next step | Save draft or sender profile only when the focused state supports it. |
 | Recipient name/address | Advance field or continue to body | Move between manual recipient fields | Move to next step | Save/update recipient when complete and identified. |
 | Saved-recipient picker | Use selected recipient | Move focus out of picker | Move to next step only after applying or leaving picker | No picker save action. |
 | Letter body | Insert newline | Move focus/toolbar if present | Preview | Save draft. |
@@ -162,6 +162,10 @@ The TUI has three focus classes:
 Focus rules:
 
 - On entering Write, focus starts on the first incomplete field.
+- `write / sender` owns sender profile setup. If the saved return address is
+  missing, unchecked, or stale, the return-address field appears in Sender so
+  users can save/check it without leaving the draft. Account Settings remains
+  the permanent management home.
 - On entering Account, focus starts on the Account dashboard.
 - `tab` and `shift+tab` move between fields or sibling sections.
 - `left`/`right` may mirror `shift+tab`/`tab` for section movement on
