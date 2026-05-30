@@ -390,6 +390,10 @@ func IsLobLiveAPIKey(apiKey string) bool {
 	return strings.HasPrefix(strings.TrimSpace(apiKey), "live_")
 }
 
+func IsLobTestAPIKey(apiKey string) bool {
+	return strings.HasPrefix(strings.TrimSpace(apiKey), "test_")
+}
+
 func lobBaseURL(baseURL string) string {
 	if baseURL != "" {
 		return baseURL

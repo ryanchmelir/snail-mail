@@ -314,6 +314,11 @@ Slice 7A: fulfillment worker operations.
 - Added opt-in `cmd/snailmail-worker` loop mode with configurable interval,
   jitter, worker-error backoff, graceful signal shutdown, and loop-level
   alerting when submit errors repeat across consecutive runs.
+- Added `cmd/snailmail-admin fulfillment lob verify-test-submit` and
+  `app.VerifyLobTestSubmission` for an operator-safe Lob test-mode submission
+  smoke path. It requires explicit confirmation, requires `LOB_API_KEY` to
+  begin with `test_`, forces live sends off, uses synthetic PDF content, and
+  validates Lob's response id/status shape.
 - Changed `cmd/snailmail-worker` to use the app worker orchestration instead of
   directly listing and submitting pending rows.
 
@@ -442,6 +447,9 @@ false promises:
   structured alert log delivery, opt-in loop cadence/backoff, read-only
   provider inspection, and `cmd/snailmail-admin` recovery commands for
   reconciled `submission_unknown` and operator-reviewed `retry_exhausted` rows.
+- Lob verification: `cmd/snailmail-admin fulfillment lob verify-test-submit`
+  can create a synthetic Lob test-mode letter with a `test_...` key while
+  rejecting live keys and avoiding storage/worker queues.
 - Address parsing: Lob address splitting is intentionally temporary and should
   be replaced by a dedicated address validation/correction slice.
 

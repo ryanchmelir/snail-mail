@@ -145,6 +145,21 @@ go run ./cmd/snailmail-admin fulfillment unknown release-retry --submission-id f
 go run ./cmd/snailmail-admin fulfillment unknown mark-failed --submission-id fulfill_... --message "provider reconciliation found no safe retry" --confirm-reconciled
 ```
 
+To verify Lob test-mode fulfillment submission shape without enabling live
+mail:
+
+```bash
+LOB_API_KEY=test_... \
+SNAILMAIL_RETURN_NAME="Snail Mail" \
+SNAILMAIL_RETURN_ADDRESS=$'1 Return Way\nNew York, NY 10001' \
+go run ./cmd/snailmail-admin fulfillment lob verify-test-submit \
+  --confirm-lob-test-mode
+```
+
+The command rejects live Lob keys, forces live sends off for the verification
+path, submits only synthetic test data, and does not touch queued fulfillment
+rows.
+
 To verify Stripe credentials against the real test-mode API without charging a
 card, run the opt-in Checkout smoke test:
 
@@ -216,7 +231,7 @@ Optional environment variables:
   for local tests)
 - `LOB_WEBHOOK_SECRET` (required for Lob webhook verification)
 - `SNAILMAIL_RETURN_NAME` and `SNAILMAIL_RETURN_ADDRESS` (required for Lob
-  submission)
+  submission and Lob test-mode verification)
 
 The server stores an SSH host key at `.ssh/snailmail_ed25519` (created by Wish on first run).
 
@@ -239,6 +254,9 @@ for the short checkout URL and future web/API checkout bridge direction.
 
 See [`docs/lob-fulfillment-slice-plan.md`](docs/lob-fulfillment-slice-plan.md)
 for the fulfillment/Lob integration slice plan.
+
+See [`docs/lob-test-mode-fulfillment-verification.md`](docs/lob-test-mode-fulfillment-verification.md)
+for the safe Lob test-mode submission runbook.
 
 See [`docs/fulfillment-worker-operations.md`](docs/fulfillment-worker-operations.md)
 for worker lease, retry, and `submission_unknown` recovery policy.
