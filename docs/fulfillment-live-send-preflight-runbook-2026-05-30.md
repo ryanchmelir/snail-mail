@@ -1,7 +1,7 @@
 # Fulfillment Live-Send Preflight Runbook
 
 Date: 2026-05-30
-Integrated baseline: `main` at `23a420b`
+Target release commit: set by operator/approval record.
 Status: live sends are not approved.
 
 This runbook defines the exact operator commands to run before requesting a
@@ -11,6 +11,9 @@ controlled live Lob pilot. It is a preflight, not an approval record. Do not set
 ## Safety Rules
 
 - Run from the exact commit being requested for approval.
+- The final merge/integration owner must fill `EXPECTED_COMMIT` from the actual
+  release commit under approval. Do not run this preflight against an older
+  slice commit.
 - Keep `SNAILMAIL_FULFILLMENT_LIVE_SENDS=false` for every command below.
 - Use `set +x` before exporting secrets.
 - Do not run the fake-provider worker against the production queue or a
@@ -33,7 +36,8 @@ Operators need:
 - the pilot fulfillment submission id, when a paid pilot letter has been
   queued but not submitted;
 - either routed alert delivery evidence or a written principal/product
-  exception accepting log-only alerting for the pilot;
+  exception accepting log-only alerting for the pilot, using
+  `docs/fulfillment-alert-routing-decision.md`;
 - validation cost/usage observability evidence or an explicit launch exception.
 
 Set the common shell variables:
@@ -42,12 +46,17 @@ Set the common shell variables:
 set -euo pipefail
 set +x
 
-export EXPECTED_COMMIT=23a420b
+export EXPECTED_COMMIT="<approved-release-short-sha>"
 export PREFLIGHT_DIR="$PWD"
 export PREFLIGHT_TS="$(date -u +%Y%m%dT%H%M%SZ)"
 export PREFLIGHT_LOG_DIR="${TMPDIR:-/tmp}/snailmail-fulfillment-preflight-$PREFLIGHT_TS"
 mkdir -p "$PREFLIGHT_LOG_DIR"
 ```
+
+The final merge/integration owner must replace
+`<approved-release-short-sha>` with the short SHA of the exact release commit
+being approved. The `HEAD` check below is intentionally strict so operators do
+not accidentally preflight a stale worktree.
 
 ## 1. Exact Commit And Quality Bar
 
@@ -56,6 +65,7 @@ cd "$PREFLIGHT_DIR"
 
 git fetch --all --prune
 git rev-parse --short HEAD | tee "$PREFLIGHT_LOG_DIR/commit.txt"
+test "$EXPECTED_COMMIT" != "<approved-release-short-sha>"
 test "$(git rev-parse --short HEAD)" = "$EXPECTED_COMMIT"
 git status --short | tee "$PREFLIGHT_LOG_DIR/git-status.txt"
 test ! -s "$PREFLIGHT_LOG_DIR/git-status.txt"

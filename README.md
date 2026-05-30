@@ -271,6 +271,9 @@ See [`docs/fulfillment-live-send-preflight-runbook-2026-05-30.md`](docs/fulfillm
 for the exact operator preflight commands to run before requesting a controlled
 live-send pilot.
 
+See [`docs/fulfillment-alert-routing-decision.md`](docs/fulfillment-alert-routing-decision.md)
+for the routed-alert versus log-only pilot exception decision.
+
 See [`docs/fulfillment-worker-operations.md`](docs/fulfillment-worker-operations.md)
 for worker lease, retry, and `submission_unknown` recovery policy.
 

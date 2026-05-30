@@ -28,7 +28,8 @@ Known blockers:
   return-address account validation UX exist, but validation cost/usage
   observability and exact-release preflight are not complete yet.
 - Alert delivery is structured logs only; routed alerts need either a real sink
-  or an explicit written operational exception.
+  or an explicit written operational exception. The pending decision template is
+  in `docs/fulfillment-alert-routing-decision.md`.
 - Principal/product approval for live mail has not been granted.
 
 ## Non-Negotiable Gates
@@ -121,7 +122,7 @@ checked off.
 - [ ] Routed alert delivery exists for `fulfillment_retry_exhausted`,
   `fulfillment_submission_unknown`, `fulfillment_worker_error`, and repeated
   submit failures, or principal/product explicitly accepts log-only alerting for
-  the pilot.
+  the pilot using `docs/fulfillment-alert-routing-decision.md`.
 - [ ] Operator can list/detail/inspect provider state for pending, unknown,
   exhausted, and failed submissions.
 - [ ] On-call/owner knows the recovery commands and stop conditions.

@@ -341,11 +341,16 @@ Slice 7A: fulfillment worker operations.
   exists or receives an explicit exception, a one-shot pilot is scoped, and
   principal/product approval is recorded.
 - Added `docs/fulfillment-live-send-preflight-runbook-2026-05-30.md` for the
-  exact-command preflight against the current integrated baseline. The runbook
+  exact-command preflight. The runbook requires the final merge/integration
+  owner to set the target release commit from the actual approval commit, then
   covers commit verification, Lob test-mode submit verification, an isolated
   fake-provider one-shot worker startup, target admin list/detail/provider
   inspection checks, and stop/rollback procedure while keeping
   `SNAILMAIL_FULFILLMENT_LIVE_SENDS=false`.
+- Added `docs/fulfillment-alert-routing-decision.md` to frame the pending
+  choice between implementing a real `FulfillmentAlertSink` delivery target and
+  approving a written log-only pilot exception. Without one of those decisions,
+  alert routing remains a live-send blocker.
 - Changed `cmd/snailmail-worker` to use the app worker orchestration instead of
   directly listing and submitting pending rows.
 

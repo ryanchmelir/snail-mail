@@ -11,6 +11,8 @@
   exact operator commands for commit verification, Lob test-mode verification,
   isolated fake-provider one-shot worker startup, target admin inspection, and
   stop/rollback handling before any live-send pilot request.
+- Added `docs/fulfillment-alert-routing-decision.md` to document the routed
+  alert sink versus log-only pilot exception decision before live sends.
 
 ### Changed
 
@@ -18,6 +20,9 @@
   address validation/canonicalization as satisfied while keeping live sends
   blocked on validation cost observability, exact-commit preflight, alert
   posture, and principal/product approval.
+- Changed the live-send preflight runbook to require the operator/integration
+  owner to supply the exact release commit under approval instead of using a
+  fixed historical baseline SHA.
 
 ## 2026-05-29
 
