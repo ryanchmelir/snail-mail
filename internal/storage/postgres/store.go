@@ -25,6 +25,8 @@ var _ storage.Store = (*Store)(nil)
 const (
 	fulfillmentSubmissionSelectColumns = "id, user_id, letter_id, rendered_artifact_id, payment_intent_id, idempotency_key, provider, provider_submission_id, status, failure_code, failure_message, attempt_count, created_at, updated_at, last_attempt_at, next_attempt_at, lease_owner, lease_expires_at, submitted_at, accepted_at, mailed_at, cancelled_at"
 	fulfillmentSubmissionReturnColumns = "f.id, f.user_id, f.letter_id, f.rendered_artifact_id, f.payment_intent_id, f.idempotency_key, f.provider, f.provider_submission_id, f.status, f.failure_code, f.failure_message, f.attempt_count, f.created_at, f.updated_at, f.last_attempt_at, f.next_attempt_at, f.lease_owner, f.lease_expires_at, f.submitted_at, f.accepted_at, f.mailed_at, f.cancelled_at"
+	mailOrderSelectColumns             = "id, user_id, letter_id, rendered_artifact_id, idempotency_key, status, currency, amount_cents, artifact_hash, page_count, receipt_email, return_name, return_address_lines, current_attempt_id, paid_attempt_id, created_at, updated_at, paid_at, cancelled_at, refunded_at"
+	paymentAttemptSelectColumns        = "id, order_id, user_id, attempt_number, retry_of_attempt_id, superseded_by_attempt_id, idempotency_key, provider, provider_intent_id, provider_checkout_session_id, provider_payment_intent_id, checkout_url, status, currency, amount_cents, provider_status, failure_code, failure_message, expires_at, created_at, updated_at, processing_at, paid_at, failed_at, cancelled_at, expired_at, superseded_at"
 )
 
 func NewStore(db *sql.DB) *Store {
@@ -1000,6 +1002,401 @@ func (s *Store) GetPaymentEventByProviderEventID(ctx context.Context, provider s
 	return event, nil
 }
 
+func (s *Store) CreateMailOrder(ctx context.Context, order domain.MailOrder) (domain.MailOrder, error) {
+	normalizeMailOrder(&order)
+	if !order.Valid() {
+		return domain.MailOrder{}, storage.ErrInvalidArgument
+	}
+	if _, err := s.GetUser(ctx, order.UserID); err != nil {
+		return domain.MailOrder{}, err
+	}
+	letter, err := s.GetLetter(ctx, order.LetterID)
+	if err != nil {
+		return domain.MailOrder{}, err
+	}
+	if letter.UserID != order.UserID {
+		return domain.MailOrder{}, storage.ErrInvalidArgument
+	}
+	artifact, err := s.GetRenderedArtifact(ctx, order.ArtifactID)
+	if err != nil {
+		return domain.MailOrder{}, err
+	}
+	if artifact.UserID != order.UserID || artifact.LetterID != order.LetterID || artifact.ContentHash != order.ArtifactHash {
+		return domain.MailOrder{}, storage.ErrInvalidArgument
+	}
+
+	if order.ID == "" {
+		order.ID = domain.MailOrderID(newID("order"))
+	}
+	now := s.now()
+	order.CreatedAt = now
+	order.UpdatedAt = now
+	stampMailOrderStatus(&order, now)
+	addressJSON, err := marshalAddressLines(order.ReturnAddress)
+	if err != nil {
+		return domain.MailOrder{}, err
+	}
+
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO mail_orders (id, user_id, letter_id, rendered_artifact_id, idempotency_key, status, currency, amount_cents, artifact_hash, page_count, receipt_email, return_name, return_address_lines, current_attempt_id, paid_attempt_id, created_at, updated_at, paid_at, cancelled_at, refunded_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+	`, order.ID, order.UserID, order.LetterID, order.ArtifactID, order.IdempotencyKey, order.Status, order.Currency, order.AmountCents, order.ArtifactHash, order.PageCount, order.ReceiptEmail, order.ReturnName, addressJSON, nullableString(order.CurrentAttemptID), nullableString(order.PaidAttemptID), order.CreatedAt, order.UpdatedAt, nullableTime(order.PaidAt), nullableTime(order.CancelledAt), nullableTime(order.RefundedAt))
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.MailOrder{}, storage.ErrConflict
+		}
+		return domain.MailOrder{}, err
+	}
+	return order, nil
+}
+
+func (s *Store) GetMailOrder(ctx context.Context, id domain.MailOrderID) (domain.MailOrder, error) {
+	if id == "" {
+		return domain.MailOrder{}, storage.ErrInvalidArgument
+	}
+	return s.getMailOrder(ctx, `
+		SELECT `+mailOrderSelectColumns+`
+		FROM mail_orders
+		WHERE id = $1
+	`, id)
+}
+
+func (s *Store) GetMailOrderByIdempotencyKey(ctx context.Context, userID domain.UserID, idempotencyKey string) (domain.MailOrder, error) {
+	idempotencyKey = strings.TrimSpace(idempotencyKey)
+	if userID == "" || idempotencyKey == "" {
+		return domain.MailOrder{}, storage.ErrInvalidArgument
+	}
+	return s.getMailOrder(ctx, `
+		SELECT `+mailOrderSelectColumns+`
+		FROM mail_orders
+		WHERE user_id = $1
+		  AND idempotency_key = $2
+	`, userID, idempotencyKey)
+}
+
+func (s *Store) ListMailOrders(ctx context.Context, userID domain.UserID) ([]domain.MailOrder, error) {
+	if userID == "" {
+		return nil, storage.ErrInvalidArgument
+	}
+	if _, err := s.GetUser(ctx, userID); err != nil {
+		return nil, err
+	}
+
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+mailOrderSelectColumns+`
+		FROM mail_orders
+		WHERE user_id = $1
+		ORDER BY created_at DESC, id DESC
+	`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var orders []domain.MailOrder
+	for rows.Next() {
+		order, err := scanMailOrder(rows)
+		if err != nil {
+			return nil, err
+		}
+		orders = append(orders, order)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return orders, nil
+}
+
+func (s *Store) UpdateMailOrderPaymentState(ctx context.Context, id domain.MailOrderID, status domain.MailOrderStatus, currentAttemptID domain.PaymentAttemptID, paidAttemptID domain.PaymentAttemptID) (domain.MailOrder, error) {
+	if id == "" || !status.Valid() {
+		return domain.MailOrder{}, storage.ErrInvalidArgument
+	}
+	order, err := s.GetMailOrder(ctx, id)
+	if err != nil {
+		return domain.MailOrder{}, err
+	}
+	if currentAttemptID != "" {
+		attempt, err := s.GetPaymentAttempt(ctx, currentAttemptID)
+		if err != nil {
+			return domain.MailOrder{}, err
+		}
+		if attempt.OrderID != id || attempt.UserID != order.UserID {
+			return domain.MailOrder{}, storage.ErrInvalidArgument
+		}
+	}
+	if paidAttemptID != "" {
+		attempt, err := s.GetPaymentAttempt(ctx, paidAttemptID)
+		if err != nil {
+			return domain.MailOrder{}, err
+		}
+		if attempt.OrderID != id || attempt.UserID != order.UserID || attempt.Status != domain.PaymentAttemptPaid {
+			return domain.MailOrder{}, storage.ErrInvalidArgument
+		}
+		if order.PaidAttemptID != "" && order.PaidAttemptID != paidAttemptID {
+			return domain.MailOrder{}, storage.ErrConflict
+		}
+	}
+	if status == domain.MailOrderPaid && order.PaidAttemptID == "" && paidAttemptID == "" {
+		return domain.MailOrder{}, storage.ErrInvalidArgument
+	}
+
+	now := s.now()
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE mail_orders
+		SET status = $2,
+			current_attempt_id = CASE WHEN $3::text IS NOT NULL THEN $3 ELSE current_attempt_id END,
+			paid_attempt_id = CASE WHEN $4::text IS NOT NULL THEN $4 ELSE paid_attempt_id END,
+			updated_at = $5,
+			paid_at = CASE WHEN $2 = $6 THEN COALESCE(paid_at, $5) ELSE paid_at END,
+			cancelled_at = CASE WHEN $2 = $7 THEN COALESCE(cancelled_at, $5) ELSE cancelled_at END,
+			refunded_at = CASE WHEN $2 = $8 THEN COALESCE(refunded_at, $5) ELSE refunded_at END
+		WHERE id = $1
+	`, id, status, nullableString(currentAttemptID), nullableString(paidAttemptID), now, domain.MailOrderPaid, domain.MailOrderCancelled, domain.MailOrderRefunded)
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.MailOrder{}, storage.ErrConflict
+		}
+		return domain.MailOrder{}, err
+	}
+	if err := notFoundOnZeroRows(result); err != nil {
+		return domain.MailOrder{}, err
+	}
+	return s.GetMailOrder(ctx, id)
+}
+
+func (s *Store) CreatePaymentAttempt(ctx context.Context, attempt domain.PaymentAttempt) (domain.PaymentAttempt, error) {
+	normalizePaymentAttempt(&attempt)
+	if !attempt.Valid() {
+		return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+	}
+	order, err := s.GetMailOrder(ctx, attempt.OrderID)
+	if err != nil {
+		return domain.PaymentAttempt{}, err
+	}
+	if order.UserID != attempt.UserID || order.Currency != attempt.Currency || order.AmountCents != attempt.AmountCents {
+		return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+	}
+	if attempt.RetryOfAttemptID != "" {
+		retryOf, err := s.GetPaymentAttempt(ctx, attempt.RetryOfAttemptID)
+		if err != nil {
+			return domain.PaymentAttempt{}, err
+		}
+		if retryOf.OrderID != attempt.OrderID {
+			return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+		}
+	}
+	if attempt.SupersededByAttemptID != "" {
+		supersededBy, err := s.GetPaymentAttempt(ctx, attempt.SupersededByAttemptID)
+		if err != nil {
+			return domain.PaymentAttempt{}, err
+		}
+		if supersededBy.OrderID != attempt.OrderID {
+			return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+		}
+	}
+
+	if attempt.ID == "" {
+		attempt.ID = domain.PaymentAttemptID(newID("attempt"))
+	}
+	now := s.now()
+	attempt.CreatedAt = now
+	attempt.UpdatedAt = now
+	stampPaymentAttemptStatus(&attempt, now)
+
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO payment_attempts (id, order_id, user_id, attempt_number, retry_of_attempt_id, superseded_by_attempt_id, idempotency_key, provider, provider_intent_id, provider_checkout_session_id, provider_payment_intent_id, checkout_url, status, currency, amount_cents, provider_status, failure_code, failure_message, expires_at, created_at, updated_at, processing_at, paid_at, failed_at, cancelled_at, expired_at, superseded_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
+	`, attempt.ID, attempt.OrderID, attempt.UserID, attempt.AttemptNumber, nullableString(attempt.RetryOfAttemptID), nullableString(attempt.SupersededByAttemptID), attempt.IdempotencyKey, attempt.Provider, attempt.ProviderIntentID, attempt.ProviderCheckoutSessionID, attempt.ProviderPaymentIntentID, attempt.CheckoutURL, attempt.Status, attempt.Currency, attempt.AmountCents, attempt.ProviderStatus, attempt.FailureCode, attempt.FailureMessage, nullableTime(attempt.ExpiresAt), attempt.CreatedAt, attempt.UpdatedAt, nullableTime(attempt.ProcessingAt), nullableTime(attempt.PaidAt), nullableTime(attempt.FailedAt), nullableTime(attempt.CancelledAt), nullableTime(attempt.ExpiredAt), nullableTime(attempt.SupersededAt))
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.PaymentAttempt{}, storage.ErrConflict
+		}
+		return domain.PaymentAttempt{}, err
+	}
+	return attempt, nil
+}
+
+func (s *Store) GetPaymentAttempt(ctx context.Context, id domain.PaymentAttemptID) (domain.PaymentAttempt, error) {
+	if id == "" {
+		return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+	}
+	return s.getPaymentAttempt(ctx, `
+		SELECT `+paymentAttemptSelectColumns+`
+		FROM payment_attempts
+		WHERE id = $1
+	`, id)
+}
+
+func (s *Store) GetPaymentAttemptByIdempotencyKey(ctx context.Context, userID domain.UserID, idempotencyKey string) (domain.PaymentAttempt, error) {
+	idempotencyKey = strings.TrimSpace(idempotencyKey)
+	if userID == "" || idempotencyKey == "" {
+		return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+	}
+	return s.getPaymentAttempt(ctx, `
+		SELECT `+paymentAttemptSelectColumns+`
+		FROM payment_attempts
+		WHERE user_id = $1
+		  AND idempotency_key = $2
+	`, userID, idempotencyKey)
+}
+
+func (s *Store) GetPaymentAttemptByProviderReference(ctx context.Context, provider string, providerReferenceID string) (domain.PaymentAttempt, error) {
+	provider = strings.TrimSpace(provider)
+	providerReferenceID = strings.TrimSpace(providerReferenceID)
+	if provider == "" || providerReferenceID == "" {
+		return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+	}
+	return s.getPaymentAttempt(ctx, `
+		SELECT `+paymentAttemptSelectColumns+`
+		FROM payment_attempts
+		WHERE provider = $1
+		  AND (
+			provider_intent_id = $2
+			OR provider_checkout_session_id = $2
+			OR provider_payment_intent_id = $2
+		  )
+	`, provider, providerReferenceID)
+}
+
+func (s *Store) ListPaymentAttemptsByOrder(ctx context.Context, orderID domain.MailOrderID) ([]domain.PaymentAttempt, error) {
+	if orderID == "" {
+		return nil, storage.ErrInvalidArgument
+	}
+	if _, err := s.GetMailOrder(ctx, orderID); err != nil {
+		return nil, err
+	}
+
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+paymentAttemptSelectColumns+`
+		FROM payment_attempts
+		WHERE order_id = $1
+		ORDER BY attempt_number ASC, id ASC
+	`, orderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var attempts []domain.PaymentAttempt
+	for rows.Next() {
+		attempt, err := scanPaymentAttempt(rows)
+		if err != nil {
+			return nil, err
+		}
+		attempts = append(attempts, attempt)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return attempts, nil
+}
+
+func (s *Store) UpdatePaymentAttemptProviderReferences(ctx context.Context, id domain.PaymentAttemptID, providerIntentID string, providerCheckoutSessionID string, providerPaymentIntentID string, checkoutURL string, expiresAt time.Time) (domain.PaymentAttempt, error) {
+	providerIntentID = strings.TrimSpace(providerIntentID)
+	providerCheckoutSessionID = strings.TrimSpace(providerCheckoutSessionID)
+	providerPaymentIntentID = strings.TrimSpace(providerPaymentIntentID)
+	checkoutURL = strings.TrimSpace(checkoutURL)
+	if id == "" || (providerIntentID == "" && providerCheckoutSessionID == "" && providerPaymentIntentID == "" && checkoutURL == "" && expiresAt.IsZero()) {
+		return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+	}
+	attempt, err := s.GetPaymentAttempt(ctx, id)
+	if err != nil {
+		return domain.PaymentAttempt{}, err
+	}
+	if providerCheckoutSessionID != "" && attempt.ProviderCheckoutSessionID != "" && attempt.ProviderCheckoutSessionID != providerCheckoutSessionID {
+		return domain.PaymentAttempt{}, storage.ErrConflict
+	}
+	if providerPaymentIntentID != "" && attempt.ProviderPaymentIntentID != "" && attempt.ProviderPaymentIntentID != providerPaymentIntentID {
+		return domain.PaymentAttempt{}, storage.ErrConflict
+	}
+
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE payment_attempts
+		SET provider_intent_id = CASE WHEN $2 <> '' THEN $2 ELSE provider_intent_id END,
+			provider_checkout_session_id = CASE WHEN $3 <> '' AND provider_checkout_session_id = '' THEN $3 ELSE provider_checkout_session_id END,
+			provider_payment_intent_id = CASE WHEN $4 <> '' AND provider_payment_intent_id = '' THEN $4 ELSE provider_payment_intent_id END,
+			checkout_url = CASE WHEN $5 <> '' THEN $5 ELSE checkout_url END,
+			expires_at = CASE WHEN $6::timestamptz IS NOT NULL THEN $6 ELSE expires_at END,
+			updated_at = $7
+		WHERE id = $1
+		  AND ($3 = '' OR provider_checkout_session_id = '' OR provider_checkout_session_id = $3)
+		  AND ($4 = '' OR provider_payment_intent_id = '' OR provider_payment_intent_id = $4)
+	`, id, providerIntentID, providerCheckoutSessionID, providerPaymentIntentID, checkoutURL, nullableTime(expiresAt), s.now())
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.PaymentAttempt{}, storage.ErrConflict
+		}
+		return domain.PaymentAttempt{}, err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return domain.PaymentAttempt{}, err
+	}
+	if rows == 0 {
+		if _, getErr := s.GetPaymentAttempt(ctx, id); errors.Is(getErr, storage.ErrNotFound) {
+			return domain.PaymentAttempt{}, storage.ErrNotFound
+		} else if getErr != nil {
+			return domain.PaymentAttempt{}, getErr
+		}
+		return domain.PaymentAttempt{}, storage.ErrConflict
+	}
+	return s.GetPaymentAttempt(ctx, id)
+}
+
+func (s *Store) UpdatePaymentAttemptStatus(ctx context.Context, id domain.PaymentAttemptID, status domain.PaymentAttemptStatus, supersededByAttemptID domain.PaymentAttemptID, failureCode string, failureMessage string) (domain.PaymentAttempt, error) {
+	failureCode = strings.TrimSpace(failureCode)
+	failureMessage = strings.TrimSpace(failureMessage)
+	if id == "" || !status.Valid() {
+		return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+	}
+	if status == domain.PaymentAttemptSuperseded && supersededByAttemptID == "" {
+		return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+	}
+	attempt, err := s.GetPaymentAttempt(ctx, id)
+	if err != nil {
+		return domain.PaymentAttempt{}, err
+	}
+	if supersededByAttemptID != "" {
+		if supersededByAttemptID == id {
+			return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+		}
+		supersededBy, err := s.GetPaymentAttempt(ctx, supersededByAttemptID)
+		if err != nil {
+			return domain.PaymentAttempt{}, err
+		}
+		if supersededBy.OrderID != attempt.OrderID {
+			return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+		}
+	}
+
+	now := s.now()
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE payment_attempts
+		SET status = $2,
+			superseded_by_attempt_id = CASE WHEN $3::text IS NOT NULL THEN $3 ELSE superseded_by_attempt_id END,
+			failure_code = $4,
+			failure_message = $5,
+			updated_at = $6,
+			processing_at = CASE WHEN $2 = $7 THEN COALESCE(processing_at, $6) ELSE processing_at END,
+			paid_at = CASE WHEN $2 = $8 THEN COALESCE(paid_at, $6) ELSE paid_at END,
+			failed_at = CASE WHEN $2 = $9 THEN COALESCE(failed_at, $6) ELSE failed_at END,
+			cancelled_at = CASE WHEN $2 = $10 THEN COALESCE(cancelled_at, $6) ELSE cancelled_at END,
+			expired_at = CASE WHEN $2 = $11 THEN COALESCE(expired_at, $6) ELSE expired_at END,
+			superseded_at = CASE WHEN $2 = $12 THEN COALESCE(superseded_at, $6) ELSE superseded_at END
+		WHERE id = $1
+	`, id, status, nullableString(supersededByAttemptID), failureCode, failureMessage, now, domain.PaymentAttemptProcessing, domain.PaymentAttemptPaid, domain.PaymentAttemptFailed, domain.PaymentAttemptCanceled, domain.PaymentAttemptExpired, domain.PaymentAttemptSuperseded)
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.PaymentAttempt{}, storage.ErrConflict
+		}
+		return domain.PaymentAttempt{}, err
+	}
+	if err := notFoundOnZeroRows(result); err != nil {
+		return domain.PaymentAttempt{}, err
+	}
+	return s.GetPaymentAttempt(ctx, id)
+}
+
 func (s *Store) CreateFulfillmentSubmission(ctx context.Context, submission domain.FulfillmentSubmission) (domain.FulfillmentSubmission, error) {
 	submission.IdempotencyKey = strings.TrimSpace(submission.IdempotencyKey)
 	submission.Provider = strings.TrimSpace(submission.Provider)
@@ -1712,8 +2109,176 @@ func unmarshalStringSlice(raw []byte) ([]string, error) {
 	return lines, nil
 }
 
+func normalizeMailOrder(order *domain.MailOrder) {
+	order.IdempotencyKey = strings.TrimSpace(order.IdempotencyKey)
+	order.Currency = strings.TrimSpace(order.Currency)
+	order.ArtifactHash = strings.TrimSpace(order.ArtifactHash)
+	order.ReceiptEmail = strings.TrimSpace(order.ReceiptEmail)
+	order.ReturnName = strings.TrimSpace(order.ReturnName)
+}
+
+func normalizePaymentAttempt(attempt *domain.PaymentAttempt) {
+	attempt.IdempotencyKey = strings.TrimSpace(attempt.IdempotencyKey)
+	attempt.Provider = strings.TrimSpace(attempt.Provider)
+	attempt.ProviderIntentID = strings.TrimSpace(attempt.ProviderIntentID)
+	attempt.ProviderCheckoutSessionID = strings.TrimSpace(attempt.ProviderCheckoutSessionID)
+	attempt.ProviderPaymentIntentID = strings.TrimSpace(attempt.ProviderPaymentIntentID)
+	attempt.CheckoutURL = strings.TrimSpace(attempt.CheckoutURL)
+	attempt.Currency = strings.TrimSpace(attempt.Currency)
+	attempt.ProviderStatus = strings.TrimSpace(attempt.ProviderStatus)
+	attempt.FailureCode = strings.TrimSpace(attempt.FailureCode)
+	attempt.FailureMessage = strings.TrimSpace(attempt.FailureMessage)
+}
+
 type rowScanner interface {
 	Scan(dest ...any) error
+}
+
+func (s *Store) getMailOrder(ctx context.Context, query string, args ...any) (domain.MailOrder, error) {
+	order, err := scanMailOrder(s.db.QueryRowContext(ctx, query, args...))
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.MailOrder{}, storage.ErrNotFound
+	}
+	if err != nil {
+		return domain.MailOrder{}, err
+	}
+	return order, nil
+}
+
+func scanMailOrder(scanner rowScanner) (domain.MailOrder, error) {
+	var (
+		order       domain.MailOrder
+		addressJSON []byte
+		current     sql.NullString
+		paidAttempt sql.NullString
+		paidAt      sql.NullTime
+		cancelledAt sql.NullTime
+		refundedAt  sql.NullTime
+	)
+	err := scanner.Scan(
+		&order.ID,
+		&order.UserID,
+		&order.LetterID,
+		&order.ArtifactID,
+		&order.IdempotencyKey,
+		&order.Status,
+		&order.Currency,
+		&order.AmountCents,
+		&order.ArtifactHash,
+		&order.PageCount,
+		&order.ReceiptEmail,
+		&order.ReturnName,
+		&addressJSON,
+		&current,
+		&paidAttempt,
+		&order.CreatedAt,
+		&order.UpdatedAt,
+		&paidAt,
+		&cancelledAt,
+		&refundedAt,
+	)
+	if err != nil {
+		return domain.MailOrder{}, err
+	}
+	address, err := unmarshalAddress(addressJSON)
+	if err != nil {
+		return domain.MailOrder{}, err
+	}
+	order.ReturnAddress = address
+	order.CurrentAttemptID = domain.PaymentAttemptID(current.String)
+	order.PaidAttemptID = domain.PaymentAttemptID(paidAttempt.String)
+	if paidAt.Valid {
+		order.PaidAt = paidAt.Time
+	}
+	if cancelledAt.Valid {
+		order.CancelledAt = cancelledAt.Time
+	}
+	if refundedAt.Valid {
+		order.RefundedAt = refundedAt.Time
+	}
+	return order, nil
+}
+
+func (s *Store) getPaymentAttempt(ctx context.Context, query string, args ...any) (domain.PaymentAttempt, error) {
+	attempt, err := scanPaymentAttempt(s.db.QueryRowContext(ctx, query, args...))
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.PaymentAttempt{}, storage.ErrNotFound
+	}
+	if err != nil {
+		return domain.PaymentAttempt{}, err
+	}
+	return attempt, nil
+}
+
+func scanPaymentAttempt(scanner rowScanner) (domain.PaymentAttempt, error) {
+	var (
+		attempt      domain.PaymentAttempt
+		retryOf      sql.NullString
+		supersededBy sql.NullString
+		expires      sql.NullTime
+		processing   sql.NullTime
+		paid         sql.NullTime
+		failed       sql.NullTime
+		cancelled    sql.NullTime
+		expired      sql.NullTime
+		superseded   sql.NullTime
+	)
+	err := scanner.Scan(
+		&attempt.ID,
+		&attempt.OrderID,
+		&attempt.UserID,
+		&attempt.AttemptNumber,
+		&retryOf,
+		&supersededBy,
+		&attempt.IdempotencyKey,
+		&attempt.Provider,
+		&attempt.ProviderIntentID,
+		&attempt.ProviderCheckoutSessionID,
+		&attempt.ProviderPaymentIntentID,
+		&attempt.CheckoutURL,
+		&attempt.Status,
+		&attempt.Currency,
+		&attempt.AmountCents,
+		&attempt.ProviderStatus,
+		&attempt.FailureCode,
+		&attempt.FailureMessage,
+		&expires,
+		&attempt.CreatedAt,
+		&attempt.UpdatedAt,
+		&processing,
+		&paid,
+		&failed,
+		&cancelled,
+		&expired,
+		&superseded,
+	)
+	if err != nil {
+		return domain.PaymentAttempt{}, err
+	}
+	attempt.RetryOfAttemptID = domain.PaymentAttemptID(retryOf.String)
+	attempt.SupersededByAttemptID = domain.PaymentAttemptID(supersededBy.String)
+	if expires.Valid {
+		attempt.ExpiresAt = expires.Time
+	}
+	if processing.Valid {
+		attempt.ProcessingAt = processing.Time
+	}
+	if paid.Valid {
+		attempt.PaidAt = paid.Time
+	}
+	if failed.Valid {
+		attempt.FailedAt = failed.Time
+	}
+	if cancelled.Valid {
+		attempt.CancelledAt = cancelled.Time
+	}
+	if expired.Valid {
+		attempt.ExpiredAt = expired.Time
+	}
+	if superseded.Valid {
+		attempt.SupersededAt = superseded.Time
+	}
+	return attempt, nil
 }
 
 func (s *Store) getFulfillmentSubmission(ctx context.Context, query string, args ...any) (domain.FulfillmentSubmission, error) {
@@ -1815,6 +2380,52 @@ func stampFulfillmentStatus(submission *domain.FulfillmentSubmission, now time.T
 	case domain.FulfillmentStatusCancelled:
 		if submission.CancelledAt == nil {
 			submission.CancelledAt = &now
+		}
+	}
+}
+
+func stampMailOrderStatus(order *domain.MailOrder, now time.Time) {
+	switch order.Status {
+	case domain.MailOrderPaid:
+		if order.PaidAt.IsZero() {
+			order.PaidAt = now
+		}
+	case domain.MailOrderCancelled:
+		if order.CancelledAt.IsZero() {
+			order.CancelledAt = now
+		}
+	case domain.MailOrderRefunded:
+		if order.RefundedAt.IsZero() {
+			order.RefundedAt = now
+		}
+	}
+}
+
+func stampPaymentAttemptStatus(attempt *domain.PaymentAttempt, now time.Time) {
+	switch attempt.Status {
+	case domain.PaymentAttemptProcessing:
+		if attempt.ProcessingAt.IsZero() {
+			attempt.ProcessingAt = now
+		}
+	case domain.PaymentAttemptPaid:
+		if attempt.PaidAt.IsZero() {
+			attempt.PaidAt = now
+		}
+	case domain.PaymentAttemptFailed:
+		if attempt.FailedAt.IsZero() {
+			attempt.FailedAt = now
+		}
+	case domain.PaymentAttemptCanceled:
+		if attempt.CancelledAt.IsZero() {
+			attempt.CancelledAt = now
+		}
+	case domain.PaymentAttemptExpired:
+		if attempt.ExpiredAt.IsZero() {
+			attempt.ExpiredAt = now
+		}
+	case domain.PaymentAttemptSuperseded:
+		if attempt.SupersededAt.IsZero() {
+			attempt.SupersededAt = now
 		}
 	}
 }

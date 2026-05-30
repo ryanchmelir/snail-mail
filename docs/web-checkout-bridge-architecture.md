@@ -199,8 +199,8 @@ Rules:
 - This remains beta-scale. Before public account history/support tooling, move
   from payment-row-as-attempt to an explicit order/payment-attempt model.
   The current design proposal lives in
-  `docs/order-payment-attempt-schema-design.md`; it intentionally does not add
-  migrations yet.
+  `docs/order-payment-attempt-schema-design.md`; the schema foundation exists,
+  but checkout runtime behavior is still on legacy payment intents.
 
 ## Token Policy
 

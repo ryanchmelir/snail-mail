@@ -51,6 +51,20 @@ type Store interface {
 	CreatePaymentEvent(ctx context.Context, event domain.PaymentEvent) (domain.PaymentEvent, error)
 	GetPaymentEventByProviderEventID(ctx context.Context, provider string, providerEventID string) (domain.PaymentEvent, error)
 
+	CreateMailOrder(ctx context.Context, order domain.MailOrder) (domain.MailOrder, error)
+	GetMailOrder(ctx context.Context, id domain.MailOrderID) (domain.MailOrder, error)
+	GetMailOrderByIdempotencyKey(ctx context.Context, userID domain.UserID, idempotencyKey string) (domain.MailOrder, error)
+	ListMailOrders(ctx context.Context, userID domain.UserID) ([]domain.MailOrder, error)
+	UpdateMailOrderPaymentState(ctx context.Context, id domain.MailOrderID, status domain.MailOrderStatus, currentAttemptID domain.PaymentAttemptID, paidAttemptID domain.PaymentAttemptID) (domain.MailOrder, error)
+
+	CreatePaymentAttempt(ctx context.Context, attempt domain.PaymentAttempt) (domain.PaymentAttempt, error)
+	GetPaymentAttempt(ctx context.Context, id domain.PaymentAttemptID) (domain.PaymentAttempt, error)
+	GetPaymentAttemptByIdempotencyKey(ctx context.Context, userID domain.UserID, idempotencyKey string) (domain.PaymentAttempt, error)
+	GetPaymentAttemptByProviderReference(ctx context.Context, provider string, providerReferenceID string) (domain.PaymentAttempt, error)
+	ListPaymentAttemptsByOrder(ctx context.Context, orderID domain.MailOrderID) ([]domain.PaymentAttempt, error)
+	UpdatePaymentAttemptProviderReferences(ctx context.Context, id domain.PaymentAttemptID, providerIntentID string, providerCheckoutSessionID string, providerPaymentIntentID string, checkoutURL string, expiresAt time.Time) (domain.PaymentAttempt, error)
+	UpdatePaymentAttemptStatus(ctx context.Context, id domain.PaymentAttemptID, status domain.PaymentAttemptStatus, supersededByAttemptID domain.PaymentAttemptID, failureCode string, failureMessage string) (domain.PaymentAttempt, error)
+
 	CreateCheckoutLink(ctx context.Context, link domain.CheckoutLink) (domain.CheckoutLink, error)
 	GetCheckoutLink(ctx context.Context, id domain.CheckoutLinkID) (domain.CheckoutLink, error)
 	GetCheckoutLinkByTokenHash(ctx context.Context, tokenHash string) (domain.CheckoutLink, error)

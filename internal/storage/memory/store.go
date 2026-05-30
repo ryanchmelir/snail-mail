@@ -24,6 +24,8 @@ type Store struct {
 	nextArtifactID  int
 	nextPaymentID   int
 	nextPayEventID  int
+	nextOrderID     int
+	nextAttemptID   int
 	nextContactID   int
 	nextCheckoutID  int
 	nextFulfillID   int
@@ -44,6 +46,14 @@ type Store struct {
 	paymentByPaymentIntentID  map[string]domain.PaymentIntentID
 	paymentEvents             map[domain.PaymentEventID]domain.PaymentEvent
 	payEventByProviderID      map[string]domain.PaymentEventID
+	mailOrders                map[domain.MailOrderID]domain.MailOrder
+	mailOrderByUserKey        map[string]domain.MailOrderID
+	mailOrderByArtifact       map[string]domain.MailOrderID
+	paymentAttempts           map[domain.PaymentAttemptID]domain.PaymentAttempt
+	attemptByUserKey          map[string]domain.PaymentAttemptID
+	attemptByProviderID       map[string]domain.PaymentAttemptID
+	attemptByCheckoutID       map[string]domain.PaymentAttemptID
+	attemptByPaymentIntentID  map[string]domain.PaymentAttemptID
 	checkoutLinks             map[domain.CheckoutLinkID]domain.CheckoutLink
 	checkoutByTokenHash       map[string]domain.CheckoutLinkID
 	checkoutByPaymentIntent   map[domain.PaymentIntentID]domain.CheckoutLinkID
@@ -86,6 +96,14 @@ func NewStoreWithClock(now func() time.Time) *Store {
 		paymentByPaymentIntentID:  make(map[string]domain.PaymentIntentID),
 		paymentEvents:             make(map[domain.PaymentEventID]domain.PaymentEvent),
 		payEventByProviderID:      make(map[string]domain.PaymentEventID),
+		mailOrders:                make(map[domain.MailOrderID]domain.MailOrder),
+		mailOrderByUserKey:        make(map[string]domain.MailOrderID),
+		mailOrderByArtifact:       make(map[string]domain.MailOrderID),
+		paymentAttempts:           make(map[domain.PaymentAttemptID]domain.PaymentAttempt),
+		attemptByUserKey:          make(map[string]domain.PaymentAttemptID),
+		attemptByProviderID:       make(map[string]domain.PaymentAttemptID),
+		attemptByCheckoutID:       make(map[string]domain.PaymentAttemptID),
+		attemptByPaymentIntentID:  make(map[string]domain.PaymentAttemptID),
 		checkoutLinks:             make(map[domain.CheckoutLinkID]domain.CheckoutLink),
 		checkoutByTokenHash:       make(map[string]domain.CheckoutLinkID),
 		checkoutByPaymentIntent:   make(map[domain.PaymentIntentID]domain.CheckoutLinkID),
@@ -896,6 +914,472 @@ func (s *Store) GetPaymentEventByProviderEventID(ctx context.Context, provider s
 	return s.paymentEvents[id], nil
 }
 
+func (s *Store) CreateMailOrder(ctx context.Context, order domain.MailOrder) (domain.MailOrder, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.MailOrder{}, err
+	}
+	normalizeMailOrder(&order)
+	if !order.Valid() {
+		return domain.MailOrder{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, ok := s.users[order.UserID]; !ok {
+		return domain.MailOrder{}, storage.ErrNotFound
+	}
+	letter, ok := s.letters[order.LetterID]
+	if !ok {
+		return domain.MailOrder{}, storage.ErrNotFound
+	}
+	if letter.UserID != order.UserID {
+		return domain.MailOrder{}, storage.ErrInvalidArgument
+	}
+	artifact, ok := s.artifacts[order.ArtifactID]
+	if !ok {
+		return domain.MailOrder{}, storage.ErrNotFound
+	}
+	if artifact.UserID != order.UserID || artifact.LetterID != order.LetterID || artifact.ContentHash != order.ArtifactHash {
+		return domain.MailOrder{}, storage.ErrInvalidArgument
+	}
+
+	userKey := mailOrderUserKey(order.UserID, order.IdempotencyKey)
+	if _, ok := s.mailOrderByUserKey[userKey]; ok {
+		return domain.MailOrder{}, storage.ErrConflict
+	}
+	artifactKey := mailOrderArtifactKey(order.UserID, order.LetterID, order.ArtifactID)
+	if _, ok := s.mailOrderByArtifact[artifactKey]; ok {
+		return domain.MailOrder{}, storage.ErrConflict
+	}
+	if order.ID != "" {
+		if _, ok := s.mailOrders[order.ID]; ok {
+			return domain.MailOrder{}, storage.ErrConflict
+		}
+	} else {
+		s.nextOrderID++
+		order.ID = domain.MailOrderID(formatID("order", s.nextOrderID))
+	}
+
+	now := s.now()
+	order.CreatedAt = now
+	order.UpdatedAt = now
+	stampMailOrderStatus(&order, now)
+
+	s.mailOrders[order.ID] = order
+	s.mailOrderByUserKey[userKey] = order.ID
+	s.mailOrderByArtifact[artifactKey] = order.ID
+	return order, nil
+}
+
+func (s *Store) GetMailOrder(ctx context.Context, id domain.MailOrderID) (domain.MailOrder, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.MailOrder{}, err
+	}
+	if id == "" {
+		return domain.MailOrder{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	order, ok := s.mailOrders[id]
+	if !ok {
+		return domain.MailOrder{}, storage.ErrNotFound
+	}
+	return order, nil
+}
+
+func (s *Store) GetMailOrderByIdempotencyKey(ctx context.Context, userID domain.UserID, idempotencyKey string) (domain.MailOrder, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.MailOrder{}, err
+	}
+	idempotencyKey = strings.TrimSpace(idempotencyKey)
+	if userID == "" || idempotencyKey == "" {
+		return domain.MailOrder{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	id, ok := s.mailOrderByUserKey[mailOrderUserKey(userID, idempotencyKey)]
+	if !ok {
+		return domain.MailOrder{}, storage.ErrNotFound
+	}
+	return s.mailOrders[id], nil
+}
+
+func (s *Store) ListMailOrders(ctx context.Context, userID domain.UserID) ([]domain.MailOrder, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if userID == "" {
+		return nil, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if _, ok := s.users[userID]; !ok {
+		return nil, storage.ErrNotFound
+	}
+	var orders []domain.MailOrder
+	for _, order := range s.mailOrders {
+		if order.UserID == userID {
+			orders = append(orders, order)
+		}
+	}
+	sort.Slice(orders, func(i, j int) bool {
+		if orders[i].CreatedAt.Equal(orders[j].CreatedAt) {
+			return orders[i].ID > orders[j].ID
+		}
+		return orders[i].CreatedAt.After(orders[j].CreatedAt)
+	})
+	return orders, nil
+}
+
+func (s *Store) UpdateMailOrderPaymentState(ctx context.Context, id domain.MailOrderID, status domain.MailOrderStatus, currentAttemptID domain.PaymentAttemptID, paidAttemptID domain.PaymentAttemptID) (domain.MailOrder, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.MailOrder{}, err
+	}
+	if id == "" || !status.Valid() {
+		return domain.MailOrder{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	order, ok := s.mailOrders[id]
+	if !ok {
+		return domain.MailOrder{}, storage.ErrNotFound
+	}
+	if currentAttemptID != "" {
+		attempt, ok := s.paymentAttempts[currentAttemptID]
+		if !ok {
+			return domain.MailOrder{}, storage.ErrNotFound
+		}
+		if attempt.OrderID != id || attempt.UserID != order.UserID {
+			return domain.MailOrder{}, storage.ErrInvalidArgument
+		}
+		order.CurrentAttemptID = currentAttemptID
+	}
+	if paidAttemptID != "" {
+		attempt, ok := s.paymentAttempts[paidAttemptID]
+		if !ok {
+			return domain.MailOrder{}, storage.ErrNotFound
+		}
+		if attempt.OrderID != id || attempt.UserID != order.UserID || attempt.Status != domain.PaymentAttemptPaid {
+			return domain.MailOrder{}, storage.ErrInvalidArgument
+		}
+		if order.PaidAttemptID != "" && order.PaidAttemptID != paidAttemptID {
+			return domain.MailOrder{}, storage.ErrConflict
+		}
+		order.PaidAttemptID = paidAttemptID
+	}
+	if status == domain.MailOrderPaid && order.PaidAttemptID == "" {
+		return domain.MailOrder{}, storage.ErrInvalidArgument
+	}
+	order.Status = status
+	order.UpdatedAt = s.now()
+	stampMailOrderStatus(&order, order.UpdatedAt)
+	s.mailOrders[id] = order
+	return order, nil
+}
+
+func (s *Store) CreatePaymentAttempt(ctx context.Context, attempt domain.PaymentAttempt) (domain.PaymentAttempt, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.PaymentAttempt{}, err
+	}
+	normalizePaymentAttempt(&attempt)
+	if !attempt.Valid() {
+		return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	order, ok := s.mailOrders[attempt.OrderID]
+	if !ok {
+		return domain.PaymentAttempt{}, storage.ErrNotFound
+	}
+	if order.UserID != attempt.UserID {
+		return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+	}
+	if order.Currency != attempt.Currency || order.AmountCents != attempt.AmountCents {
+		return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+	}
+	if attempt.RetryOfAttemptID != "" {
+		retryOf, ok := s.paymentAttempts[attempt.RetryOfAttemptID]
+		if !ok {
+			return domain.PaymentAttempt{}, storage.ErrNotFound
+		}
+		if retryOf.OrderID != attempt.OrderID {
+			return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+		}
+	}
+	if attempt.SupersededByAttemptID != "" {
+		supersededBy, ok := s.paymentAttempts[attempt.SupersededByAttemptID]
+		if !ok {
+			return domain.PaymentAttempt{}, storage.ErrNotFound
+		}
+		if supersededBy.OrderID != attempt.OrderID {
+			return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+		}
+	}
+	if attemptStatusConflicts(s.paymentAttempts, attempt.OrderID, attempt.ID, attempt.Status) {
+		return domain.PaymentAttempt{}, storage.ErrConflict
+	}
+
+	if _, ok := s.attemptByUserKey[paymentAttemptUserKey(attempt.UserID, attempt.IdempotencyKey)]; ok {
+		return domain.PaymentAttempt{}, storage.ErrConflict
+	}
+	for _, existing := range s.paymentAttempts {
+		if existing.OrderID == attempt.OrderID && existing.AttemptNumber == attempt.AttemptNumber {
+			return domain.PaymentAttempt{}, storage.ErrConflict
+		}
+	}
+	providerKey := paymentProviderKey(attempt.Provider, attempt.ProviderIntentID)
+	if _, ok := s.attemptByProviderID[providerKey]; ok {
+		return domain.PaymentAttempt{}, storage.ErrConflict
+	}
+	if attempt.ProviderCheckoutSessionID != "" {
+		if _, ok := s.attemptByCheckoutID[paymentProviderKey(attempt.Provider, attempt.ProviderCheckoutSessionID)]; ok {
+			return domain.PaymentAttempt{}, storage.ErrConflict
+		}
+	}
+	if attempt.ProviderPaymentIntentID != "" {
+		if _, ok := s.attemptByPaymentIntentID[paymentProviderKey(attempt.Provider, attempt.ProviderPaymentIntentID)]; ok {
+			return domain.PaymentAttempt{}, storage.ErrConflict
+		}
+	}
+	if attempt.ID != "" {
+		if _, ok := s.paymentAttempts[attempt.ID]; ok {
+			return domain.PaymentAttempt{}, storage.ErrConflict
+		}
+	} else {
+		s.nextAttemptID++
+		attempt.ID = domain.PaymentAttemptID(formatID("attempt", s.nextAttemptID))
+	}
+
+	now := s.now()
+	attempt.CreatedAt = now
+	attempt.UpdatedAt = now
+	stampPaymentAttemptStatus(&attempt, now)
+
+	s.paymentAttempts[attempt.ID] = attempt
+	s.attemptByUserKey[paymentAttemptUserKey(attempt.UserID, attempt.IdempotencyKey)] = attempt.ID
+	s.attemptByProviderID[paymentProviderKey(attempt.Provider, attempt.ProviderIntentID)] = attempt.ID
+	if attempt.ProviderCheckoutSessionID != "" {
+		s.attemptByCheckoutID[paymentProviderKey(attempt.Provider, attempt.ProviderCheckoutSessionID)] = attempt.ID
+	}
+	if attempt.ProviderPaymentIntentID != "" {
+		s.attemptByPaymentIntentID[paymentProviderKey(attempt.Provider, attempt.ProviderPaymentIntentID)] = attempt.ID
+	}
+	return attempt, nil
+}
+
+func (s *Store) GetPaymentAttempt(ctx context.Context, id domain.PaymentAttemptID) (domain.PaymentAttempt, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.PaymentAttempt{}, err
+	}
+	if id == "" {
+		return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	attempt, ok := s.paymentAttempts[id]
+	if !ok {
+		return domain.PaymentAttempt{}, storage.ErrNotFound
+	}
+	return attempt, nil
+}
+
+func (s *Store) GetPaymentAttemptByIdempotencyKey(ctx context.Context, userID domain.UserID, idempotencyKey string) (domain.PaymentAttempt, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.PaymentAttempt{}, err
+	}
+	idempotencyKey = strings.TrimSpace(idempotencyKey)
+	if userID == "" || idempotencyKey == "" {
+		return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	id, ok := s.attemptByUserKey[paymentAttemptUserKey(userID, idempotencyKey)]
+	if !ok {
+		return domain.PaymentAttempt{}, storage.ErrNotFound
+	}
+	return s.paymentAttempts[id], nil
+}
+
+func (s *Store) GetPaymentAttemptByProviderReference(ctx context.Context, provider string, providerReferenceID string) (domain.PaymentAttempt, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.PaymentAttempt{}, err
+	}
+	provider = strings.TrimSpace(provider)
+	providerReferenceID = strings.TrimSpace(providerReferenceID)
+	if provider == "" || providerReferenceID == "" {
+		return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	for _, lookup := range []map[string]domain.PaymentAttemptID{
+		s.attemptByProviderID,
+		s.attemptByCheckoutID,
+		s.attemptByPaymentIntentID,
+	} {
+		id, ok := lookup[paymentProviderKey(provider, providerReferenceID)]
+		if ok {
+			return s.paymentAttempts[id], nil
+		}
+	}
+	return domain.PaymentAttempt{}, storage.ErrNotFound
+}
+
+func (s *Store) ListPaymentAttemptsByOrder(ctx context.Context, orderID domain.MailOrderID) ([]domain.PaymentAttempt, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if orderID == "" {
+		return nil, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if _, ok := s.mailOrders[orderID]; !ok {
+		return nil, storage.ErrNotFound
+	}
+	var attempts []domain.PaymentAttempt
+	for _, attempt := range s.paymentAttempts {
+		if attempt.OrderID == orderID {
+			attempts = append(attempts, attempt)
+		}
+	}
+	sort.Slice(attempts, func(i, j int) bool {
+		if attempts[i].AttemptNumber == attempts[j].AttemptNumber {
+			return attempts[i].ID < attempts[j].ID
+		}
+		return attempts[i].AttemptNumber < attempts[j].AttemptNumber
+	})
+	return attempts, nil
+}
+
+func (s *Store) UpdatePaymentAttemptProviderReferences(ctx context.Context, id domain.PaymentAttemptID, providerIntentID string, providerCheckoutSessionID string, providerPaymentIntentID string, checkoutURL string, expiresAt time.Time) (domain.PaymentAttempt, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.PaymentAttempt{}, err
+	}
+	providerIntentID = strings.TrimSpace(providerIntentID)
+	providerCheckoutSessionID = strings.TrimSpace(providerCheckoutSessionID)
+	providerPaymentIntentID = strings.TrimSpace(providerPaymentIntentID)
+	checkoutURL = strings.TrimSpace(checkoutURL)
+	if id == "" || (providerIntentID == "" && providerCheckoutSessionID == "" && providerPaymentIntentID == "" && checkoutURL == "" && expiresAt.IsZero()) {
+		return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	attempt, ok := s.paymentAttempts[id]
+	if !ok {
+		return domain.PaymentAttempt{}, storage.ErrNotFound
+	}
+	if providerIntentID != "" && attempt.ProviderIntentID != providerIntentID {
+		key := paymentProviderKey(attempt.Provider, providerIntentID)
+		if existingID, ok := s.attemptByProviderID[key]; ok && existingID != attempt.ID {
+			return domain.PaymentAttempt{}, storage.ErrConflict
+		}
+		delete(s.attemptByProviderID, paymentProviderKey(attempt.Provider, attempt.ProviderIntentID))
+		attempt.ProviderIntentID = providerIntentID
+		s.attemptByProviderID[key] = attempt.ID
+	}
+	if providerCheckoutSessionID != "" {
+		if attempt.ProviderCheckoutSessionID != "" && attempt.ProviderCheckoutSessionID != providerCheckoutSessionID {
+			return domain.PaymentAttempt{}, storage.ErrConflict
+		}
+		if attempt.ProviderCheckoutSessionID == "" {
+			key := paymentProviderKey(attempt.Provider, providerCheckoutSessionID)
+			if existingID, ok := s.attemptByCheckoutID[key]; ok && existingID != attempt.ID {
+				return domain.PaymentAttempt{}, storage.ErrConflict
+			}
+			attempt.ProviderCheckoutSessionID = providerCheckoutSessionID
+			s.attemptByCheckoutID[key] = attempt.ID
+		}
+	}
+	if providerPaymentIntentID != "" {
+		if attempt.ProviderPaymentIntentID != "" && attempt.ProviderPaymentIntentID != providerPaymentIntentID {
+			return domain.PaymentAttempt{}, storage.ErrConflict
+		}
+		if attempt.ProviderPaymentIntentID == "" {
+			key := paymentProviderKey(attempt.Provider, providerPaymentIntentID)
+			if existingID, ok := s.attemptByPaymentIntentID[key]; ok && existingID != attempt.ID {
+				return domain.PaymentAttempt{}, storage.ErrConflict
+			}
+			attempt.ProviderPaymentIntentID = providerPaymentIntentID
+			s.attemptByPaymentIntentID[key] = attempt.ID
+		}
+	}
+	if checkoutURL != "" {
+		attempt.CheckoutURL = checkoutURL
+	}
+	if !expiresAt.IsZero() {
+		attempt.ExpiresAt = expiresAt
+	}
+	attempt.UpdatedAt = s.now()
+	s.paymentAttempts[id] = attempt
+	return attempt, nil
+}
+
+func (s *Store) UpdatePaymentAttemptStatus(ctx context.Context, id domain.PaymentAttemptID, status domain.PaymentAttemptStatus, supersededByAttemptID domain.PaymentAttemptID, failureCode string, failureMessage string) (domain.PaymentAttempt, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.PaymentAttempt{}, err
+	}
+	failureCode = strings.TrimSpace(failureCode)
+	failureMessage = strings.TrimSpace(failureMessage)
+	if id == "" || !status.Valid() {
+		return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+	}
+	if status == domain.PaymentAttemptSuperseded && supersededByAttemptID == "" {
+		return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	attempt, ok := s.paymentAttempts[id]
+	if !ok {
+		return domain.PaymentAttempt{}, storage.ErrNotFound
+	}
+	if supersededByAttemptID != "" {
+		if supersededByAttemptID == id {
+			return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+		}
+		supersededBy, ok := s.paymentAttempts[supersededByAttemptID]
+		if !ok {
+			return domain.PaymentAttempt{}, storage.ErrNotFound
+		}
+		if supersededBy.OrderID != attempt.OrderID {
+			return domain.PaymentAttempt{}, storage.ErrInvalidArgument
+		}
+		attempt.SupersededByAttemptID = supersededByAttemptID
+	}
+	if attemptStatusConflicts(s.paymentAttempts, attempt.OrderID, attempt.ID, status) {
+		return domain.PaymentAttempt{}, storage.ErrConflict
+	}
+	attempt.Status = status
+	attempt.FailureCode = failureCode
+	attempt.FailureMessage = failureMessage
+	attempt.UpdatedAt = s.now()
+	stampPaymentAttemptStatus(&attempt, attempt.UpdatedAt)
+	s.paymentAttempts[id] = attempt
+	return attempt, nil
+}
+
 func (s *Store) CreateCheckoutLink(ctx context.Context, link domain.CheckoutLink) (domain.CheckoutLink, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.CheckoutLink{}, err
@@ -1604,6 +2088,57 @@ func paymentProviderKey(provider, providerIntentID string) string {
 	return strings.TrimSpace(provider) + "\x00" + strings.TrimSpace(providerIntentID)
 }
 
+func mailOrderUserKey(userID domain.UserID, idempotencyKey string) string {
+	return string(userID) + "\x00" + strings.TrimSpace(idempotencyKey)
+}
+
+func mailOrderArtifactKey(userID domain.UserID, letterID domain.LetterID, artifactID domain.RenderedArtifactID) string {
+	return string(userID) + "\x00" + string(letterID) + "\x00" + string(artifactID)
+}
+
+func paymentAttemptUserKey(userID domain.UserID, idempotencyKey string) string {
+	return string(userID) + "\x00" + strings.TrimSpace(idempotencyKey)
+}
+
+func normalizeMailOrder(order *domain.MailOrder) {
+	order.IdempotencyKey = strings.TrimSpace(order.IdempotencyKey)
+	order.Currency = strings.TrimSpace(order.Currency)
+	order.ArtifactHash = strings.TrimSpace(order.ArtifactHash)
+	order.ReceiptEmail = strings.TrimSpace(order.ReceiptEmail)
+	order.ReturnName = strings.TrimSpace(order.ReturnName)
+}
+
+func normalizePaymentAttempt(attempt *domain.PaymentAttempt) {
+	attempt.IdempotencyKey = strings.TrimSpace(attempt.IdempotencyKey)
+	attempt.Provider = strings.TrimSpace(attempt.Provider)
+	attempt.ProviderIntentID = strings.TrimSpace(attempt.ProviderIntentID)
+	attempt.ProviderCheckoutSessionID = strings.TrimSpace(attempt.ProviderCheckoutSessionID)
+	attempt.ProviderPaymentIntentID = strings.TrimSpace(attempt.ProviderPaymentIntentID)
+	attempt.CheckoutURL = strings.TrimSpace(attempt.CheckoutURL)
+	attempt.Currency = strings.TrimSpace(attempt.Currency)
+	attempt.ProviderStatus = strings.TrimSpace(attempt.ProviderStatus)
+	attempt.FailureCode = strings.TrimSpace(attempt.FailureCode)
+	attempt.FailureMessage = strings.TrimSpace(attempt.FailureMessage)
+}
+
+func attemptStatusConflicts(attempts map[domain.PaymentAttemptID]domain.PaymentAttempt, orderID domain.MailOrderID, currentID domain.PaymentAttemptID, status domain.PaymentAttemptStatus) bool {
+	if !status.Active() && !status.Paid() {
+		return false
+	}
+	for _, attempt := range attempts {
+		if attempt.ID == currentID || attempt.OrderID != orderID {
+			continue
+		}
+		if status.Active() && attempt.Status.Active() {
+			return true
+		}
+		if status.Paid() && attempt.Status.Paid() {
+			return true
+		}
+	}
+	return false
+}
+
 func fulfillmentStatusSet(statuses []domain.FulfillmentSubmissionStatus) (map[domain.FulfillmentSubmissionStatus]struct{}, error) {
 	if len(statuses) == 0 {
 		return nil, storage.ErrInvalidArgument
@@ -1652,6 +2187,52 @@ func stampFulfillmentStatus(submission *domain.FulfillmentSubmission, now time.T
 	case domain.FulfillmentStatusCancelled:
 		if submission.CancelledAt == nil {
 			submission.CancelledAt = &now
+		}
+	}
+}
+
+func stampMailOrderStatus(order *domain.MailOrder, now time.Time) {
+	switch order.Status {
+	case domain.MailOrderPaid:
+		if order.PaidAt.IsZero() {
+			order.PaidAt = now
+		}
+	case domain.MailOrderCancelled:
+		if order.CancelledAt.IsZero() {
+			order.CancelledAt = now
+		}
+	case domain.MailOrderRefunded:
+		if order.RefundedAt.IsZero() {
+			order.RefundedAt = now
+		}
+	}
+}
+
+func stampPaymentAttemptStatus(attempt *domain.PaymentAttempt, now time.Time) {
+	switch attempt.Status {
+	case domain.PaymentAttemptProcessing:
+		if attempt.ProcessingAt.IsZero() {
+			attempt.ProcessingAt = now
+		}
+	case domain.PaymentAttemptPaid:
+		if attempt.PaidAt.IsZero() {
+			attempt.PaidAt = now
+		}
+	case domain.PaymentAttemptFailed:
+		if attempt.FailedAt.IsZero() {
+			attempt.FailedAt = now
+		}
+	case domain.PaymentAttemptCanceled:
+		if attempt.CancelledAt.IsZero() {
+			attempt.CancelledAt = now
+		}
+	case domain.PaymentAttemptExpired:
+		if attempt.ExpiredAt.IsZero() {
+			attempt.ExpiredAt = now
+		}
+	case domain.PaymentAttemptSuperseded:
+		if attempt.SupersededAt.IsZero() {
+			attempt.SupersededAt = now
 		}
 	}
 }
