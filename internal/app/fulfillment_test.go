@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -280,6 +281,39 @@ func TestFulfillmentServiceRecoversUnknownSubmissionAfterReconciliation(t *testi
 	})
 }
 
+func TestFulfillmentServiceReleasesRetryExhaustedSubmission(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createPaidFulfillmentFixture(t, store)
+	service := NewFulfillmentService(store, NewFakeFulfillmentProvider())
+	queued, err := service.QueuePaidLetter(ctx, fixture.letter.ID)
+	if err != nil {
+		t.Fatalf("queue: %v", err)
+	}
+	exhausted, err := store.UpdateFulfillmentSubmissionStatus(ctx, queued.ID, domain.FulfillmentStatusRetryExhausted, "", FulfillmentFailureRetryExhausted, "retry attempts exhausted")
+	if err != nil {
+		t.Fatalf("mark exhausted: %v", err)
+	}
+
+	released, err := service.ReleaseRetryExhaustedSubmission(ctx, FulfillmentRetryExhaustedRecoveryRequest{
+		SubmissionID: exhausted.ID,
+		Message:      "operator fixed provider config",
+	})
+	if err != nil {
+		t.Fatalf("release retry exhausted: %v", err)
+	}
+	if released.Status != domain.FulfillmentStatusPending || released.FailureCode != "" || released.FailureMessage != "" {
+		t.Fatalf("released submission = %#v", released)
+	}
+	letter, err := store.GetLetter(ctx, fixture.letter.ID)
+	if err != nil {
+		t.Fatalf("get letter: %v", err)
+	}
+	if letter.State != domain.StateQueued {
+		t.Fatalf("letter state = %s, want queued", letter.State)
+	}
+}
+
 func TestFulfillmentServiceInspectsProviderSubmission(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
@@ -397,8 +431,87 @@ func TestFulfillmentWorkerObservesRunOutcome(t *testing.T) {
 	if observed.Owner != "worker-observed" || observed.Result.RetryScheduled != 1 || observed.Result.SubmitErrors != 1 || observed.Error != "" {
 		t.Fatalf("observation = %#v", observed)
 	}
+	if len(observed.Alerts) != 1 || observed.Alerts[0].Code != "fulfillment_submit_errors" || observed.Alerts[0].Count != 1 {
+		t.Fatalf("alerts = %#v", observed.Alerts)
+	}
 	if !observed.StartedAt.Equal(now) || !observed.FinishedAt.Equal(now) {
 		t.Fatalf("observation times = %s/%s, want %s", observed.StartedAt, observed.FinishedAt, now)
+	}
+}
+
+func TestFulfillmentWorkerExhaustsRetryAttemptsForOperatorReview(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
+	store := memory.NewStoreWithClock(func() time.Time { return now })
+	fixture := createPaidFulfillmentFixture(t, store)
+	provider := &retryableFulfillmentProvider{}
+	service := NewFulfillmentService(store, provider)
+	queued, err := service.QueuePaidLetter(ctx, fixture.letter.ID)
+	if err != nil {
+		t.Fatalf("queue: %v", err)
+	}
+
+	var observed FulfillmentWorkerRunObservation
+	worker := NewFulfillmentWorker(store, provider, FulfillmentWorkerOptions{
+		Owner:         "worker",
+		LeaseDuration: time.Minute,
+		BatchSize:     1,
+		RetryPolicy: FulfillmentRetryPolicy{
+			BaseDelay:   10 * time.Minute,
+			MaxDelay:    time.Hour,
+			MaxAttempts: 2,
+		},
+		Observer: FulfillmentWorkerObserverFunc(func(_ context.Context, observation FulfillmentWorkerRunObservation) {
+			observed = observation
+		}),
+	})
+	worker.now = func() time.Time { return now }
+
+	first, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatalf("first worker run: %v", err)
+	}
+	if first.RetryScheduled != 1 || first.RetryExhausted != 0 {
+		t.Fatalf("first result = %#v", first)
+	}
+	now = now.Add(11 * time.Minute)
+	second, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatalf("second worker run: %v", err)
+	}
+	if second.RetryExhausted != 1 || second.RetryScheduled != 0 || second.SubmitErrors != 1 {
+		t.Fatalf("second result = %#v", second)
+	}
+	if len(observed.Alerts) == 0 || observed.Alerts[0].Code != "fulfillment_retry_exhausted" || observed.Alerts[0].Severity != "page" {
+		t.Fatalf("alerts = %#v", observed.Alerts)
+	}
+	got, err := store.GetFulfillmentSubmission(ctx, queued.ID)
+	if err != nil {
+		t.Fatalf("get submission: %v", err)
+	}
+	if got.Status != domain.FulfillmentStatusRetryExhausted || got.FailureCode != FulfillmentFailureRetryExhausted {
+		t.Fatalf("exhausted submission = %#v", got)
+	}
+	if got.AttemptCount != 2 || got.NextAttemptAt != nil || got.LeaseOwner != "" || got.LeaseExpiresAt != nil {
+		t.Fatalf("exhausted scheduling fields = %#v", got)
+	}
+	if !strings.Contains(got.FailureMessage, "2/2") {
+		t.Fatalf("failure message = %q, want attempt count", got.FailureMessage)
+	}
+	letter, err := store.GetLetter(ctx, fixture.letter.ID)
+	if err != nil {
+		t.Fatalf("get letter: %v", err)
+	}
+	if letter.State != domain.StateQueued {
+		t.Fatalf("letter state = %s, want queued", letter.State)
+	}
+	now = now.Add(24 * time.Hour)
+	third, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatalf("third worker run: %v", err)
+	}
+	if third.Claimed != 0 {
+		t.Fatalf("claimed exhausted submission = %d, want 0", third.Claimed)
 	}
 }
 

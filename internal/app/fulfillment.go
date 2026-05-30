@@ -84,9 +84,18 @@ const (
 	FulfillmentUnknownRecoveryMarkFailed FulfillmentUnknownRecoveryAction = "mark_failed"
 )
 
+const (
+	FulfillmentFailureRetryExhausted = "retry_exhausted"
+)
+
 type FulfillmentUnknownRecoveryRequest struct {
 	SubmissionID domain.FulfillmentSubmissionID
 	Action       FulfillmentUnknownRecoveryAction
+	Message      string
+}
+
+type FulfillmentRetryExhaustedRecoveryRequest struct {
+	SubmissionID domain.FulfillmentSubmissionID
 	Message      string
 }
 
@@ -415,6 +424,38 @@ func (s *FulfillmentService) RecoverUnknownSubmission(ctx context.Context, reque
 	}
 }
 
+func (s *FulfillmentService) ReleaseRetryExhaustedSubmission(ctx context.Context, request FulfillmentRetryExhaustedRecoveryRequest) (domain.FulfillmentSubmission, error) {
+	if s.store == nil || request.SubmissionID == "" {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+	submission, err := s.store.GetFulfillmentSubmission(ctx, request.SubmissionID)
+	if err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	if submission.Status != domain.FulfillmentStatusRetryExhausted {
+		return submission, storage.ErrConflict
+	}
+	if submission.ProviderSubmissionID != "" {
+		return submission, storage.ErrConflict
+	}
+	letter, err := s.store.GetLetter(ctx, submission.LetterID)
+	if err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	updated, err := s.store.UpdateFulfillmentSubmissionStatus(ctx, submission.ID, domain.FulfillmentStatusPending, "", "", "")
+	if err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	message := strings.TrimSpace(request.Message)
+	if message == "" {
+		message = "fulfillment retry exhausted released after operator review"
+	}
+	if _, err := s.advanceLetter(ctx, letter, domain.StateQueued, message); err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	return updated, nil
+}
+
 func (s *FulfillmentService) InspectProviderSubmission(ctx context.Context, submissionID domain.FulfillmentSubmissionID) (FulfillmentProviderInspection, error) {
 	if s.store == nil || s.provider == nil || submissionID == "" {
 		return FulfillmentProviderInspection{}, storage.ErrInvalidArgument
@@ -528,6 +569,8 @@ func fulfillmentMessage(status domain.FulfillmentSubmissionStatus) string {
 		return "fulfillment queued"
 	case domain.FulfillmentStatusSubmissionUnknown:
 		return "fulfillment submission outcome unknown"
+	case domain.FulfillmentStatusRetryExhausted:
+		return "fulfillment retry attempts exhausted"
 	case domain.FulfillmentStatusSubmitted:
 		return "submitted to fulfillment provider"
 	case domain.FulfillmentStatusAccepted:

@@ -79,10 +79,30 @@ The recovery commands open the configured `SNAILMAIL_STORAGE` store. The
 provider inspection command also loads `SNAILMAIL_FULFILLMENT_PROVIDER` and the
 provider's read credentials. Fake remains the default provider.
 
+## Retry Exhaustion
+
+`retry_exhausted` means a `pending` submission reached
+`SNAILMAIL_FULFILLMENT_RETRY_MAX_ATTEMPTS`. The worker stops claiming it and
+emits a `fulfillment_retry_exhausted` alert. This is an operator-escalation
+state rather than a terminal fulfillment failure.
+
+After reviewing the local detail and provider state, release it for another
+worker attempt only when the repeated failure cause has been fixed:
+
+```bash
+go run ./cmd/snailmail-admin fulfillment submissions release-retry \
+  --submission-id fulfill_... \
+  --confirm-operator-reviewed \
+  --message "operator fixed provider/config issue"
+```
+
+If provider inspection finds a provider mailpiece, do not release the row for
+retry. Wait for provider webhooks or handle it through manual remediation.
+
 ## Runbook
 
 1. Run `fulfillment submissions list` and find rows with
-   `submission_unknown`, overdue `pending`, or `failed`.
+   `submission_unknown`, `retry_exhausted`, overdue `pending`, or `failed`.
 2. Run `fulfillment submissions detail --submission-id ...` and read
    `operator_note`, `failure_code`, `next_attempt_at`, and lease fields.
 3. For Lob rows, run `fulfillment submissions inspect-provider --submission-id
@@ -94,6 +114,9 @@ provider's read credentials. Fake remains the default provider.
    mailpiece exists, use `fulfillment unknown release-retry --confirm-no-provider-mail`.
 6. If the submission must stop, use `fulfillment unknown mark-failed
    --confirm-reconciled --message ...`.
+7. If a `retry_exhausted` row has no provider mailpiece and the repeated failure
+   cause is fixed, use `fulfillment submissions release-retry
+   --confirm-operator-reviewed`.
 
 ## Non-Goals
 

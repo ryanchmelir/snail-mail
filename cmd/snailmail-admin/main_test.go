@@ -40,6 +40,7 @@ func TestAdminFulfillmentSubmissionsListAndDetail(t *testing.T) {
 	unknown := createAdminUnknownSubmission(t, store, "")
 	pending := createAdminPendingSubmission(t, store)
 	failed := createAdminFailedSubmission(t, store)
+	exhausted := createAdminRetryExhaustedSubmission(t, store)
 
 	var listOut bytes.Buffer
 	err := runAdmin(ctx, []string{"fulfillment", "submissions", "list"}, &listOut, ioDiscard(), testStoreOpener(store))
@@ -47,7 +48,7 @@ func TestAdminFulfillmentSubmissionsListAndDetail(t *testing.T) {
 		t.Fatalf("run submissions list: %v", err)
 	}
 	text := listOut.String()
-	for _, id := range []domain.FulfillmentSubmissionID{unknown.ID, pending.ID, failed.ID} {
+	for _, id := range []domain.FulfillmentSubmissionID{unknown.ID, pending.ID, failed.ID, exhausted.ID} {
 		if !strings.Contains(text, string(id)) {
 			t.Fatalf("list output = %q, missing %s", text, id)
 		}
@@ -91,6 +92,41 @@ func TestAdminFulfillmentSubmissionsInspectProvider(t *testing.T) {
 		!strings.Contains(text, "provider_inspection_found: true") ||
 		!strings.Contains(text, "provider_inspection_lookup_mode: fake_local") {
 		t.Fatalf("inspect output = %q", text)
+	}
+}
+
+func TestAdminFulfillmentSubmissionsReleaseRetryExhausted(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	exhausted := createAdminRetryExhaustedSubmission(t, store)
+
+	err := runAdmin(ctx, []string{
+		"fulfillment", "submissions", "release-retry",
+		"--submission-id", string(exhausted.ID),
+	}, ioDiscard(), ioDiscard(), testStoreOpener(store))
+	if err == nil || !strings.Contains(err.Error(), "--confirm-operator-reviewed") {
+		t.Fatalf("error = %v, want missing confirmation error", err)
+	}
+
+	var out bytes.Buffer
+	err = runAdmin(ctx, []string{
+		"fulfillment", "submissions", "release-retry",
+		"--submission-id", string(exhausted.ID),
+		"--confirm-operator-reviewed",
+		"--message", "fixed provider outage",
+	}, &out, ioDiscard(), testStoreOpener(store))
+	if err != nil {
+		t.Fatalf("run release retry exhausted: %v", err)
+	}
+	got, getErr := store.GetFulfillmentSubmission(ctx, exhausted.ID)
+	if getErr != nil {
+		t.Fatalf("get submission: %v", getErr)
+	}
+	if got.Status != domain.FulfillmentStatusPending || got.FailureCode != "" || got.FailureMessage != "" {
+		t.Fatalf("released submission = %#v", got)
+	}
+	if !strings.Contains(out.String(), "action=release_retry") || !strings.Contains(out.String(), "status=pending") {
+		t.Fatalf("output = %q", out.String())
 	}
 }
 
@@ -241,6 +277,20 @@ func createAdminFailedSubmission(t *testing.T, store storage.Store) domain.Fulfi
 	created, err := store.CreateFulfillmentSubmission(context.Background(), submission)
 	if err != nil {
 		t.Fatalf("create failed fulfillment submission: %v", err)
+	}
+	return created
+}
+
+func createAdminRetryExhaustedSubmission(t *testing.T, store storage.Store) domain.FulfillmentSubmission {
+	t.Helper()
+	submission := createAdminFulfillmentSubmission(t, store, "fulfill-retry-exhausted")
+	submission.Status = domain.FulfillmentStatusRetryExhausted
+	submission.FailureCode = app.FulfillmentFailureRetryExhausted
+	submission.FailureMessage = "retry attempts exhausted"
+	submission.AttemptCount = 6
+	created, err := store.CreateFulfillmentSubmission(context.Background(), submission)
+	if err != nil {
+		t.Fatalf("create retry exhausted fulfillment submission: %v", err)
 	}
 	return created
 }

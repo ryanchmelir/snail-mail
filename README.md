@@ -114,6 +114,7 @@ To list and recover unknown fulfillment submissions:
 go run ./cmd/snailmail-admin fulfillment submissions list
 go run ./cmd/snailmail-admin fulfillment submissions detail --submission-id fulfill_...
 SNAILMAIL_FULFILLMENT_PROVIDER=lob LOB_API_KEY=test_... go run ./cmd/snailmail-admin fulfillment submissions inspect-provider --submission-id fulfill_...
+go run ./cmd/snailmail-admin fulfillment submissions release-retry --submission-id fulfill_... --confirm-operator-reviewed --message "operator fixed provider/config issue"
 go run ./cmd/snailmail-admin fulfillment unknown list
 go run ./cmd/snailmail-admin fulfillment unknown release-retry --submission-id fulfill_... --confirm-no-provider-mail
 go run ./cmd/snailmail-admin fulfillment unknown mark-failed --submission-id fulfill_... --message "provider reconciliation found no safe retry" --confirm-reconciled
@@ -176,6 +177,8 @@ Optional environment variables:
 - `SNAILMAIL_FULFILLMENT_LEASE_SECONDS` (default `120`)
 - `SNAILMAIL_FULFILLMENT_RETRY_BASE_SECONDS` (default `60`)
 - `SNAILMAIL_FULFILLMENT_RETRY_MAX_SECONDS` (default `3600`)
+- `SNAILMAIL_FULFILLMENT_RETRY_MAX_ATTEMPTS` (default `6`; exhausted retries
+  move to operator review instead of terminal failure)
 - `LOB_API_KEY` (required when `SNAILMAIL_FULFILLMENT_PROVIDER=lob`)
 - `LOB_API_BASE_URL` (optional; defaults to Lob's production API and is useful
   for local tests)
@@ -187,7 +190,8 @@ The server stores an SSH host key at `.ssh/snailmail_ed25519` (created by Wish o
 
 ## Next slices (suggested)
 
-- Retry exhaustion policy and alert routing for always-on fulfillment workers
+- Worker loop cadence and alert delivery integration for always-on fulfillment
+  workers
 - Save recipients from compose into contacts and add full receipt/order views
 - Fulfillment queue/submission commands surfaced through app services
 - Address validation and correction before fulfillment

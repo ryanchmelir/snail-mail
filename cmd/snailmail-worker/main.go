@@ -46,16 +46,18 @@ func main() {
 		BatchSize:     runtimecfg.Int("SNAILMAIL_FULFILLMENT_WORKER_LIMIT", 25),
 		LeaseDuration: time.Duration(runtimecfg.Int("SNAILMAIL_FULFILLMENT_LEASE_SECONDS", 120)) * time.Second,
 		RetryPolicy: app.FulfillmentRetryPolicy{
-			BaseDelay: time.Duration(runtimecfg.Int("SNAILMAIL_FULFILLMENT_RETRY_BASE_SECONDS", 60)) * time.Second,
-			MaxDelay:  time.Duration(runtimecfg.Int("SNAILMAIL_FULFILLMENT_RETRY_MAX_SECONDS", 3600)) * time.Second,
+			BaseDelay:   time.Duration(runtimecfg.Int("SNAILMAIL_FULFILLMENT_RETRY_BASE_SECONDS", 60)) * time.Second,
+			MaxDelay:    time.Duration(runtimecfg.Int("SNAILMAIL_FULFILLMENT_RETRY_MAX_SECONDS", 3600)) * time.Second,
+			MaxAttempts: runtimecfg.Int("SNAILMAIL_FULFILLMENT_RETRY_MAX_ATTEMPTS", 6),
 		},
 		Observer: app.FulfillmentWorkerObserverFunc(func(_ context.Context, observation app.FulfillmentWorkerRunObservation) {
 			log.Printf(
-				"fulfillment worker outcome owner=%s claimed=%d submitted=%d retry_scheduled=%d unknown=%d failed=%d skipped=%d lease_conflicts=%d submit_errors=%d duration_ms=%d error=%q",
+				"fulfillment worker outcome owner=%s claimed=%d submitted=%d retry_scheduled=%d retry_exhausted=%d unknown=%d failed=%d skipped=%d lease_conflicts=%d submit_errors=%d duration_ms=%d error=%q",
 				observation.Owner,
 				observation.Result.Claimed,
 				observation.Result.Submitted,
 				observation.Result.RetryScheduled,
+				observation.Result.RetryExhausted,
 				observation.Result.Unknown,
 				observation.Result.Failed,
 				observation.Result.Skipped,
@@ -64,11 +66,14 @@ func main() {
 				observation.Duration.Milliseconds(),
 				observation.Error,
 			)
+			for _, alert := range observation.Alerts {
+				log.Printf("fulfillment worker alert code=%s severity=%s count=%d message=%q", alert.Code, alert.Severity, alert.Count, alert.Message)
+			}
 		}),
 	})
 	result, err := worker.RunOnce(ctx)
 	if err != nil {
 		log.Fatal(err)
 	}
-	log.Printf("fulfillment worker completed claimed=%d submitted=%d retry_scheduled=%d unknown=%d failed=%d skipped=%d lease_conflicts=%d submit_errors=%d", result.Claimed, result.Submitted, result.RetryScheduled, result.Unknown, result.Failed, result.Skipped, result.LeaseConflicts, result.SubmitErrors)
+	log.Printf("fulfillment worker completed claimed=%d submitted=%d retry_scheduled=%d retry_exhausted=%d unknown=%d failed=%d skipped=%d lease_conflicts=%d submit_errors=%d", result.Claimed, result.Submitted, result.RetryScheduled, result.RetryExhausted, result.Unknown, result.Failed, result.Skipped, result.LeaseConflicts, result.SubmitErrors)
 }

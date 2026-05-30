@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/ryanchmelir/snail-mail/internal/domain"
@@ -18,8 +19,9 @@ type FulfillmentWorkerOptions struct {
 }
 
 type FulfillmentRetryPolicy struct {
-	BaseDelay time.Duration
-	MaxDelay  time.Duration
+	BaseDelay   time.Duration
+	MaxDelay    time.Duration
+	MaxAttempts int
 }
 
 type FulfillmentWorkerResult struct {
@@ -31,6 +33,14 @@ type FulfillmentWorkerResult struct {
 	Skipped        int
 	LeaseConflicts int
 	SubmitErrors   int
+	RetryExhausted int
+}
+
+type FulfillmentWorkerAlert struct {
+	Code     string
+	Severity string
+	Count    int
+	Message  string
 }
 
 type FulfillmentWorkerRunObservation struct {
@@ -40,6 +50,7 @@ type FulfillmentWorkerRunObservation struct {
 	Duration   time.Duration
 	Result     FulfillmentWorkerResult
 	Error      string
+	Alerts     []FulfillmentWorkerAlert
 }
 
 type FulfillmentWorkerObserver interface {
@@ -86,6 +97,7 @@ func (w *FulfillmentWorker) RunOnce(ctx context.Context) (result FulfillmentWork
 			if err != nil {
 				observation.Error = err.Error()
 			}
+			observation.Alerts = fulfillmentWorkerAlerts(result, err)
 			w.options.Observer.ObserveFulfillmentWorkerRun(ctx, observation)
 		}
 	}()
@@ -131,6 +143,16 @@ func (w *FulfillmentWorker) RunOnce(ctx context.Context) (result FulfillmentWork
 		}
 		switch updated.Status {
 		case domain.FulfillmentStatusPending:
+			if w.retryExhausted(updated.AttemptCount) {
+				message := retryExhaustedMessage(updated.AttemptCount, w.options.RetryPolicy.MaxAttempts, err)
+				exhausted, exhaustErr := w.store.UpdateFulfillmentSubmissionStatus(ctx, updated.ID, domain.FulfillmentStatusRetryExhausted, "", FulfillmentFailureRetryExhausted, message)
+				if exhaustErr != nil {
+					return result, exhaustErr
+				}
+				updated = exhausted
+				result.RetryExhausted++
+				continue
+			}
 			nextAttemptAt := w.nextAttemptAt(updated.AttemptCount)
 			if _, scheduleErr := w.store.ScheduleFulfillmentSubmissionRetry(ctx, updated.ID, w.options.Owner, nextAttemptAt, retryFailureCode(err), err.Error()); scheduleErr != nil {
 				return result, scheduleErr
@@ -148,6 +170,10 @@ func (w *FulfillmentWorker) RunOnce(ctx context.Context) (result FulfillmentWork
 		}
 	}
 	return result, nil
+}
+
+func (w *FulfillmentWorker) retryExhausted(attemptCount int) bool {
+	return w != nil && w.options.RetryPolicy.MaxAttempts > 0 && attemptCount >= w.options.RetryPolicy.MaxAttempts
 }
 
 func fulfillmentWorkerNow(w *FulfillmentWorker) time.Time {
@@ -214,7 +240,61 @@ func normalizeFulfillmentRetryPolicy(policy FulfillmentRetryPolicy) FulfillmentR
 	if policy.MaxDelay < policy.BaseDelay {
 		policy.MaxDelay = policy.BaseDelay
 	}
+	if policy.MaxAttempts <= 0 {
+		policy.MaxAttempts = 6
+	}
 	return policy
+}
+
+func retryExhaustedMessage(attemptCount int, maxAttempts int, err error) string {
+	return "fulfillment retry attempts exhausted after " +
+		strconv.Itoa(attemptCount) + "/" + strconv.Itoa(maxAttempts) +
+		" attempts: " + err.Error()
+}
+
+func fulfillmentWorkerAlerts(result FulfillmentWorkerResult, err error) []FulfillmentWorkerAlert {
+	alerts := make([]FulfillmentWorkerAlert, 0, 5)
+	if result.RetryExhausted > 0 {
+		alerts = append(alerts, FulfillmentWorkerAlert{
+			Code:     "fulfillment_retry_exhausted",
+			Severity: "page",
+			Count:    result.RetryExhausted,
+			Message:  "fulfillment submissions exhausted retry attempts and require operator review",
+		})
+	}
+	if result.Unknown > 0 {
+		alerts = append(alerts, FulfillmentWorkerAlert{
+			Code:     "fulfillment_submission_unknown",
+			Severity: "page",
+			Count:    result.Unknown,
+			Message:  "provider submission outcome is unknown and requires reconciliation before retry",
+		})
+	}
+	if result.SubmitErrors > 0 {
+		alerts = append(alerts, FulfillmentWorkerAlert{
+			Code:     "fulfillment_submit_errors",
+			Severity: "warn",
+			Count:    result.SubmitErrors,
+			Message:  "provider submission attempts returned errors",
+		})
+	}
+	if result.LeaseConflicts > 0 {
+		alerts = append(alerts, FulfillmentWorkerAlert{
+			Code:     "fulfillment_lease_conflicts",
+			Severity: "warn",
+			Count:    result.LeaseConflicts,
+			Message:  "worker encountered leased rows it could no longer own",
+		})
+	}
+	if err != nil {
+		alerts = append(alerts, FulfillmentWorkerAlert{
+			Code:     "fulfillment_worker_error",
+			Severity: "page",
+			Count:    1,
+			Message:  err.Error(),
+		})
+	}
+	return alerts
 }
 
 func workerFatalSubmitError(err error) bool {
