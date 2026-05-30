@@ -151,6 +151,12 @@
   order detail.
 - Added saved-address selection during recipient compose from the app contact
   read model.
+- Added TUI retry controls for failed, canceled, and expired checkout attempts
+  through `CheckoutService.RetryPaymentIntentForUser`.
+- Added demo feedback fixes so paid letters always show a visible mail state,
+  Account order detail stays in Account unless `p payment` is pressed, saved
+  addresses show an explicit apply hint, and `w write` after sending starts a
+  fresh draft.
 - Added first-party checkout-link and fulfillment variables to `.env.example`
   so local setup matches the new runtime surfaces.
 - Added `app.CheckoutCoordinator` for the persistent Stripe checkout path so a

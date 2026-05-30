@@ -63,8 +63,11 @@ shows the first-party short checkout link by default. Coordinated Stripe
 checkout uses token-specific `/pay/{token}/success` and `/pay/{token}/cancel`
 return URLs. Press `y` to request an OSC 52 clipboard copy, `R` to reveal the
 raw provider fallback only if needed, and `r` to refresh payment/mail status.
-If you reconnect and do not have a complete draft in progress, `c` resumes the
-latest open hosted Checkout for your SSH identity.
+Failed, canceled, and expired checkout attempts show `t retry`, which creates a
+fresh checkout attempt through the app retry boundary. If you reconnect and do
+not have a complete draft in progress, `c` resumes the latest open hosted
+Checkout for your SSH identity. Pressing `w` from a sent checkout starts a
+fresh letter instead of reusing the prior recipient or body.
 
 Local secrets can live in `.env.local`. The runtime loads `.env.local` before
 `.env`, and neither file should be committed.

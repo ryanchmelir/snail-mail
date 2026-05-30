@@ -275,10 +275,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.moveSavedContact(-1)
 				return m, nil
 			case "enter":
-				if m.emptyRecipientFields() {
-					m.applySelectedContact()
-					return m, nil
-				}
+				m.applySelectedContact()
+				return m, nil
 			}
 		}
 
@@ -291,9 +289,18 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.moveAccountOrder(-1)
 				return m, nil
 			case "enter":
-				if m.openSelectedAccountOrder() {
+				m.accountStatus = "order detail stays in account; press p for payment"
+				return m, nil
+			case "p":
+				if m.openSelectedAccountOrderPayment() {
 					return m, tea.Batch(m.refreshPaymentStatusCmd(), m.refreshFulfillmentStatusCmd(), m.paymentStatusTickCmd())
 				}
+				return m, nil
+			case "t":
+				if payment, ok := m.selectedAccountPayment(); ok && m.paymentRetryable(payment) {
+					return m, m.retryPayment(payment.PaymentIntent.ID)
+				}
+				m.accountStatus = "selected order is not retryable"
 				return m, nil
 			}
 		}
@@ -302,6 +309,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			switch key {
 			case "r":
 				return m, tea.Batch(m.refreshPaymentStatusCmd(), m.refreshFulfillmentStatusCmd())
+			case "t":
+				if !m.currentPaymentRetryable() {
+					m.checkoutStatus = "current payment is not retryable"
+					return m, nil
+				}
+				return m, m.retryPayment(m.currentStoredPaymentID())
 			case "y":
 				return m, m.copyCheckoutLinkCmd()
 			case "R":
@@ -494,7 +507,7 @@ func (m *Model) statusText() string {
 			return prefix + "tab letter • enter newline • esc back • ctrl+c quit"
 		}
 		if len(m.accountContacts) > 0 {
-			return prefix + "up/down saved • enter next/select • tab address • esc back • ctrl+c quit"
+			return prefix + "up/down saved • enter apply • tab custom • esc back • ctrl+c quit"
 		}
 		return prefix + "tab address • enter address • esc back • ctrl+c quit"
 	case stepAddress, stepBody:
@@ -508,6 +521,9 @@ func (m *Model) statusText() string {
 		return "ctrl+s confirm • esc preview • q quit"
 	case stepSent:
 		parts := make([]string, 0, 5)
+		if m.currentPaymentRetryable() {
+			parts = append(parts, "t retry")
+		}
 		if m.copyCheckoutURL() != "" {
 			parts = append(parts, "y copy")
 		}
@@ -521,7 +537,12 @@ func (m *Model) statusText() string {
 		return strings.Join(parts, " • ")
 	case stepAccount:
 		if len(m.accountPayments) > 0 {
-			return "up/down orders • enter open • esc back • w write • c checkout • q quit"
+			parts := []string{"up/down orders", "p payment"}
+			if payment, ok := m.selectedAccountPayment(); ok && m.paymentRetryable(payment) {
+				parts = append(parts, "t retry")
+			}
+			parts = append(parts, "esc back", "w write", "c checkout", "q quit")
+			return strings.Join(parts, " • ")
 		}
 		return "esc back • w write • c checkout • q quit"
 	default:
@@ -716,7 +737,11 @@ func (m *Model) recipientSidePanel() string {
 }
 
 func (m *Model) savedContactListText() string {
-	lines := make([]string, 0, min(len(m.accountContacts), 4)*2)
+	lines := []string{
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("enter apply selected"),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("up/down choose"),
+		"",
+	}
 	selected := m.selectedContactIndex()
 	for i, contact := range m.accountContacts {
 		if i >= 4 {
@@ -955,6 +980,9 @@ func (m *Model) sentText() string {
 	lines := []string{
 		m.paymentHeadline(),
 	}
+	if mailStatus, ok := m.mailStatusSummary(); ok {
+		lines = append(lines, m.kv("Mail", mailStatus))
+	}
 	storedLine := ""
 	if statusView.PaymentIntent.ID != "" {
 		storedLine = m.kv("Stored", string(statusView.PaymentIntent.ID))
@@ -982,10 +1010,6 @@ func (m *Model) sentText() string {
 		"",
 		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.paymentNextStep()),
 	)
-	if mailLines := m.fulfillmentLines(); len(mailLines) > 0 {
-		lines = append(lines, "", "Mail:")
-		lines = append(lines, mailLines...)
-	}
 	if storedLine != "" {
 		lines = append(lines, "", storedLine)
 	}
@@ -1096,11 +1120,11 @@ func (m *Model) paymentNextStep() string {
 	case app.PaymentStatusProcessing:
 		return "We will keep checking until the provider settles this payment."
 	case app.PaymentStatusFailed:
-		return "Retry can create a fresh checkout attempt, but the terminal action is not wired yet."
+		return "Press t to create a fresh checkout attempt."
 	case app.PaymentStatusCanceled:
-		return "Retry can create a fresh checkout attempt, but the terminal action is not wired yet."
+		return "Press t to create a fresh checkout attempt."
 	case app.PaymentStatusExpired:
-		return "Retry can create a fresh checkout attempt, but the terminal action is not wired yet."
+		return "Press t to create a fresh checkout attempt."
 	default:
 		if m.shortCheckoutURL() != "" {
 			return "Open the short checkout link, then press r here to refresh."
@@ -1112,37 +1136,19 @@ func (m *Model) paymentNextStep() string {
 	}
 }
 
-func (m *Model) fulfillmentLines() []string {
+func (m *Model) mailStatusSummary() (string, bool) {
 	letterID := m.currentLetterID()
 	if letterID == "" || !m.currentPaymentPaid() {
-		return nil
+		return "", false
 	}
 	if m.fulfillStatus != "" {
-		return []string{m.kv("Status", m.fulfillStatus)}
+		return m.fulfillStatus, true
 	}
-
 	view := m.fulfillmentView
-	if view.LetterID != letterID {
-		if m.fulfillment == nil {
-			return []string{m.kv("Status", "not queued yet")}
-		}
-		return []string{m.kv("Status", "checking")}
+	if view.LetterID == letterID && (view.Status != "" || view.LetterState != "") {
+		return m.fulfillmentStatusLabel(view), true
 	}
-
-	lines := []string{m.kv("Status", m.fulfillmentStatusLabel(view))}
-	if view.Provider != "" {
-		lines = append(lines, m.kv("Provider", view.Provider))
-	}
-	if view.ProviderSubmissionID != "" {
-		lines = append(lines, m.kv("Provider ID", view.ProviderSubmissionID))
-	}
-	if view.UpdatedAt != "" {
-		lines = append(lines, m.kv("Updated", view.UpdatedAt))
-	}
-	if view.FailureMessage != "" {
-		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(view.FailureMessage))
-	}
-	return lines
+	return "paid, not queued yet", true
 }
 
 func (m *Model) fulfillmentStatusLabel(view app.FulfillmentStatusView) string {
@@ -1165,7 +1171,7 @@ func (m *Model) fulfillmentStatusLabel(view app.FulfillmentStatusView) string {
 
 	switch view.LetterState {
 	case domain.StatePaymentAuthorized:
-		return "paid; waiting to queue"
+		return "paid, not queued yet"
 	case domain.StateQueued:
 		return "queued for mailing"
 	case domain.StateSubmittedToProvider:
@@ -1238,7 +1244,7 @@ func (m *Model) orderDetailText() string {
 	if view, ok := m.accountMail[payment.Letter.ID]; ok && (view.Status != "" || view.LetterState != "") {
 		lines = append(lines, m.kv("Mail", m.fulfillmentStatusLabel(view)))
 	} else if payment.Paid {
-		lines = append(lines, m.kv("Mail", "not queued yet"))
+		lines = append(lines, m.kv("Mail", "paid, not queued yet"))
 	}
 	if addr := payment.Letter.ToAddress.String(); addr != "" {
 		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Address:"), addr)
@@ -1268,6 +1274,8 @@ func (m *Model) paymentStatusLabel(payment app.PaymentStatusView) string {
 		return "failed"
 	case app.PaymentStatusCanceled:
 		return "canceled"
+	case app.PaymentStatusExpired:
+		return "expired"
 	default:
 		return "waiting"
 	}
@@ -1327,7 +1335,7 @@ func (m *Model) moveAccountOrder(delta int) {
 	m.selectedOrder = clamp(m.selectedOrder+delta, 0, len(m.accountPayments)-1)
 }
 
-func (m *Model) openSelectedAccountOrder() bool {
+func (m *Model) openSelectedAccountOrderPayment() bool {
 	payment, ok := m.selectedAccountPayment()
 	if !ok {
 		return false
@@ -1354,10 +1362,6 @@ func (m *Model) moveSavedContact(delta int) {
 	m.selectedContact = clamp(m.selectedContact+delta, 0, len(m.accountContacts)-1)
 }
 
-func (m *Model) emptyRecipientFields() bool {
-	return strings.TrimSpace(m.toName.Value()) == "" && strings.TrimSpace(m.address.Value()) == ""
-}
-
 func (m *Model) applySelectedContact() {
 	if len(m.accountContacts) == 0 {
 		return
@@ -1368,6 +1372,7 @@ func (m *Model) applySelectedContact() {
 	m.recipientField = 1
 	m.toName.Blur()
 	m.address.Focus()
+	m.saveDraft()
 }
 
 func contactAddressFirstLine(contact domain.Contact) string {
@@ -1788,6 +1793,64 @@ func (m *Model) currentPaymentPaid() bool {
 	}
 }
 
+func (m *Model) currentPaymentRetryable() bool {
+	if m.paymentStatus.Retryable {
+		return true
+	}
+	switch m.paymentStatus.State {
+	case app.PaymentStatusFailed, app.PaymentStatusCanceled, app.PaymentStatusExpired:
+		return true
+	}
+	switch m.currentPaymentIntent().Status {
+	case app.PaymentIntentFailed, app.PaymentIntentCanceled:
+		return true
+	default:
+		return false
+	}
+}
+
+func (m *Model) paymentRetryable(payment app.PaymentStatusView) bool {
+	if payment.Retryable {
+		return true
+	}
+	switch payment.State {
+	case app.PaymentStatusFailed, app.PaymentStatusCanceled, app.PaymentStatusExpired:
+		return true
+	default:
+		return false
+	}
+}
+
+func (m *Model) retryPayment(paymentIntentID domain.PaymentIntentID) tea.Cmd {
+	if paymentIntentID == "" {
+		m.checkoutStatus = "no payment selected for retry"
+		m.accountStatus = m.checkoutStatus
+		return nil
+	}
+	if m.checkoutService == nil || m.userID == "" {
+		m.checkoutStatus = "retry unavailable"
+		m.accountStatus = m.checkoutStatus
+		return nil
+	}
+
+	review, err := m.checkoutService.RetryPaymentIntentForUser(context.Background(), m.userID, paymentIntentID)
+	if err != nil {
+		m.checkoutStatus = "retry unavailable"
+		m.accountStatus = m.checkoutStatus
+		return nil
+	}
+	m.checkoutReview = review
+	m.sendReview = review.SendReview
+	m.fulfillmentView = app.FulfillmentStatusView{}
+	m.fulfillStatus = ""
+	m.showRawCheckout = false
+	m.applyStoredPayment(review)
+	m.step = stepSent
+	m.checkoutStatus = "retry checkout ready"
+	m.accountStatus = ""
+	return tea.Batch(m.refreshPaymentStatusCmd(), m.paymentStatusTickCmd())
+}
+
 func (m *Model) copyCheckoutLinkCmd() tea.Cmd {
 	url := m.copyCheckoutURL()
 	if url == "" {
@@ -1883,12 +1946,40 @@ func (m *Model) openAccount() {
 }
 
 func (m *Model) openWrite() {
+	if m.step == stepSent || m.returnStep == stepSent {
+		m.startFreshDraft()
+		m.step = stepWelcome
+		return
+	}
 	target := m.returnStep
 	if !isWriteStep(target) {
 		target = stepWelcome
 	}
 	m.step = target
 	m.focusForStep()
+}
+
+func (m *Model) startFreshDraft() {
+	m.blurInputs()
+	m.fromName.SetValue("")
+	m.receiptEmail.SetValue("")
+	m.toName.SetValue("")
+	m.address.SetValue("")
+	m.body.SetValue("")
+	m.draftID = ""
+	m.sendReview = app.SendReview{}
+	m.checkoutReview = app.CheckoutReview{}
+	m.paymentStatus = app.PaymentStatusView{}
+	m.fulfillmentView = app.FulfillmentStatusView{}
+	m.senderField = 0
+	m.recipientField = 0
+	m.previewPage = 0
+	m.previewScroll = 0
+	m.showRawCheckout = false
+	m.checkoutStatus = ""
+	m.fulfillStatus = ""
+	m.autosaveStatus = ""
+	m.returnStep = stepWelcome
 }
 
 func (m *Model) openCheckout() tea.Cmd {
