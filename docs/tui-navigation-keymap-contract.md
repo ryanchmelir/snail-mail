@@ -210,20 +210,23 @@ Rules:
   address-book edit actions.
 - Prefer honest disabled/empty state copy in the body over disabled commands in
   the footer.
+- Hard-global shortcuts can stay available without being repeated everywhere.
+  Keep `q quit` visible on the welcome/start surface, but keep preview, review,
+  payment, Account, and editing footers local to the focused object.
 
 Recommended footer order:
 
 ```text
-movement/context -> primary action -> secondary actions -> esc/back -> q quit
+movement/context -> primary action -> secondary actions -> esc/back
 ```
 
 Examples:
 
 ```text
-tab sections | enter details | esc back | w write | q quit
-up/down recipients | enter details | u use | e edit | esc back | q quit
-up/down orders | enter details | p retry payment | esc back | q quit
-y copy | r refresh | R raw link | esc review | q quit
+tab sections | enter details | esc back
+up/down recipients | enter details | u use | e edit | esc back
+up/down orders | enter details | p retry payment | esc back
+y copy | r refresh | R raw link | esc review
 ```
 
 ## Account Product Model

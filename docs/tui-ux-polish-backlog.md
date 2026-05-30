@@ -29,8 +29,10 @@ Current status:
 
 - Account footers no longer repeat `w write` or `q quit`; those keys still work
   as hidden app-level shortcuts.
-- Broader footer cleanup remains for other surfaces after Account focus/model
-  polish.
+- Preview, review, and payment footers no longer repeat `q quit`; the shortcut
+  still works as hidden global behavior on non-editing screens.
+- Broader footer cleanup remains for other surfaces where local actions still
+  feel dense or mixed.
 
 ## Account Navigation Model
 
@@ -137,6 +139,8 @@ Implemented so far:
 
 - Normal Account/welcome/session surfaces no longer show `draft id` or
   `autosave` rows.
+- Write welcome describes the current `letter` as empty, in progress, or ready
+  for review instead of calling it a draft.
 - While editing, the footer can say `saved`; it does not expose the durable
   draft ID.
 

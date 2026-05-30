@@ -278,11 +278,56 @@ func TestPaymentFooterOmitsEnterClose(t *testing.T) {
 	if strings.Contains(view, "enter close") {
 		t.Fatalf("payment footer should not advertise enter close: %q", view)
 	}
-	if !strings.Contains(view, "q quit") {
-		t.Fatalf("payment footer should keep explicit quit action: %q", view)
+	if strings.Contains(view, "q quit") {
+		t.Fatalf("payment footer should keep global quit hidden: %q", view)
 	}
 	if !strings.Contains(view, "esc review") {
 		t.Fatalf("review-origin payment should keep review back action: %q", view)
+	}
+}
+
+func TestGlobalQuitIsHiddenFromLocalFooters(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(*Model)
+	}{
+		{
+			name: "preview",
+			setup: func(m *Model) {
+				m.step = stepPreview
+				fillCompleteDraft(m)
+			},
+		},
+		{
+			name: "review",
+			setup: func(m *Model) {
+				m.step = stepReview
+				fillCompleteDraft(m)
+				m.sendReview = m.buildSendReview()
+			},
+		},
+		{
+			name: "payment",
+			setup: func(m *Model) {
+				m.step = stepSent
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newTestModel()
+			tt.setup(m)
+
+			status := m.statusText()
+			if strings.Contains(status, "q quit") {
+				t.Fatalf("%s footer should keep global quit hidden: %q", tt.name, status)
+			}
+			cmd := updateForTest(t, m, runeKey('q'))
+			if !isQuitCmd(cmd) {
+				t.Fatalf("%s should still support q as hidden global quit", tt.name)
+			}
+		})
 	}
 }
 
@@ -577,6 +622,9 @@ func TestWriteWelcomeShowsSenderProfileInsteadOfAccountStatus(t *testing.T) {
 	view := m.View()
 	if !strings.Contains(view, "sender profile") || !strings.Contains(view, "return address") {
 		t.Fatalf("welcome should show sender profile summary: %q", view)
+	}
+	if !strings.Contains(view, "letter") || strings.Contains(view, "draft") || strings.Contains(view, "autosave") {
+		t.Fatalf("welcome should use customer letter copy and keep draft recovery quiet: %q", view)
 	}
 	for _, leak := range []string{"saved recipients", "recent mail", "identity:"} {
 		if strings.Contains(view, leak) {
@@ -2532,6 +2580,9 @@ func TestAutosavesDraftWhileEditing(t *testing.T) {
 	}
 	if m.autosaveStatus != "saved" {
 		t.Fatalf("autosave status = %q", m.autosaveStatus)
+	}
+	if status := m.statusText(); !strings.Contains(status, "ctrl+s save") || strings.Contains(status, "save draft") || strings.Contains(status, "draft_") {
+		t.Fatalf("editing footer should keep save copy customer-facing: %q", status)
 	}
 
 	draft, err := store.GetDraft(context.Background(), m.draftID)

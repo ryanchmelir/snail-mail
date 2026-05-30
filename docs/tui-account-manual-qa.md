@@ -208,23 +208,30 @@ contract yet. The required backend contract is:
 
 ## Customer Copy Regression
 
-1. Open Write preview with a complete draft.
-2. Expect the approval panel to show `Letter`, pages, words, price, address
+1. Open the Write welcome screen.
+2. Expect the summary to describe the current `letter` as empty, in progress,
+   or ready for review. Do not expect draft/autosave recovery copy because
+   resume/discard is not a visible workflow yet.
+3. Open Write preview with a complete draft.
+4. Expect the approval panel to show `Letter`, pages, words, price, address
    check status, and a short
    `mail_...` reference.
-3. Expect address controls to use customer language such as `v check address`
+5. Expect address controls to use customer language such as `v check address`
    and `y use address`; do not expect `validate` or `approve` as visible
    workflow labels.
-4. Expect no `Artifact`, `Bytes`, `Hash`, raw artifact ID, or long provider ID.
-5. Create a payment.
-6. Expect the payment screen to show `Payment: waiting` and `Reference:
+6. Expect no `Artifact`, `Bytes`, `Hash`, raw artifact ID, or long provider ID.
+7. Create a payment.
+8. Expect the payment screen to show `Payment: waiting` and `Reference:
    mail_...`, not `Provider`, raw provider status, or `Stored` payment ID.
-7. Expect fallback payment actions to say `backup link`, not `raw provider`.
-8. Press `a` and check Account overview.
-9. Expect identity to read like a customer state, such as `signed in`, and
+9. Expect fallback payment actions to say `backup link`, not `raw provider`.
+10. Expect preview, review, and payment footers to stay focused on local
+    actions; `q` should still quit from those screens, but `q quit` should not
+    be repeated in the local footer.
+11. Press `a` and check Account overview.
+12. Expect identity to read like a customer state, such as `signed in`, and
    expect no `user_...`, `draft_...`, `autosave`, or `draft id` copy.
-10. Edit a draft while connected.
-11. Expect the footer to say only `saved` while editing; do not expect a draft ID
+13. Edit a draft while connected.
+14. Expect the footer to say only `saved` while editing; do not expect a draft ID
    unless a future resume/discard workflow is visible.
 
 ## Edge Cases

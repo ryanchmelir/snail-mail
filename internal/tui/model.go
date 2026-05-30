@@ -673,7 +673,7 @@ func (m *Model) currentActions() []tuiAction {
 				m.openAccount()
 				return nil
 			}),
-			action("q quit", []string{"q"}, func(*Model, string) tea.Cmd {
+			hiddenAction([]string{"q"}, func(*Model, string) tea.Cmd {
 				return tea.Quit
 			}),
 		)
@@ -717,7 +717,7 @@ func (m *Model) saveRecipientAction() tuiAction {
 }
 
 func (m *Model) saveDraftAction() tuiAction {
-	return action("ctrl+s save draft", []string{"ctrl+s"}, func(m *Model, _ string) tea.Cmd {
+	return action("ctrl+s save", []string{"ctrl+s"}, func(m *Model, _ string) tea.Cmd {
 		m.saveDraft()
 		return nil
 	})
@@ -965,7 +965,7 @@ func (m *Model) previewActions() []tuiAction {
 			m.openAccount()
 			return nil
 		}),
-		action("q quit", []string{"q"}, func(*Model, string) tea.Cmd {
+		hiddenAction([]string{"q"}, func(*Model, string) tea.Cmd {
 			return tea.Quit
 		}),
 	)
@@ -1036,7 +1036,7 @@ func (m *Model) paymentActions() []tuiAction {
 			m.openAccount()
 			return nil
 		}),
-		action("q quit", []string{"q"}, func(*Model, string) tea.Cmd {
+		hiddenAction([]string{"q"}, func(*Model, string) tea.Cmd {
 			return tea.Quit
 		}),
 	)
@@ -1441,9 +1441,9 @@ func (m *Model) next() {
 
 func (m *Model) welcomeView() string {
 	review := m.buildSendReview()
-	status := "empty draft"
+	status := "empty"
 	if m.hasDraftContent() {
-		status = "draft in progress"
+		status = "in progress"
 	}
 	if review.Preview.Complete() {
 		status = "ready for review"
@@ -1463,7 +1463,7 @@ func (m *Model) welcomeView() string {
 			m.r.NewStyle().Bold(true).Render(lead),
 			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(sub),
 			"",
-			m.kv("draft", status),
+			m.kv("letter", status),
 			m.kv("pages", fmt.Sprintf("%d", review.Quote.PageCount)),
 			m.kv("total", review.Quote.Total.Display()),
 		)),

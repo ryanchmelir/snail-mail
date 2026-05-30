@@ -658,7 +658,9 @@ false promises:
   Account menu/content model. The first customer-copy polish pass now hides raw
   user, draft, payment, and artifact identifiers from normal TUI surfaces,
   replacing them with short `mail_...` references where a customer-facing
-  reference is useful; a support/debug surface for exact IDs remains future
+  reference is useful. Normal Write welcome copy describes the current
+  `letter` instead of promoting draft/autosave recovery before there is a real
+  resume/discard workflow; a support/debug surface for exact IDs remains future
   work.
 - Navigation/keymap direction: use `docs/tui-navigation-keymap-contract.md` as
   the source of truth before adding more TUI keybindings. The accepted model is
@@ -678,7 +680,9 @@ false promises:
   step. The planned Account navigation polish now uses one active Account
   focus at a time: menu selection, address-book list, recent-mail list, or one
   detail view. Account footers stay local and hide repeated global `w write` /
-  `q quit` labels while preserving those shortcuts.
+  `q quit` labels while preserving those shortcuts. Preview, review, and
+  payment footers now follow the same rule for `q quit`: it remains a hidden
+  non-editing shortcut, not local footer copy.
 - Address validation: fake and Lob provider adapters, persisted snapshots,
   app-layer checkout/fulfillment gates, recipient TUI validation/approval,
   approved correction canonicalization, and return-address account

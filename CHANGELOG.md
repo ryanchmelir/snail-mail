@@ -22,6 +22,9 @@
   so future steps no longer appear current.
 - Split saved sender-profile receipt email from active draft receipt email so
   Account Settings cannot accidentally persist one-off draft receipt values.
+- Quieted normal Write/customer copy so the welcome surface describes the
+  current `letter` instead of exposing draft/autosave language, and local
+  preview/review/payment footers no longer repeat the global quit shortcut.
 
 ## 2026-05-29
 
