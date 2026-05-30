@@ -208,6 +208,71 @@ func TestAdminFulfillmentLobVerifyTestSubmitRequiresConfirmAndTestKey(t *testing
 	}
 }
 
+func TestAdminFulfillmentAlertWebhookSmoke(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_URL", "https://snailmail-staging.fly.dev/internal/fulfillment-alerts/staging-sink")
+	t.Setenv("SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TOKEN", "route-secret")
+	t.Setenv("SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TIMEOUT_SECONDS", "7")
+
+	var (
+		gotConfig app.FulfillmentWebhookAlertSinkConfig
+		gotAlert  app.FulfillmentAlertRecord
+	)
+	factory := func(config app.FulfillmentWebhookAlertSinkConfig) (app.FulfillmentAlertSink, error) {
+		gotConfig = config
+		return app.FulfillmentAlertSinkFunc(func(_ context.Context, alert app.FulfillmentAlertRecord) error {
+			gotAlert = alert
+			return nil
+		}), nil
+	}
+
+	var out bytes.Buffer
+	err := runFulfillmentAlertWebhookSmoke(ctx, []string{"--confirm-alert-smoke"}, &out, ioDiscard(), factory)
+	if err != nil {
+		t.Fatalf("run alert smoke: %v", err)
+	}
+	if gotConfig.URL != "https://snailmail-staging.fly.dev/internal/fulfillment-alerts/staging-sink" ||
+		gotConfig.BearerToken != "route-secret" ||
+		gotConfig.Timeout.Seconds() != 7 {
+		t.Fatalf("config = %#v", gotConfig)
+	}
+	if gotAlert.Code != "fulfillment_alert_webhook_smoke" ||
+		gotAlert.Source != "admin_smoke" ||
+		gotAlert.Owner != "platform-staging-smoke" ||
+		gotAlert.Message == "" {
+		t.Fatalf("alert = %#v", gotAlert)
+	}
+	text := out.String()
+	for _, want := range []string{
+		"fulfillment_alert_webhook_smoke=true",
+		"sink: webhook",
+		"url_host: snailmail-staging.fly.dev",
+		"token_configured: true",
+		"timeout_seconds: 7",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("output = %q, missing %q", text, want)
+		}
+	}
+	if strings.Contains(text, "route-secret") || strings.Contains(text, "/internal/fulfillment-alerts") {
+		t.Fatalf("output leaked secret or full webhook path: %q", text)
+	}
+}
+
+func TestAdminFulfillmentAlertWebhookSmokeRequiresConfirm(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_URL", "https://alerts.example.test/sink")
+
+	err := runFulfillmentAlertWebhookSmoke(ctx, nil, ioDiscard(), ioDiscard(), func(config app.FulfillmentWebhookAlertSinkConfig) (app.FulfillmentAlertSink, error) {
+		return app.FulfillmentAlertSinkFunc(func(context.Context, app.FulfillmentAlertRecord) error {
+			return nil
+		}), nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "--confirm-alert-smoke") {
+		t.Fatalf("error = %v, want missing confirmation", err)
+	}
+}
+
 func TestAdminAddressValidationUsageReportsCountsWithoutAddresses(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()

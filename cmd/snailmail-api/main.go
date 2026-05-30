@@ -40,9 +40,10 @@ func main() {
 	srv := &http.Server{
 		Addr: addr,
 		Handler: api.NewHandler(store.Store, api.Options{
-			StripeWebhookSecret: runtimecfg.String("STRIPE_WEBHOOK_SECRET", ""),
-			LobWebhookSecret:    runtimecfg.String("LOB_WEBHOOK_SECRET", ""),
-			CheckoutLinks:       checkoutLinkService,
+			StripeWebhookSecret:          runtimecfg.String("STRIPE_WEBHOOK_SECRET", ""),
+			LobWebhookSecret:             runtimecfg.String("LOB_WEBHOOK_SECRET", ""),
+			CheckoutLinks:                checkoutLinkService,
+			FulfillmentAlertWebhookToken: runtimecfg.String("SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TOKEN", ""),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}

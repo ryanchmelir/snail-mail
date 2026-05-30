@@ -19,6 +19,9 @@ kill_timeout = "5s"
   SNAILMAIL_FULFILLMENT_ENABLED = "false"
   SNAILMAIL_FULFILLMENT_LIVE_SENDS = "false"
   SNAILMAIL_FULFILLMENT_WORKER_LOOP = "false"
+  SNAILMAIL_FULFILLMENT_ALERT_SINK = "webhook"
+  SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_URL = "https://snailmail-staging.fly.dev/internal/fulfillment-alerts/staging-sink"
+  SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TIMEOUT_SECONDS = "5"
 
 [processes]
   api = "sh -lc 'SNAILMAIL_RUN_MIGRATIONS=true exec /app/snailmail-api'"

@@ -180,6 +180,20 @@ SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TIMEOUT_SECONDS=5
 failures are logged as `fulfillment alert delivery error=...`; they do not undo
 already-recorded fulfillment state.
 
+For Fly staging, the first configured HTTPS target is the existing API app:
+
+```text
+SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_URL=https://snailmail-staging.fly.dev/internal/fulfillment-alerts/staging-sink
+```
+
+The route requires `SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TOKEN` as a Bearer
+token and logs only alert metadata. Smoke it without enabling fulfillment,
+live sends, or the worker loop:
+
+```bash
+snailmail-admin fulfillment alerts webhook-smoke --confirm-alert-smoke
+```
+
 Alert routing policy:
 
 - Page on `fulfillment_retry_exhausted`; an operator must inspect and release

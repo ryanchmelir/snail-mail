@@ -30,6 +30,63 @@ func TestHealthz(t *testing.T) {
 	}
 }
 
+func TestFulfillmentAlertStagingSinkAcceptsAuthorizedAlert(t *testing.T) {
+	handler := NewHandler(memory.NewStore(), Options{
+		FulfillmentAlertWebhookToken: "route-secret",
+	})
+	body := `{
+		"owner":"platform-staging-smoke",
+		"source":"admin_smoke",
+		"code":"fulfillment_alert_webhook_smoke",
+		"severity":"info",
+		"count":1,
+		"consecutive_runs":1,
+		"message":"synthetic smoke"
+	}`
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/internal/fulfillment-alerts/staging-sink", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer route-secret")
+	req.Header.Set("Content-Type", "application/json")
+
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want %d, body = %s", rec.Code, http.StatusAccepted, rec.Body.String())
+	}
+	var response struct {
+		Received bool   `json:"received"`
+		Code     string `json:"code"`
+		Severity string `json:"severity"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if !response.Received || response.Code != "fulfillment_alert_webhook_smoke" || response.Severity != "info" {
+		t.Fatalf("response = %#v", response)
+	}
+}
+
+func TestFulfillmentAlertStagingSinkRequiresToken(t *testing.T) {
+	body := strings.NewReader(`{"code":"fulfillment_alert_webhook_smoke","severity":"info"}`)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/internal/fulfillment-alerts/staging-sink", body)
+
+	NewHandler(memory.NewStore(), Options{}).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("missing token status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/internal/fulfillment-alerts/staging-sink", strings.NewReader(`{"code":"fulfillment_alert_webhook_smoke","severity":"info"}`))
+	req.Header.Set("Authorization", "Bearer wrong-secret")
+	NewHandler(memory.NewStore(), Options{FulfillmentAlertWebhookToken: "route-secret"}).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("bad token status = %d, want %d", rec.Code, http.StatusUnauthorized)
+	}
+}
+
 func TestStripePaymentReturnPages(t *testing.T) {
 	handler := NewHandler(memory.NewStore(), Options{})
 
