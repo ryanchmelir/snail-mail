@@ -305,4 +305,8 @@ decisions, principal defaults, deployment direction, and next-slice context.
 See [`docs/postgres-smoke-test.md`](docs/postgres-smoke-test.md) for running the
 durable storage path locally.
 
+See [`docs/staging-release-foundation.md`](docs/staging-release-foundation.md)
+for the minimum staging target, environment requirements, and Web Checkout
+backfill dry-run path.
+
 See [`CHANGELOG.md`](CHANGELOG.md) for brief change history.

@@ -76,6 +76,16 @@ To run the requested staging dry-run, the checkout operator needs one of:
 The report also needs a backup/snapshot ID captured before apply can be
 considered. That ID was not available in this session.
 
+The platform/release foundation and repeatable run-record template now live in:
+
+```text
+docs/staging-release-foundation.md
+docs/staging-order-attempt-backfill-run-record-template.md
+```
+
+Those docs keep the dry-run path blocked on real staging inputs rather than
+substituting local Postgres.
+
 ## Stop Condition
 
 This is a stop-the-line staging operations blocker, not an application-code

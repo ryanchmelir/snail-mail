@@ -19,6 +19,8 @@ fulfillment to the new tables.
   `migrations/0015_mail_orders_payment_attempts.sql`.
 - Run against staging first, preferably from a recent production-like database
   copy or snapshot.
+- For the minimum staging target, environment contract, and run-record template,
+  use `docs/staging-release-foundation.md`.
 - Capture the git revision, environment name, database snapshot/backup ID, and
   command output for the rollout record.
 - Use the same application configuration that normal staging operators use for
