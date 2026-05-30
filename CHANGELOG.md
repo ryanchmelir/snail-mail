@@ -248,6 +248,10 @@
 - Added `app.AddressValidationService` and runtime
   `SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=fake|lob` parsing, with `lob`
   intentionally left unwired until the Lob Address Verification adapter slice.
+- Added a Lob US Address Verification adapter behind `internal/address`,
+  including Basic Auth, `/v1/us_verifications` request construction,
+  deliverability mapping, unknown-status fail-closed handling, redacted API
+  errors, and local fake-HTTP tests.
 - Added checkout/webhook dual-write for new `MailOrder` and `PaymentAttempt`
   records while keeping legacy `payment_intents` as the active TUI/API read
   model.
@@ -346,6 +350,9 @@
 - Changed address validation planning docs to define local status semantics:
   provider failures and unknown provider statuses fail closed as
   `provider_unavailable` and must not be treated as deliverable.
+- Changed address-validation runtime config so
+  `SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=lob` now builds the Lob adapter when
+  `LOB_API_KEY` is present.
 - Changed `cmd/snailmail-worker` to claim due pending submissions with leases
   before submitting and to schedule retryable pending errors through shared
   storage.
@@ -414,6 +421,8 @@
   Docker Postgres.
 - Fulfillment domain, service, storage, runtime, Lob adapter, worker, and API
   webhook tests with `go test ./...`.
+- Lob address verification adapter tests with
+  `go test ./internal/address ./internal/runtime ./internal/app`.
 - Stripe live test-mode Checkout smoke test using local `.env.local`
   credentials.
 - `go test ./internal/app ./internal/api`

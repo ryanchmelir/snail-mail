@@ -201,7 +201,14 @@ func AddressValidationProviderFromEnv() (addressvalidation.AddressValidationProv
 	case "", "fake":
 		return addressvalidation.NewFakeProvider(), "fake", nil
 	case "lob":
-		return nil, "", errors.New("lob address validation provider is not wired until Slice A2")
+		apiKey := String("LOB_API_KEY", "")
+		if apiKey == "" {
+			return nil, "", errors.New("lob address validation requires LOB_API_KEY")
+		}
+		return addressvalidation.NewLobProvider(addressvalidation.LobConfig{
+			APIKey:  apiKey,
+			BaseURL: String("LOB_API_BASE_URL", ""),
+		}), "lob", nil
 	default:
 		return nil, "", fmt.Errorf("unknown SNAILMAIL_ADDRESS_VALIDATION_PROVIDER %q", provider)
 	}

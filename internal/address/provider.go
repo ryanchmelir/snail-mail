@@ -6,7 +6,10 @@ import (
 	"github.com/ryanchmelir/snail-mail/internal/domain"
 )
 
-const ProviderFake = "fake"
+const (
+	ProviderFake = "fake"
+	ProviderLob  = "lob"
+)
 
 type ValidationRequest struct {
 	UserID  domain.UserID

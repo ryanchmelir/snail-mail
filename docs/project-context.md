@@ -458,6 +458,22 @@ Slice A1: address validation foundation.
   `SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=fake|lob`. `fake` is wired now;
   `lob` intentionally errors until Slice A2 implements the adapter.
 
+Slice A2: Lob address verification adapter.
+
+- Added a Lob US Address Verification adapter behind `internal/address`, using
+  `POST /v1/us_verifications` with Basic Auth and provider-independent result
+  mapping.
+- Wired `SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=lob` through runtime config.
+  `LOB_API_KEY` is required and `LOB_API_BASE_URL` can point tests at a local
+  fake HTTP server.
+- Mapped Lob `deliverability` values into local address validation statuses:
+  deliverable, unit-correction cases, undeliverable, and fail-closed
+  `provider_unavailable` for unknown statuses.
+- Added local HTTP tests for request shape, auth, response mapping,
+  single-line fallback, non-US fail-closed handling, and redacted API errors.
+- Documented that Lob test mode validates request shape and documented dummy
+  responses only; it is not proof of real-world address deliverability.
+
 Slice 7H: operator checklist for order/payment-attempt backfill rollout.
 
 - Added `docs/order-attempt-backfill-rollout.md` as the staging/operator runbook
@@ -510,9 +526,9 @@ false promises:
   dispatch and footer rendering. The next slice added explicit saved-recipient
   picker focus and moved preview/review progression to `enter`/`ctrl+n` so
   `ctrl+s` no longer advances payment flow.
-- Address validation: the provider-independent fake validation service and
-  persisted snapshots exist, but the TUI/checkout/fulfillment paths are not yet
-  gated on approved snapshots and there is not yet a correction UI.
+- Address validation: fake and Lob provider adapters plus persisted snapshots
+  exist, but the TUI/checkout/fulfillment paths are not yet gated on approved
+  snapshots and there is not yet a correction UI.
 - Checkout/payment navigation: Checkout is not a true top-level tab. Payment is
   contextual to a completed draft, active payment attempt, or relevant Account
   order. Ambient `c checkout` behavior has been removed from the TUI nav and
@@ -579,8 +595,7 @@ Current downstream role split:
   order/payment-attempt model before hardening account/receipt history.
 - Keep extending TUI final-send/status surfaces through app read models only;
   do not add storage or provider calls to the TUI.
-- Add Lob Address Verification behind `internal/address`, then wire
-  validation/correction approval gates before payment and fulfillment.
+- Wire validation/correction approval gates before payment and fulfillment.
 - Wire saved-contact selection into compose.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment
   boundary.

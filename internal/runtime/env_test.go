@@ -253,14 +253,36 @@ func TestAddressValidationProviderFromEnvDefaultsToFake(t *testing.T) {
 	}
 }
 
-func TestAddressValidationProviderFromEnvLeavesLobUnwiredForA1(t *testing.T) {
+func TestAddressValidationProviderFromEnvBuildsLobProvider(t *testing.T) {
 	t.Setenv("SNAILMAIL_ADDRESS_VALIDATION_PROVIDER", "lob")
+	t.Setenv("LOB_API_KEY", "test_lob_key")
+	t.Setenv("LOB_API_BASE_URL", "http://127.0.0.1:9999")
+
+	provider, name, err := AddressValidationProviderFromEnv()
+	if err != nil {
+		t.Fatalf("address validation provider: %v", err)
+	}
+	if name != "lob" {
+		t.Fatalf("name = %q, want lob", name)
+	}
+	lobProvider, ok := provider.(*addressvalidation.LobProvider)
+	if !ok {
+		t.Fatalf("provider = %T, want *address.LobProvider", provider)
+	}
+	if lobProvider.APIKey != "test_lob_key" || lobProvider.BaseURL != "http://127.0.0.1:9999" {
+		t.Fatalf("lob provider config not passed through")
+	}
+}
+
+func TestAddressValidationProviderFromEnvRequiresLobAPIKey(t *testing.T) {
+	t.Setenv("SNAILMAIL_ADDRESS_VALIDATION_PROVIDER", "lob")
+	t.Setenv("LOB_API_KEY", "")
 
 	_, _, err := AddressValidationProviderFromEnv()
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	if err.Error() != "lob address validation provider is not wired until Slice A2" {
+	if err.Error() != "lob address validation requires LOB_API_KEY" {
 		t.Fatalf("error = %v", err)
 	}
 }
