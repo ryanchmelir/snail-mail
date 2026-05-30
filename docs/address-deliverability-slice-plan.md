@@ -524,6 +524,35 @@ views. Selecting a checked saved recipient calls
 durable snapshot and returns the same review model used by preview/checkout; it
 does not call Lob.
 
+## Slice A9: Validation Cost Launch Posture
+
+Before live launch, operators need a written cost source and a stop threshold so
+address checks cannot quietly drift into surprising paid usage.
+
+Acceptance:
+
+- Document the exact Lob AV unit-cost source and source access date used for the
+  pilot estimate.
+- Update the usage-report command example with that unit cost.
+- Define an internal pilot threshold for too many Lob address checks.
+- Record the real Postgres store contract status, or explicitly record that it
+  is still blocked by missing `SNAILMAIL_TEST_DATABASE_URL`.
+- Keep autocomplete explicitly out of scope.
+
+### A9 Implementation Notes
+
+`docs/address-validation-cost-launch-posture.md` records the launch estimate
+source as Lob's public AV pricing page, accessed May 30, 2026. The conservative
+default is the Developer monthly US verification overage rate: `$0.050` per
+additional request, expressed in the admin command as
+`--lob-unit-cost-cents 5`.
+
+The first-pilot threshold is intentionally small: warning above 25 Lob checks
+per UTC day, hard stop above 50 per UTC day, hard stop above 100 for the whole
+initial pilot, or hard stop above 3 checks per intended pilot mailpiece after
+excluding one-time return-address setup checks. Crossing a threshold pauses
+pilot traffic and requires investigation for accidental passive validation.
+
 ## Non-Goals
 
 - International address validation in the first slice.

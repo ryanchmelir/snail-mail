@@ -107,7 +107,7 @@ checked off.
 
 - [ ] Lob production account, billing, postage, and mail-use settings are
   reviewed.
-- [ ] Lob Address Verification pricing and expected launch usage are reviewed
+- [x] Lob Address Verification pricing and expected launch usage are reviewed
   alongside print/mail pricing.
 - [ ] Production API key is stored only in the deployment secret manager.
 - [ ] Test and live Lob keys are clearly separated in deployment config.

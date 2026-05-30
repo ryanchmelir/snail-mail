@@ -594,6 +594,23 @@ Slice A8: saved-recipient validation reuse.
   label saved recipients as `checked` or `needs check` from stored metadata.
 - No autocomplete or passive/background Lob validation was introduced.
 
+Slice A9: validation cost launch posture.
+
+- Added `docs/address-validation-cost-launch-posture.md` to record the Lob AV
+  unit-cost source/date for pilot estimates: Lob's public AV pricing page,
+  accessed May 30, 2026, using the Developer monthly US verification overage
+  rate of `$0.050` per additional request.
+- Updated the operator usage command example to pass
+  `--lob-unit-cost-cents 5`.
+- Defined pilot warning/hard-stop thresholds for too many Lob address checks:
+  warn over 25/day, hard stop over 50/day, hard stop over 100 total pilot
+  checks, or hard stop over 3 checks per intended pilot mailpiece after
+  excluding one-time return-address setup.
+- Checked `SNAILMAIL_TEST_DATABASE_URL` again on May 30, 2026; it was still not
+  present, so the real Postgres store contract remains pending rather than
+  failed.
+- Autocomplete remains explicitly out of scope.
+
 Slice F-live-readiness-audit: recipient canonicalization review.
 
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against

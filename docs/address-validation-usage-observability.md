@@ -12,7 +12,7 @@ go run ./cmd/snailmail-admin address validations usage \
   --since 2026-05-01 \
   --until 2026-06-01 \
   --provider lob \
-  --lob-unit-cost-cents 3
+  --lob-unit-cost-cents 5
 ```
 
 Date-only `--since` and `--until` values are interpreted as UTC calendar days.
@@ -26,7 +26,9 @@ Optional filters:
 - `--lob-unit-cost-cents N`
 
 The unit cost is deliberately supplied at run time because Lob pricing can vary
-by plan or contract. The command reports:
+by plan or contract. For the first launch posture, use `5` cents/check from
+`docs/address-validation-cost-launch-posture.md` unless a Lob dashboard or
+contract review records a different account-specific rate. The command reports:
 
 - total validation requests;
 - approved validation snapshots;

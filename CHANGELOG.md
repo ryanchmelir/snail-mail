@@ -13,6 +13,10 @@
   validation ID, checked timestamp, and hashed canonical-address fingerprint;
   the TUI shows checked/needs-check states and reuses checked saved recipients
   without passive Lob calls.
+- Added `docs/address-validation-cost-launch-posture.md` with the Lob AV unit
+  cost source/date, `--lob-unit-cost-cents 5` launch command posture, pilot
+  stop thresholds for excessive address checks, and the still-pending real
+  Postgres contract follow-up.
 - Added `docs/address-validation-usage-observability.md` with the operator
   command, cost controls, no-background-validation contract, and Lob test-mode
   deliverability caveat.
