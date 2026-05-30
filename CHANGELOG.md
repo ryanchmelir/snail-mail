@@ -149,6 +149,14 @@
   routing through worker observations/logs.
 - Added `cmd/snailmail-admin fulfillment submissions release-retry` for
   operator-reviewed retry release after the repeated failure cause is fixed.
+- Added opt-in fulfillment worker loop mode with configurable cadence,
+  jitter, worker-error backoff, and graceful signal shutdown while preserving
+  the default one-shot worker mode.
+- Added `FulfillmentAlertSink` and structured alert records so worker
+  observations can be delivered to logs now and Slack/PagerDuty/email sinks
+  later.
+- Added loop-level `fulfillment_repeated_submit_errors` alerting after a
+  configurable number of consecutive submit-error runs.
 - Added `migrations/0014_fulfillment_retry_exhausted_active_index.sql` so
   retry-exhausted rows remain active for per-letter uniqueness.
 - Added `docs/fulfillment-worker-operations.md` to define lease behavior,

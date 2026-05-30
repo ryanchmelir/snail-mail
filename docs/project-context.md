@@ -308,6 +308,12 @@ Slice 7A: fulfillment worker operations.
 - Added worker alert codes for `fulfillment_retry_exhausted`,
   `fulfillment_submission_unknown`, repeated submit errors, lease conflicts,
   and worker fatal errors.
+- Added `FulfillmentAlertSink` and structured alert records so alerts can be
+  delivered to logs now and later routed to Slack, PagerDuty, or email without
+  moving provider logic into commands or the TUI.
+- Added opt-in `cmd/snailmail-worker` loop mode with configurable interval,
+  jitter, worker-error backoff, graceful signal shutdown, and loop-level
+  alerting when submit errors repeat across consecutive runs.
 - Changed `cmd/snailmail-worker` to use the app worker orchestration instead of
   directly listing and submitting pending rows.
 
@@ -433,9 +439,9 @@ false promises:
 - Worker operations: `cmd/snailmail-worker` now has storage-backed leases,
   pre-claim provider config validation, retry scheduling for due pending
   submissions, retry exhaustion escalation, structured outcome logging,
-  read-only provider inspection, and `cmd/snailmail-admin` recovery commands
-  for reconciled `submission_unknown` and operator-reviewed `retry_exhausted`
-  rows.
+  structured alert log delivery, opt-in loop cadence/backoff, read-only
+  provider inspection, and `cmd/snailmail-admin` recovery commands for
+  reconciled `submission_unknown` and operator-reviewed `retry_exhausted` rows.
 - Address parsing: Lob address splitting is intentionally temporary and should
   be replaced by a dedicated address validation/correction slice.
 
