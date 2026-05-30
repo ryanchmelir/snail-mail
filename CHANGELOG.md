@@ -178,6 +178,9 @@
 - Added windowed Account and saved-recipient lists so the selected row stays
   visible beyond four items, and repeated recipient saves now surface
   `Already saved` instead of creating duplicate address-book rows.
+- Added Account saved-recipient edit flow through `ContactService.SaveContact`
+  updates, local-session Account copy, compact narrow-terminal Account focus,
+  and documented the missing contact-delete app/storage contract.
 - Added first-party checkout-link and fulfillment variables to `.env.example`
   so local setup matches the new runtime surfaces.
 - Added `app.CheckoutCoordinator` for the persistent Stripe checkout path so a

@@ -81,7 +81,8 @@ contact service, and saved recipients can be applied from Write or reused from
 Account.
 Repeated saves of the same normalized recipient are treated as already saved,
 and Account/recipient lists window around the selected row when there are more
-than four entries.
+than four entries. From Account, `e` edits the selected saved recipient through
+the same app contact boundary.
 See [`docs/tui-account-manual-qa.md`](docs/tui-account-manual-qa.md) for the
 manual account/address-book QA script.
 
