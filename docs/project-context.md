@@ -714,10 +714,26 @@ Slice P3: Fly staging cost checkpoint.
 - The note calls out that Managed Postgres is the immediate cost center, while
   SSH/TUI, worker, Lob smoke, dedicated IPs, custom domains, support plans, and
   extra services can be deferred.
-- Documented a cheaper single-node unmanaged Fly Postgres fallback at roughly
-  `$5.50/month`, with explicit support/backup/restore tradeoffs.
+- Preserved the cheaper single-node unmanaged Fly Postgres estimate as rejected
+  historical context only; it is not the accepted staging or production path.
 - No Fly resources, secrets, deploys, `--apply`, read-model flips, or
   fulfillment enablement were performed.
+
+Slice P4: full Fly staging architecture acceptance.
+
+- Updated the platform docs to mark Option A, full Fly, as accepted: Fly
+  compute plus Fly Managed Postgres.
+- Documented that DigitalOcean, external Postgres, Railway, Render, Supabase,
+  VPS, and unmanaged Fly Postgres are not the launch path.
+- Locked the staging runbook to exact values: Fly org `personal`, app
+  `snailmail-staging`, Managed Postgres cluster `snailmail-staging-pg`, region
+  `iad`, and database secret `SNAILMAIL_DATABASE_URL`.
+- Added the Web Checkout dry-run handoff values for cluster ID, backup ID,
+  public base URL, database URL source, and admin command path.
+- Kept cost transparency while making the cheaper unmanaged Postgres option a
+  rejected historical note, not an active fallback.
+- No Fly resources, secrets, deploys, `--apply`, read-model flips, live Lob
+  sends, fulfillment enablement, or worker-loop commands were performed.
 
 ## UI/Backend Gaps
 

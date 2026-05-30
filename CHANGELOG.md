@@ -30,7 +30,13 @@
   attach/backup steps, secret names, and no-op verification commands.
 - Added `docs/fly-staging-cost-note.md` as the pre-provisioning owner approval
   checkpoint for the proposed Fly staging footprint, expected baseline cost,
-  immediate/deferred paid pieces, and cheaper unmanaged Postgres fallback.
+  immediate/deferred paid pieces, and rejected cheaper unmanaged Postgres
+  context.
+- Updated platform staging docs to mark Option A, full Fly, as the accepted
+  architecture and to prepare the owner-run provisioning values for Fly org
+  `personal`, app `snailmail-staging`, Managed Postgres cluster
+  `snailmail-staging-pg`, backup capture, health checks, and Web Checkout
+  dry-run handoff.
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` to document
   the fulfillment review of recipient canonicalization against `main` at
   `41801ad`.
