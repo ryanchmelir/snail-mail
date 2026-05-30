@@ -7,17 +7,28 @@ approval is recorded.
 
 ## Current Status
 
-As of 2026-05-30, live sends are not approved.
+As of 2026-05-30, live sends are not approved. The current readiness audit is
+recorded in
+`docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against `main` at
+`41801ad`.
+
+Recipient validation and correction canonicalization is now satisfied for the
+recipient side of live-send readiness: approved normalized recipient addresses
+become the preview/render/payment/fulfillment input, and fulfillment rechecks
+the exact stored recipient validation ID before provider submission.
 
 Known blockers:
 
 - Lob test-mode fulfillment verification has passed against Lob's real test
   API, but test mode proves request shape only.
-- Address validation foundation, Lob verification, app-layer gates, recipient
-  TUI correction/approval, and approved recipient correction canonicalization
-  exist, but return-address validation UX, address-validation cost controls,
-  and the live-send operator run need final verification on the exact release
-  commit.
+- Return-address/account validation UX is still missing. The current
+  fulfillment path can require validation of configured return-address input,
+  but there is no first-class account return-address model carrying an approved
+  validation ID.
+- Return-address correction approval and canonicalization still need the same
+  explicit approval posture as recipient corrections.
+- The live-send operator run still needs final verification on the exact
+  release commit.
 - Alert delivery is structured logs only; routed alerts need either a real sink
   or an explicit written operational exception.
 - Principal/product approval for live mail has not been granted.
@@ -45,20 +56,25 @@ checked off.
   `provider_unavailable`.
 - [x] Recipient address validation is required before payment.
 - [x] Return address validation is required before fulfillment.
-- [ ] Corrected or ambiguous addresses require explicit user/operator approval
-  of the normalized address.
+- [x] Corrected or ambiguous recipient addresses require explicit user approval
+  of the normalized address before payment.
+- [ ] Corrected or ambiguous return addresses require explicit user/operator
+  approval and durable account binding before fulfillment.
 - [x] The approved recipient validation snapshot ID is persisted on the
   order/letter boundary used by fulfillment.
-- [x] Fulfillment refuses to submit when recipient or return validation is
-  missing, stale, unapproved, undeliverable, or provider-unavailable.
+- [x] Fulfillment refuses to submit when recipient or configured return
+  validation is missing, stale, unapproved, undeliverable, or
+  provider-unavailable.
 - [x] Tests prove fulfillment cannot submit with missing/stale validation
-  snapshots.
+  snapshots or canonical recipient mismatches.
 - [ ] A first-class return-address account model persists the approved return
   validation ID instead of matching only against configured return-address
   input at submit time.
-- [ ] Real Lob Address Verification calls happen only on explicit
-  user/operator validation actions; autosave, reconnect, preview rendering,
-  account pages, and polling reuse snapshots only.
+- [x] Recipient validation provider calls happen only on explicit TUI
+  validation actions; autosave, reconnect, preview rendering, checkout, and
+  fulfillment reuse snapshots only.
+- [ ] Return-address/account validation needs equivalent explicit-action UX and
+  cost-control verification.
 - [ ] Validation request counts and outcomes are observable before public launch,
   without logging full addresses.
 - [ ] Address autocomplete is either explicitly out of scope or separately

@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-05-30
+
+### Added
+
+- Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` to document
+  the fulfillment review of recipient canonicalization against `main` at
+  `41801ad`.
+
+### Changed
+
+- Updated the live-send readiness checklist to mark recipient validation and
+  correction canonicalization as satisfied while keeping live sends blocked on
+  return-address/account validation UX, exact-commit preflight, alert posture,
+  and principal/product approval.
+
 ## 2026-05-29
 
 ### Added

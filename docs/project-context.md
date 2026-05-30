@@ -544,6 +544,17 @@ Slice A5: address correction canonicalization.
   fulfillment rechecks exact recipient validation IDs plus rendered artifact
   agreement before provider submission.
 
+Slice F-live-readiness-audit: recipient canonicalization review.
+
+- Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against
+  `main` at `41801ad` to record that recipient validation/correction
+  canonicalization now satisfies the recipient side of live-send readiness.
+- Updated the fulfillment live-send checklist to separate completed recipient
+  canonicalization from remaining hard blockers: live sends stay disabled,
+  return-address/account validation UX is still missing, routed alerting needs a
+  real sink or explicit exception, exact-commit preflight is still required, and
+  principal/product approval has not been granted.
+
 Slice 7H: operator checklist for order/payment-attempt backfill rollout.
 
 - Added `docs/order-attempt-backfill-rollout.md` as the staging/operator runbook
@@ -635,10 +646,11 @@ false promises:
   `q quit` labels while preserving those shortcuts.
 - Address validation: fake and Lob provider adapters, persisted snapshots,
   app-layer checkout/fulfillment gates, recipient TUI validation/approval, and
-  approved correction canonicalization exist. Remaining product gaps are
-  return-address/account validation UX, cost/usage observability, address
-  autocomplete as a separate paid-product decision, and broader live-send
-  verification.
+  approved correction canonicalization exist. Recipient canonicalization is now
+  documented as a satisfied fulfillment live-send readiness component.
+  Remaining product gaps are return-address/account validation UX, cost/usage
+  observability, address autocomplete as a separate paid-product decision, and
+  broader live-send verification.
 - Checkout/payment navigation: Checkout is not a true top-level tab. Payment is
   contextual to a completed draft, active payment attempt, or relevant Account
   order. Ambient `c checkout` behavior has been removed from the TUI nav and
