@@ -9,6 +9,7 @@ type FulfillmentSubmissionStatus string
 const (
 	FulfillmentStatusPending           FulfillmentSubmissionStatus = "pending"
 	FulfillmentStatusSubmissionUnknown FulfillmentSubmissionStatus = "submission_unknown"
+	FulfillmentStatusRetryExhausted    FulfillmentSubmissionStatus = "retry_exhausted"
 	FulfillmentStatusSubmitted         FulfillmentSubmissionStatus = "submitted"
 	FulfillmentStatusAccepted          FulfillmentSubmissionStatus = "accepted"
 	FulfillmentStatusMailed            FulfillmentSubmissionStatus = "mailed"
@@ -78,7 +79,7 @@ func (s FulfillmentSubmissionStatus) Terminal() bool {
 
 func (s FulfillmentSubmissionStatus) LetterState() (LetterState, bool) {
 	switch s {
-	case FulfillmentStatusPending, FulfillmentStatusSubmissionUnknown:
+	case FulfillmentStatusPending, FulfillmentStatusSubmissionUnknown, FulfillmentStatusRetryExhausted:
 		return StateQueued, true
 	case FulfillmentStatusSubmitted:
 		return StateSubmittedToProvider, true
@@ -98,6 +99,7 @@ func (s FulfillmentSubmissionStatus) LetterState() (LetterState, bool) {
 var allFulfillmentSubmissionStatuses = map[FulfillmentSubmissionStatus]struct{}{
 	FulfillmentStatusPending:           {},
 	FulfillmentStatusSubmissionUnknown: {},
+	FulfillmentStatusRetryExhausted:    {},
 	FulfillmentStatusSubmitted:         {},
 	FulfillmentStatusAccepted:          {},
 	FulfillmentStatusMailed:            {},

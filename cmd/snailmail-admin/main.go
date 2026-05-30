@@ -97,6 +97,8 @@ func runFulfillmentSubmissionsAdmin(ctx context.Context, args []string, stdout i
 		return runSubmissionsDetail(ctx, args[1:], stdout, stderr, openStore)
 	case "inspect-provider":
 		return runSubmissionsInspectProvider(ctx, args[1:], stdout, stderr, openStore)
+	case "release-retry":
+		return runRetryExhaustedRelease(ctx, args[1:], stdout, stderr, openStore)
 	default:
 		writeSubmissionsUsage(stderr)
 		return fmt.Errorf("unknown fulfillment submissions command %q", args[0])
@@ -149,7 +151,7 @@ func runUnknownList(ctx context.Context, args []string, stdout io.Writer, stderr
 func runSubmissionsList(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
 	fs := flag.NewFlagSet("snailmail-admin fulfillment submissions list", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	statusesRaw := fs.String("status", "pending,submission_unknown,failed", "comma-separated statuses")
+	statusesRaw := fs.String("status", "pending,submission_unknown,retry_exhausted,failed", "comma-separated statuses")
 	limit := fs.Int("limit", 100, "maximum rows to print")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -251,6 +253,50 @@ func runSubmissionsInspectProvider(ctx context.Context, args []string, stdout io
 	return nil
 }
 
+func runRetryExhaustedRelease(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
+	fs := flag.NewFlagSet("snailmail-admin fulfillment submissions release-retry", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	submissionID := fs.String("submission-id", "", "fulfillment submission id")
+	confirmOperatorReviewed := fs.Bool("confirm-operator-reviewed", false, "confirm operator reviewed the exhausted retry and remediated the cause")
+	message := fs.String("message", "", "operator review message")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	id := domain.FulfillmentSubmissionID(strings.TrimSpace(*submissionID))
+	if id == "" {
+		return errors.New("--submission-id is required")
+	}
+	if !*confirmOperatorReviewed {
+		return errors.New("release-retry requires --confirm-operator-reviewed after remediating the exhausted retry cause")
+	}
+
+	handle, err := openStore(ctx)
+	if err != nil {
+		return err
+	}
+	defer handle.Close()
+
+	service := app.NewFulfillmentService(handle.Store, nil)
+	submission, err := service.ReleaseRetryExhaustedSubmission(ctx, app.FulfillmentRetryExhaustedRecoveryRequest{
+		SubmissionID: id,
+		Message:      *message,
+	})
+	if err != nil {
+		return fmt.Errorf("release retry-exhausted submission %s: %w", id, err)
+	}
+	fmt.Fprintf(stdout, "submission_id=%s action=release_retry status=%s letter_id=%s provider=%s provider_submission_id=%s\n",
+		submission.ID,
+		submission.Status,
+		submission.LetterID,
+		submission.Provider,
+		emptyDash(submission.ProviderSubmissionID),
+	)
+	return nil
+}
+
 func runUnknownRecovery(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener, action app.FulfillmentUnknownRecoveryAction) error {
 	commandName := "release-retry"
 	if action == app.FulfillmentUnknownRecoveryMarkFailed {
@@ -335,9 +381,10 @@ func writeUnknownUsage(w io.Writer) {
 
 func writeSubmissionsUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage:")
-	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions list [-status pending,submission_unknown,failed] [-limit N]")
+	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions list [-status pending,submission_unknown,retry_exhausted,failed] [-limit N]")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions detail --submission-id ID")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions inspect-provider --submission-id ID")
+	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions release-retry --submission-id ID --confirm-operator-reviewed")
 }
 
 func parseSubmissionStatuses(raw string) ([]domain.FulfillmentSubmissionStatus, error) {
@@ -429,6 +476,8 @@ func operatorNote(submission domain.FulfillmentSubmission) string {
 			return "inspect provider by metadata before release-retry; release only after proving no provider mailpiece exists"
 		}
 		return "inspect provider by provider_submission_id; retry release is blocked while provider_submission_id is present"
+	case domain.FulfillmentStatusRetryExhausted:
+		return "retry attempts are exhausted; inspect detail/provider state and remediate the cause before release-retry"
 	case domain.FulfillmentStatusPending:
 		if submission.NextAttemptAt != nil {
 			return "pending retry is scheduled; worker will not claim until next_attempt_at"

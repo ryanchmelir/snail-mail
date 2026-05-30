@@ -743,6 +743,19 @@ func Run(t *testing.T, factory Factory) {
 		if !errors.Is(err, storage.ErrConflict) {
 			t.Fatalf("duplicate unknown submission error = %v, want ErrConflict", err)
 		}
+		exhausted, err := store.UpdateFulfillmentSubmissionStatus(ctx, submission.ID, domain.FulfillmentStatusRetryExhausted, "ltr_fake_contract", "retry_exhausted", "retry attempts exhausted")
+		if err != nil {
+			t.Fatalf("mark fulfillment retry exhausted: %v", err)
+		}
+		if exhausted.Status != domain.FulfillmentStatusRetryExhausted {
+			t.Fatalf("retry exhausted status = %s, want %s", exhausted.Status, domain.FulfillmentStatusRetryExhausted)
+		}
+		duplicateExhausted := domain.NewFulfillmentSubmission(user.ID, letter.ID, artifact.ID, intent.ID, "fulfill-exhausted-retry")
+		duplicateExhausted.Provider = "fake"
+		_, err = store.CreateFulfillmentSubmission(ctx, duplicateExhausted)
+		if !errors.Is(err, storage.ErrConflict) {
+			t.Fatalf("duplicate retry exhausted submission error = %v, want ErrConflict", err)
+		}
 		updated, err = store.UpdateFulfillmentSubmissionStatus(ctx, submission.ID, domain.FulfillmentStatusSubmitted, "ltr_fake_contract", "", "")
 		if err != nil {
 			t.Fatalf("restore fulfillment submitted: %v", err)

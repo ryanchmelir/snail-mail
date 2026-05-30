@@ -300,6 +300,14 @@ Slice 7A: fulfillment worker operations.
 - Added `FulfillmentWorkerObserver` and structured worker outcome logging for
   claimed, submitted, retry, unknown, failed, skipped, lease conflict, and
   submit error counts.
+- Added nonterminal `retry_exhausted` so max retry attempts escalate to
+  operator review instead of terminally failing or retrying forever. The row
+  stays active for per-letter uniqueness and can be released with
+  `cmd/snailmail-admin fulfillment submissions release-retry` after operator
+  review.
+- Added worker alert codes for `fulfillment_retry_exhausted`,
+  `fulfillment_submission_unknown`, repeated submit errors, lease conflicts,
+  and worker fatal errors.
 - Changed `cmd/snailmail-worker` to use the app worker orchestration instead of
   directly listing and submitting pending rows.
 
@@ -389,8 +397,9 @@ false promises:
   full receipt views remain future work.
 - Worker operations: `cmd/snailmail-worker` now has storage-backed leases,
   pre-claim provider config validation, retry scheduling for due pending
-  submissions, structured outcome logging, read-only provider inspection, and
-  `cmd/snailmail-admin` recovery commands for reconciled `submission_unknown`
+  submissions, retry exhaustion escalation, structured outcome logging,
+  read-only provider inspection, and `cmd/snailmail-admin` recovery commands
+  for reconciled `submission_unknown` and operator-reviewed `retry_exhausted`
   rows.
 - Address parsing: Lob address splitting is intentionally temporary and should
   be replaced by a dedicated address validation/correction slice.
@@ -413,14 +422,13 @@ Current downstream role split:
 - Future work must use separate branches and worktrees: see
   `docs/worktree-operating-model.md`.
 
-- Add retry exhaustion policy and alert routing for always-on fulfillment
-  workers.
+- Add worker loop cadence and alert delivery integration before always-on
+  fulfillment deployment.
 - Keep checkout orchestration focused on the bridge and retry attempt model;
   account/receipt history can consume the checkout attempt read model later
   without expanding `/pay/{token}` into a full website.
 - Keep extending TUI final-send/status surfaces through app read models only;
   do not add storage or provider calls to the TUI.
-- Add worker loop cadence before always-on deployment.
 - Add address validation/correction before payment or fulfillment.
 - Wire saved-contact selection into compose.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment

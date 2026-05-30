@@ -28,6 +28,7 @@ Defaults:
 SNAILMAIL_FULFILLMENT_LEASE_SECONDS=120
 SNAILMAIL_FULFILLMENT_RETRY_BASE_SECONDS=60
 SNAILMAIL_FULFILLMENT_RETRY_MAX_SECONDS=3600
+SNAILMAIL_FULFILLMENT_RETRY_MAX_ATTEMPTS=6
 ```
 
 Retries use exponential backoff capped at the configured max delay. The next
@@ -37,9 +38,28 @@ schedule.
 `attempt_count` is the count of claimed worker submission attempts. It is
 recorded after provider config validation and lease acquisition, before the app
 submission flow begins. Retry scheduling does not increment it a second time,
-and provider webhooks do not change it. The worker currently defines delay
-backoff only; retry exhaustion and alerting are reserved for a later operations
-slice.
+and provider webhooks do not change it.
+
+When `attempt_count` reaches `SNAILMAIL_FULFILLMENT_RETRY_MAX_ATTEMPTS`, the
+worker moves the submission to `retry_exhausted` instead of scheduling another
+automatic attempt. This is operator escalation, not terminal failure: the letter
+stays queued, the active fulfillment submission remains unique for that letter,
+and workers no longer claim it until an operator releases it.
+
+Use:
+
+```bash
+go run ./cmd/snailmail-admin fulfillment submissions detail --submission-id fulfill_...
+go run ./cmd/snailmail-admin fulfillment submissions inspect-provider --submission-id fulfill_...
+go run ./cmd/snailmail-admin fulfillment submissions release-retry \
+  --submission-id fulfill_... \
+  --confirm-operator-reviewed \
+  --message "operator fixed provider/config issue"
+```
+
+Only release a `retry_exhausted` row after the repeated failure cause is
+understood and remediated. If provider inspection finds a provider mailpiece,
+do not release it for retry.
 
 ## `submission_unknown` Recovery
 
@@ -86,14 +106,26 @@ fatal error string.
 The worker result counters include:
 
 - `claimed`, `submitted`, `retry_scheduled`, `unknown`, `failed`, and `skipped`
+- `retry_exhausted` for submissions moved to operator review after max attempts
 - `lease_conflicts` for rows claimed earlier but no longer owned by this worker
 - `submit_errors` for submission attempts that returned an error before the row
   reached a clean submitted state
 
 `cmd/snailmail-worker` logs these fields in a stable key/value-shaped line.
-Alerting should watch for nonzero `unknown`, repeated `lease_conflicts`,
-repeated `submit_errors`, and `pending` rows whose `next_attempt_at` is overdue.
-Retry exhaustion is still a later policy slice.
+It also logs alert lines with `code`, `severity`, `count`, and `message`.
+
+Alert routing policy:
+
+- Page on `fulfillment_retry_exhausted`; an operator must inspect and release
+  or manually remediate the row.
+- Page on `fulfillment_submission_unknown`; provider reconciliation is required
+  before retry.
+- Warn on repeated `fulfillment_submit_errors`; watch for provider/config
+  degradation before rows exhaust retries.
+- Warn on repeated `fulfillment_lease_conflicts`; this can indicate worker
+  contention or expired leases.
+- Page on `fulfillment_worker_error`; the worker run failed before completing
+  normal processing.
 
 ## Live Send Safety
 

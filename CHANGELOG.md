@@ -143,6 +143,14 @@
   inspect-provider commands for operator-facing fulfillment triage.
 - Added `FulfillmentWorkerObserver` and stable worker outcome logging fields
   for claimed/submitted/retry/unknown/failed/lease-conflict/submit-error counts.
+- Added nonterminal `retry_exhausted` fulfillment status for submissions that
+  reach the configured retry attempt limit and require operator review.
+- Added `SNAILMAIL_FULFILLMENT_RETRY_MAX_ATTEMPTS` and retry-exhaustion alert
+  routing through worker observations/logs.
+- Added `cmd/snailmail-admin fulfillment submissions release-retry` for
+  operator-reviewed retry release after the repeated failure cause is fixed.
+- Added `migrations/0014_fulfillment_retry_exhausted_active_index.sql` so
+  retry-exhausted rows remain active for per-letter uniqueness.
 - Added `docs/fulfillment-worker-operations.md` to define lease behavior,
   retry scheduling, and provider-reconciliation-first handling for
   `submission_unknown`.
