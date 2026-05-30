@@ -269,6 +269,9 @@
   mismatch codes.
 - Preserved a staging-like Postgres dry-run report for the order/attempt
   backfill without running `--apply` or flipping read models.
+- Documented the real staging backfill dry-run blocker: this session had no
+  staging database target or backup/snapshot ID available, so no staging
+  command was run.
 - Added TUI payment status refresh/polling after checkout creation, including
   paid, processing, failed, canceled, and waiting copy.
 - Added TUI resume behavior for the latest open hosted Checkout when a known
