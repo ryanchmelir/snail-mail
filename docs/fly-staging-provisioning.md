@@ -126,6 +126,31 @@ SSH/TUI process-group config active in the checked-in `fly.toml`:
 
 The `sshd` process group creates at least one paid SSH Machine for staging.
 
+## Public SSH IPv4 Requirement
+
+The staging SSH service is raw SSH/TCP on port `23234`. Fly's shared IPv4 can
+serve non-80/443 TCP ports only when the Fly TLS handler is used, and SSH cannot
+use that handler because OpenSSH clients expect the SSH server banner and key
+exchange rather than a TLS handshake.
+
+Before handing `ssh -p 23234 invite-<redacted>@snailmail-staging.fly.dev` to Web
+Checkout from an IPv4 operator network, allocate an owner-approved dedicated
+IPv4 for the staging app:
+
+```bash
+flyctl ips list -a "$FLY_APP"
+flyctl ips allocate-v4 -a "$FLY_APP"
+flyctl ips list -a "$FLY_APP"
+```
+
+This is a paid Fly resource. Do not allocate it unless the owner approves that
+specific public SSH fix. After allocation, rerun the public SSH proof while
+tailing `flyctl logs -a "$FLY_APP"` and confirm Wish records a redacted connect
+or auth-rejection event for the public attempt.
+
+See `docs/staging-ssh-public-path-investigation-2026-05-30.md` for the
+redacted investigation and root-cause notes.
+
 ## SSH Host-Key Persistence
 
 Staging uses a single always-on `sshd` Machine with Fly root filesystem
