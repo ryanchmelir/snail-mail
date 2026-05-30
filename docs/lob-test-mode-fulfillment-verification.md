@@ -59,6 +59,50 @@ verified_at: 2026-05-29T00:00:00Z
 operator_note: Lob test-mode submission returned a known status; no live mail was authorized by this command
 ```
 
+Known raw statuses for this verification path are currently:
+
+- `rendered` -> `accepted`
+- `processed` -> `submitted`
+- `failed` -> `failed`
+
+## Operator Run
+
+On 2026-05-30, the verification command was run from the fulfillment worktree
+against Lob's real test-mode API with a `test_...` key sourced from the local
+operator environment. The command supplied a synthetic return address and left
+`SNAILMAIL_FULFILLMENT_LIVE_SENDS` unset.
+
+Command shape:
+
+```bash
+go run ./cmd/snailmail-admin fulfillment lob verify-test-submit \
+  --confirm-lob-test-mode \
+  --idempotency-key "lob-test-operator-20260530T032826Z" \
+  --timeout-seconds 20
+```
+
+Observed output, with the Lob letter id redacted:
+
+```text
+lob_test_submission_verified=true
+provider: lob
+key_mode: test
+live_sends_allowed: false
+response_shape_valid: true
+provider_submission_id: ltr_...c7f
+raw_status: processed
+status: submitted
+idempotency_key: lob-test-operator-20260530T032826Z
+artifact_hash: sha256:6c7f4f8f1c6c28ab1024b08b58f8e03132e0f6daadc865ef85bc0c4c45e4e348
+page_count: 1
+verified_at: 2026-05-30T03:28:27Z
+operator_note: Lob test-mode submission returned a known status; no live mail was authorized by this command
+```
+
+Result: the real Lob test-mode endpoint accepted the synthetic submission,
+returned a non-empty letter id, and returned raw status `processed`, which is in
+the explicit verification allowlist.
+
 ## What It Validates
 
 The verification path builds a synthetic rendered PDF and submits through the

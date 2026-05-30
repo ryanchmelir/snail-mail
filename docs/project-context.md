@@ -319,6 +319,10 @@ Slice 7A: fulfillment worker operations.
   smoke path. It requires explicit confirmation, requires `LOB_API_KEY` to
   begin with `test_`, forces live sends off, uses synthetic PDF content, and
   validates Lob's response id plus raw status against an explicit allowlist.
+- Ran the Lob test-mode verification path against the real Lob test API on
+  2026-05-30 with operator test credentials. The redacted result returned
+  `raw_status=processed`, mapped to local status `submitted`, with live sends
+  disabled.
 - Changed `cmd/snailmail-worker` to use the app worker orchestration instead of
   directly listing and submitting pending rows.
 
