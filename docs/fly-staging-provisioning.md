@@ -17,9 +17,10 @@ Review `docs/fly-staging-cost-note.md` before provisioning. It preserves the
 cost estimate for transparency, but it is no longer an architecture selection
 document.
 
-The first target is Web Checkout's real staging dry-run. It intentionally does
-not enable fulfillment, does not start a worker loop, does not run
-`--apply`, and does not flip payment read models.
+The first target was Web Checkout's real staging dry-run. The current target is
+the Stripe checkout/webhook proof through the staging SSH/TUI process. This
+runbook intentionally does not enable fulfillment, does not start a worker
+loop, does not run `--apply`, and does not flip payment read models.
 
 ## Stop Line
 
@@ -69,10 +70,10 @@ The Docker image builds:
 - `/app/snailmail-worker`
 - `/app/migrations`
 
-The active Fly config runs only the `api` process group. That gives operators a
-real app environment and a packaged `snailmail-admin` binary without starting
-SSH/TUI or fulfillment. The API process is the staging migration owner for this
-minimum slice.
+The active Fly config runs the `api` and `sshd` process groups. The API process
+is the only migration owner. The SSH/TUI process uses the same staged Postgres
+and Stripe test-mode configuration to exercise the terminal-to-web checkout
+path without starting fulfillment.
 
 ## Process Groups
 
@@ -80,23 +81,22 @@ Active process group:
 
 ```text
 api -> /app/snailmail-api
+sshd -> /app/snailmail-sshd
 ```
 
 The API process listens on `0.0.0.0:23235` and exposes `/healthz` through Fly's
 HTTPS service. Its process command sets `SNAILMAIL_RUN_MIGRATIONS=true` so
 exactly one active process owns startup migrations in this minimum staging
-lane.
+lane. The SSH/TUI process listens on `0.0.0.0:23234`, exposes a raw TCP service
+on public port `23234`, and sets `SNAILMAIL_RUN_MIGRATIONS=false`.
 
 Intentionally absent process groups:
 
-- `sshd`: defer until the owner approves a public SSH/TUI staging endpoint and
-  the host-key persistence posture.
 - `worker`: defer until fulfillment preflight and alert routing are ready.
 - `admin`: do not run as an always-on process. Use `flyctl ssh console` into
   the API Machine for one-shot operator commands.
 
-Future SSH/TUI process-group proposal, not active in the checked-in
-`fly.toml`:
+SSH/TUI process-group config active in the checked-in `fly.toml`:
 
 ```toml
 [env]
@@ -117,10 +117,33 @@ Future SSH/TUI process-group proposal, not active in the checked-in
 
   [[services.ports]]
     port = 23234
+
+  [[services.tcp_checks]]
+    grace_period = "10s"
+    interval = "30s"
+    timeout = "5s"
 ```
 
-Do not add the `sshd` process group before accepting that a deploy will create
-at least one SSH Machine for that process group.
+The `sshd` process group creates at least one paid SSH Machine for staging.
+
+## SSH Host-Key Persistence
+
+Staging uses a single always-on `sshd` Machine with Fly root filesystem
+persistence enabled for that process group:
+
+```toml
+[[vm]]
+  processes = ["sshd"]
+  persist_rootfs = "always"
+```
+
+`snailmail-sshd` stores its Wish-generated host key at
+`/app/.ssh/snailmail_ed25519`. Persisting the `sshd` Machine root filesystem
+keeps that key stable across restarts and deploy updates for this Stripe proof
+without adding another volume or secret. If staging later needs multiple SSH
+Machines, blue/green replacement, or production-grade SSH host-key management,
+move the host key into an explicit Fly Volume or owner-approved secret-managed
+host-key workflow before scaling beyond one `sshd` Machine.
 
 ## Owner-Run Provisioning Commands
 
@@ -201,7 +224,7 @@ SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_URL=https://snailmail-staging.fly.dev/intern
 SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TIMEOUT_SECONDS=5
 ```
 
-Required if operator access-code gating is used:
+Required for staging SSH/TUI operator access:
 
 ```text
 SNAILMAIL_INVITE_CODES
@@ -230,10 +253,16 @@ flyctl secrets set -a "$FLY_APP" --stage \
   SNAILMAIL_CHECKOUT_LINK_SECRET="<secret>" \
   STRIPE_SECRET_KEY="<sk_test_secret>" \
   STRIPE_WEBHOOK_SECRET="<whsec_secret>" \
-  SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TOKEN="<secret>"
+  SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TOKEN="<secret>" \
+  SNAILMAIL_INVITE_CODES="<owner-selected-invite-code>"
 
 flyctl secrets deploy -a "$FLY_APP"
 ```
+
+Do not invent an invite code that the operator cannot retrieve. If
+`SNAILMAIL_INVITE_CODES` is missing, the SSH/TUI process can still run with
+`SNAILMAIL_REQUIRE_INVITE=true`, but new operators cannot complete the proof
+until the owner stores a known invite code as a Fly secret.
 
 If `SNAILMAIL_DATABASE_URL` was not set by `flyctl mpg attach`, stop and fix the
 database attachment. Do not paste the database URL into shell history.
@@ -250,23 +279,28 @@ flyctl deploy \
   --strategy rolling
 ```
 
-Keep the API Machine at the priced staging size:
+Keep the API and SSH Machines at the priced staging size:
 
 ```bash
 flyctl scale vm shared-cpu-1x \
   --vm-memory 256 \
   --process-group api \
   --app "$FLY_APP"
+
+flyctl scale vm shared-cpu-1x \
+  --vm-memory 256 \
+  --process-group sshd \
+  --app "$FLY_APP"
 ```
 
-Confirm only the `api` process group exists:
+Confirm only the `api` and `sshd` process groups exist:
 
 ```bash
 flyctl status -a "$FLY_APP"
 flyctl machine list -a "$FLY_APP"
 ```
 
-Do not scale or add `sshd` or `worker` in this slice.
+Do not scale or add `worker` in this slice.
 
 ## Staging Alert Target
 
