@@ -54,6 +54,7 @@ type Store interface {
 	CreateMailOrder(ctx context.Context, order domain.MailOrder) (domain.MailOrder, error)
 	GetMailOrder(ctx context.Context, id domain.MailOrderID) (domain.MailOrder, error)
 	GetMailOrderByIdempotencyKey(ctx context.Context, userID domain.UserID, idempotencyKey string) (domain.MailOrder, error)
+	GetMailOrderByArtifact(ctx context.Context, userID domain.UserID, letterID domain.LetterID, artifactID domain.RenderedArtifactID) (domain.MailOrder, error)
 	ListMailOrders(ctx context.Context, userID domain.UserID) ([]domain.MailOrder, error)
 	UpdateMailOrderPaymentState(ctx context.Context, id domain.MailOrderID, status domain.MailOrderStatus, currentAttemptID domain.PaymentAttemptID, paidAttemptID domain.PaymentAttemptID) (domain.MailOrder, error)
 

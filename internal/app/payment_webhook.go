@@ -67,6 +67,14 @@ func (s *PaymentWebhookService) Ingest(ctx context.Context, event PaymentWebhook
 		if getErr != nil {
 			return PaymentWebhookResult{}, getErr
 		}
+		if _, _, syncErr := syncPaymentAttemptForIntent(ctx, s.store, intent, paymentAttemptSyncOptions{
+			Status: paymentAttemptStatusFromWebhook(PaymentWebhookEvent{
+				EventType: existingEvent.EventType,
+				Status:    PaymentIntentStatus(existingEvent.Status),
+			}),
+		}); syncErr != nil {
+			return PaymentWebhookResult{}, syncErr
+		}
 		letter, _ := s.store.GetLetter(ctx, intent.LetterID)
 		return PaymentWebhookResult{
 			Event:         existingEvent,
@@ -100,6 +108,14 @@ func (s *PaymentWebhookService) Ingest(ctx context.Context, event PaymentWebhook
 				if getIntentErr != nil {
 					return PaymentWebhookResult{}, getIntentErr
 				}
+				if _, _, syncErr := syncPaymentAttemptForIntent(ctx, s.store, intent, paymentAttemptSyncOptions{
+					Status: paymentAttemptStatusFromWebhook(PaymentWebhookEvent{
+						EventType: existingEvent.EventType,
+						Status:    PaymentIntentStatus(existingEvent.Status),
+					}),
+				}); syncErr != nil {
+					return PaymentWebhookResult{}, syncErr
+				}
 				letter, _ := s.store.GetLetter(ctx, intent.LetterID)
 				return PaymentWebhookResult{Event: existingEvent, PaymentIntent: intent, Letter: letter, Duplicate: true}, nil
 			}
@@ -109,6 +125,12 @@ func (s *PaymentWebhookService) Ingest(ctx context.Context, event PaymentWebhook
 
 	intent, err = s.store.UpdatePaymentIntentStatus(ctx, intent.ID, status)
 	if err != nil {
+		return PaymentWebhookResult{}, err
+	}
+
+	if _, _, err := syncPaymentAttemptForIntent(ctx, s.store, intent, paymentAttemptSyncOptions{
+		Status: paymentAttemptStatusFromWebhook(event),
+	}); err != nil {
 		return PaymentWebhookResult{}, err
 	}
 

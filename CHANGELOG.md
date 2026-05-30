@@ -219,6 +219,12 @@
 - Added `domain.MailOrder`, `domain.PaymentAttempt`, storage methods, memory
   and Postgres implementations, and shared store contract tests for the new
   schema foundation.
+- Added checkout/webhook dual-write for new `MailOrder` and `PaymentAttempt`
+  records while keeping legacy `payment_intents` as the active TUI/API read
+  model.
+- Added order/attempt sync coverage for pre-provider Stripe Checkout creation,
+  retry supersession, paid webhook rollup, duplicate webhook idempotency, and
+  expired Checkout Sessions.
 - Added TUI payment status refresh/polling after checkout creation, including
   paid, processing, failed, canceled, and waiting copy.
 - Added TUI resume behavior for the latest open hosted Checkout when a known

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryanchmelir/snail-mail/internal/domain"
 	"github.com/ryanchmelir/snail-mail/internal/storage"
 	"github.com/ryanchmelir/snail-mail/internal/storage/memory"
 )
@@ -79,6 +80,17 @@ func TestCheckoutServicePersistsPaymentIntentIdempotently(t *testing.T) {
 	}
 	if first.StoredPaymentIntent.ProviderPaymentIntentID != "pi_fake_000001" {
 		t.Fatalf("provider payment intent id = %q", first.StoredPaymentIntent.ProviderPaymentIntentID)
+	}
+	order, err := store.GetMailOrderByArtifact(ctx, user.ID, first.StoredPaymentIntent.LetterID, first.StoredPaymentIntent.ArtifactID)
+	if err != nil {
+		t.Fatalf("get dual-write order: %v", err)
+	}
+	attempts, err := store.ListPaymentAttemptsByOrder(ctx, order.ID)
+	if err != nil {
+		t.Fatalf("list dual-write attempts: %v", err)
+	}
+	if len(attempts) != 1 || attempts[0].ProviderIntentID != "pi_fake_000001" || attempts[0].Status != domain.PaymentAttemptOpen {
+		t.Fatalf("dual-write attempts = %#v", attempts)
 	}
 
 	second, err := service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", input)
