@@ -107,6 +107,10 @@ Implemented so far:
   `mail_...` references instead of raw user, draft, payment, or artifact IDs.
 - Preview no longer labels customer-facing metadata as `Artifact`, `Bytes`, or
   `Hash`.
+- Payment fallback copy says backup payment link instead of raw provider
+  fallback, while keeping exact provider URLs hidden behind an explicit action.
+- Address review copy says address check/use address instead of
+  validation/approval.
 - Exact support/debug ID reveal remains future work.
 
 ## Draft And Autosave UX

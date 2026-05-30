@@ -380,19 +380,19 @@ func TestPreviewAddressValidationApprovalFlow(t *testing.T) {
 		t.Fatalf("ctrl+n from body = %v, want preview", m.step)
 	}
 	updateForTest(t, m, runCmdForTest(t, cmd))
-	if view := m.View(); !strings.Contains(view, "Validation: validate address before") || !strings.Contains(view, "payment") || !strings.Contains(view, "v validate address") || strings.Contains(view, "enter review") {
-		t.Fatalf("preview should require validation before review: %q", view)
+	if view := m.View(); !strings.Contains(view, "Address check: check address before") || !strings.Contains(view, "payment") || !strings.Contains(view, "v check address") || strings.Contains(view, "enter review") {
+		t.Fatalf("preview should require address check before review: %q", view)
 	}
 
 	cmd = updateForTest(t, m, runeKey('v'))
 	updateForTest(t, m, runCmdForTest(t, cmd))
-	if view := m.View(); !strings.Contains(view, "Validation: approve validated") || !strings.Contains(view, "address") || !strings.Contains(view, "y approve address") || strings.Contains(view, "enter review") {
-		t.Fatalf("validated address should require approval: %q", view)
+	if view := m.View(); !strings.Contains(view, "Address check: use checked address") || !strings.Contains(view, "y use address") || strings.Contains(view, "enter review") {
+		t.Fatalf("checked address should require explicit use: %q", view)
 	}
 
 	cmd = updateForTest(t, m, runeKey('y'))
 	updateForTest(t, m, runCmdForTest(t, cmd))
-	if view := m.View(); !strings.Contains(view, "Validation: address approved") || !strings.Contains(view, "enter review") {
+	if view := m.View(); !strings.Contains(view, "Address check: address ready") || !strings.Contains(view, "enter review") {
 		t.Fatalf("approved address should unlock review: %q", view)
 	}
 
@@ -412,8 +412,8 @@ func TestPreviewAddressValidationShowsCorrection(t *testing.T) {
 	cmd := updateForTest(t, m, runeKey('v'))
 	updateForTest(t, m, runCmdForTest(t, cmd))
 	view := m.View()
-	if !strings.Contains(view, "Validation: review suggested") || !strings.Contains(view, "correction") || !strings.Contains(view, "Suggested: 123 NEEDS-CORRECTION ST /") || !strings.Contains(view, "ARLINGTON, VA 22201") || !strings.Contains(view, "y approve address") {
-		t.Fatalf("corrected validation view missing suggestion/approval: %q", view)
+	if !strings.Contains(view, "Address check: review suggested") || !strings.Contains(view, "Suggested address: 123 NEEDS-") || !strings.Contains(view, "CORRECTION ST / ARLINGTON, VA 22201") || !strings.Contains(view, "y use address") {
+		t.Fatalf("corrected address view missing suggestion/use action: %q", view)
 	}
 }
 
@@ -476,8 +476,8 @@ func TestPreviewAddressValidationBlocksUndeliverable(t *testing.T) {
 	cmd := updateForTest(t, m, runeKey('v'))
 	updateForTest(t, m, runCmdForTest(t, cmd))
 	view := m.View()
-	if !strings.Contains(view, "Validation: address is") || !strings.Contains(view, "undeliverable; edit before payment") || strings.Contains(view, "enter review") || strings.Contains(view, "y approve address") {
-		t.Fatalf("undeliverable validation should block review: %q", view)
+	if !strings.Contains(view, "Address check: address cannot be") || !strings.Contains(view, "mailed; edit before payment") || strings.Contains(view, "enter review") || strings.Contains(view, "y use address") {
+		t.Fatalf("undeliverable address check should block review: %q", view)
 	}
 }
 
@@ -502,8 +502,8 @@ func TestRecipientEditClearsApprovedAddressValidation(t *testing.T) {
 
 	m.step = stepPreview
 	view := m.View()
-	if !strings.Contains(view, "Validation: not checked") || !strings.Contains(view, "v validate address") || strings.Contains(view, "enter review") {
-		t.Fatalf("edited address should require a fresh validation: %q", view)
+	if !strings.Contains(view, "Address check: not checked") || !strings.Contains(view, "v check address") || strings.Contains(view, "enter review") {
+		t.Fatalf("edited address should require a fresh address check: %q", view)
 	}
 }
 
@@ -1628,8 +1628,8 @@ func TestCheckoutShortLinkCopyAndRawFallback(t *testing.T) {
 	if strings.Contains(view, rawURL) {
 		t.Fatalf("checkout view should hide raw provider URL by default: %q", view)
 	}
-	if !strings.Contains(view, "y copy") || !strings.Contains(view, "R raw link") {
-		t.Fatalf("checkout footer missing copy/raw actions: %q", view)
+	if !strings.Contains(view, "y copy") || !strings.Contains(view, "R backup link") {
+		t.Fatalf("checkout footer missing copy/backup actions: %q", view)
 	}
 
 	cmd := updateForTest(t, m, runeKey('y'))
@@ -1648,8 +1648,8 @@ func TestCheckoutShortLinkCopyAndRawFallback(t *testing.T) {
 	}
 
 	updateForTest(t, m, runeKey('R'))
-	if view := m.View(); !strings.Contains(view, rawURL) || !strings.Contains(view, "Raw provider fallback:") {
-		t.Fatalf("raw fallback action should reveal provider URL on demand: %q", view)
+	if view := m.View(); !strings.Contains(view, rawURL) || !strings.Contains(view, "Backup payment link:") {
+		t.Fatalf("backup link action should reveal provider URL on demand: %q", view)
 	}
 }
 
@@ -1782,9 +1782,9 @@ func TestCheckoutRetryStatesAreClear(t *testing.T) {
 		headline string
 		next     string
 	}{
-		{name: "failed", state: app.PaymentStatusFailed, status: domain.PaymentIntentFailed, retry: true, headline: "Payment failed.", next: "Retry is unavailable in this terminal session."},
-		{name: "canceled", state: app.PaymentStatusCanceled, status: domain.PaymentIntentCanceled, retry: true, headline: "Payment canceled.", next: "Retry is unavailable in this terminal session."},
-		{name: "expired", state: app.PaymentStatusExpired, status: domain.PaymentIntentRequiresAction, retry: true, headline: "Payment link expired.", next: "Retry is unavailable in this terminal session."},
+		{name: "failed", state: app.PaymentStatusFailed, status: domain.PaymentIntentFailed, retry: true, headline: "Payment failed.", next: "Retry is not ready in this terminal session."},
+		{name: "canceled", state: app.PaymentStatusCanceled, status: domain.PaymentIntentCanceled, retry: true, headline: "Payment canceled.", next: "Retry is not ready in this terminal session."},
+		{name: "expired", state: app.PaymentStatusExpired, status: domain.PaymentIntentRequiresAction, retry: true, headline: "Payment link expired.", next: "Retry is not ready in this terminal session."},
 		{name: "superseded", state: app.PaymentStatusSuperseded, status: domain.PaymentIntentCanceled, headline: "Payment link superseded.", next: "A newer payment attempt exists for this letter."},
 	}
 
