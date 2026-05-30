@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"hash/fnv"
+	"strconv"
 	"strings"
 	"time"
 
@@ -174,7 +176,7 @@ type Option func(*Model)
 func WithSessionIdentity(identity app.SessionIdentity) Option {
 	return func(m *Model) {
 		m.userID = identity.User.ID
-		m.sessionLabel = fmt.Sprintf("acct %s", identity.User.ID)
+		m.sessionLabel = "signed in"
 	}
 }
 
@@ -1111,14 +1113,7 @@ func (m *Model) focusSavedRecipients() {
 }
 
 func (m *Model) sessionText() string {
-	var parts []string
-	if m.sessionLabel != "" {
-		parts = append(parts, m.sessionLabel)
-	}
-	if m.autosaveStatus != "" && !m.editing() {
-		parts = append(parts, m.autosaveStatus)
-	}
-	return strings.Join(parts, " • ")
+	return m.accountLabel()
 }
 
 func (m *Model) next() {
@@ -1198,8 +1193,8 @@ func (m *Model) welcomeView() string {
 		m.panel("account", lipgloss.JoinVertical(
 			lipgloss.Left,
 			m.kv("identity", m.accountLabel()),
-			m.kv("autosave", m.valueOr(m.autosaveStatus, "idle")),
-			m.kv("draft id", m.valueOr(string(m.draftID), "none")),
+			m.kv("saved recipients", m.accountAvailabilityLabel()),
+			m.kv("recent mail", m.accountAvailabilityLabel()),
 		)),
 	)
 }
@@ -1257,7 +1252,6 @@ func (m *Model) senderView() string {
 	right := m.panel("return", lipgloss.JoinVertical(
 		lipgloss.Left,
 		m.kv("address", "not set"),
-		m.kv("archive", "draft autosave"),
 		m.kv("receipt", m.valueOr(m.receiptEmail.Value(), "optional")),
 	))
 	return m.joinPanels(left, right)
@@ -1422,13 +1416,11 @@ func (m *Model) previewSummaryLines(preview app.DraftPreview, artifact render.Ar
 	}
 	lines = append(lines,
 		"",
-		"Artifact:",
-		m.kv("Format", artifact.Format),
+		"Letter:",
 		m.kv("Pages", fmt.Sprintf("%d", artifact.PageCount)),
 		m.kv("Words", fmt.Sprintf("%d", artifact.WordCount)),
-		m.kv("Bytes", fmt.Sprintf("%d", artifact.ByteCount)),
-		m.kv("Hash", shortHash(artifact.ContentHash)),
 		m.kv("Price", price),
+		m.kv("Reference", previewMailReference(artifact)),
 	)
 	if !m.compactPreview() {
 		return lines
@@ -1444,7 +1436,7 @@ func (m *Model) previewSummaryLines(preview app.DraftPreview, artifact render.Ar
 	lines = append(lines,
 		m.kv("Pages", fmt.Sprintf("%d", artifact.PageCount)),
 		m.kv("Price", price),
-		m.kv("Hash", shortHash(artifact.ContentHash)),
+		m.kv("Reference", previewMailReference(artifact)),
 	)
 	if !preview.Complete() {
 		lines = append(lines, m.kv("Missing", preview.MissingSummary()))
@@ -1725,7 +1717,7 @@ func (m *Model) reviewText() string {
 		m.kv("To", review.Preview.DisplayToName()),
 		m.kv("Pages", fmt.Sprintf("%d", review.Quote.PageCount)),
 		m.kv("Price", review.Quote.Total.Display()),
-		m.kv("Hash", shortHash(review.Preview.Artifact.ContentHash)),
+		m.kv("Reference", previewMailReference(review.Preview.Artifact)),
 		"",
 		m.kv("Payment", "hosted payment"),
 		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Hosted payment keeps card data outside the SSH session."),
@@ -1741,27 +1733,13 @@ func (m *Model) sentText() string {
 	intent := m.currentPaymentIntent()
 	statusView := m.paymentStatus
 	if intent.ID == "" && statusView.PaymentIntent.ID == "" {
-		return "Payment intent unavailable.\n\nSend is still stubbed."
-	}
-	provider := intent.Provider
-	if provider == "" {
-		provider = "unknown"
-	}
-	status := string(intent.Status)
-	if statusView.PaymentIntent.ID != "" {
-		status = string(statusView.PaymentIntent.Status)
+		return "Payment unavailable.\n\nReturn to review and try again."
 	}
 	lines := []string{
 		m.paymentHeadline(),
 	}
 	if mailStatus, ok := m.mailStatusSummary(); ok {
 		lines = append(lines, m.kv("Mail", mailStatus))
-	}
-	storedLine := ""
-	if statusView.PaymentIntent.ID != "" {
-		storedLine = m.kv("Stored", string(statusView.PaymentIntent.ID))
-	} else if m.checkoutReview.StoredPaymentIntent.ID != "" {
-		storedLine = m.kv("Stored", string(m.checkoutReview.StoredPaymentIntent.ID))
 	}
 	if checkoutURL := m.shortCheckoutURL(); checkoutURL != "" {
 		lines = append(lines, "", "Payment link:")
@@ -1779,16 +1757,13 @@ func (m *Model) sentText() string {
 	lines = append(lines,
 		"",
 		m.kv("Amount", intent.Amount.Display()),
-		m.kv("Provider", provider),
-		m.kv("Status", status),
+		m.kv("Payment", m.currentPaymentStatusLabel()),
+		m.kv("Reference", m.currentMailReference()),
 	)
 	if attempt := m.paymentAttemptLabel(statusView); attempt != "" {
 		lines = append(lines, m.kv("Attempt", attempt))
 	}
 	lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.paymentNextStep()))
-	if storedLine != "" {
-		lines = append(lines, "", storedLine)
-	}
 	if m.checkoutStatus != "" {
 		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.checkoutStatus))
 	}
@@ -1964,11 +1939,7 @@ func (m *Model) paymentHeadline() string {
 	case app.PaymentStatusSuperseded:
 		return "Payment link superseded."
 	default:
-		provider := m.currentPaymentIntent().Provider
-		if provider == "" {
-			provider = "provider"
-		}
-		return fmt.Sprintf("Waiting for payment (%s).", provider)
+		return "Waiting for payment."
 	}
 }
 
@@ -2026,7 +1997,7 @@ func (m *Model) fulfillmentStatusLabel(view app.FulfillmentStatusView) string {
 	case domain.FulfillmentStatusPending:
 		return "queued for mailing"
 	case domain.FulfillmentStatusSubmissionUnknown:
-		return "submission unknown; awaiting review"
+		return "mail status needs review"
 	case domain.FulfillmentStatusSubmitted:
 		return "submitted to mail provider"
 	case domain.FulfillmentStatusAccepted:
@@ -2066,7 +2037,6 @@ func (m *Model) accountDashboardText() string {
 			m.kv("access", "compose only"),
 			m.kv("saved recipients", "SSH key required"),
 			m.kv("recent mail", "SSH key required"),
-			m.kv("autosave", "local only"),
 			"",
 			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Write works here; connect with an SSH key to keep account data."),
 		}
@@ -2079,10 +2049,6 @@ func (m *Model) accountDashboardText() string {
 		m.kv("settings", "not available"),
 		m.kv("saved recipients", fmt.Sprintf("%d", len(m.accountContacts))),
 		m.kv("recent mail", fmt.Sprintf("%d", len(m.accountPayments))),
-		m.kv("autosave", m.valueOr(m.autosaveStatus, "idle")),
-	}
-	if m.draftID != "" {
-		lines = append(lines, m.kv("draft id", string(m.draftID)))
 	}
 	if m.accountStatus != "" {
 		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.accountStatus))
@@ -2261,9 +2227,7 @@ func (m *Model) orderDetailText() string {
 	if attempt := m.paymentAttemptLabel(payment); attempt != "" {
 		lines = append(lines, m.kv("Attempt", attempt))
 	}
-	if payment.PaymentIntent.ID != "" {
-		lines = append(lines, "", m.kv("Order", string(payment.PaymentIntent.ID)))
-	}
+	lines = append(lines, "", m.kv("Reference", paymentReference(payment)))
 	return lipgloss.JoinVertical(lipgloss.Left, lines...)
 }
 
@@ -2311,13 +2275,33 @@ func (m *Model) paymentStatusLabel(payment app.PaymentStatusView) string {
 func (m *Model) paymentSummary(payment app.PaymentStatusView) string {
 	amount := app.Money{Currency: payment.PaymentIntent.Currency, Cents: payment.PaymentIntent.AmountCents}
 	if amount.Currency == "" {
-		return string(payment.PaymentIntent.ID)
+		return paymentReference(payment)
 	}
-	parts := []string{amount.Display(), string(payment.PaymentIntent.ID)}
+	parts := []string{amount.Display(), paymentReference(payment)}
 	if view, ok := m.accountMail[payment.Letter.ID]; ok && (view.Status != "" || view.LetterState != "") {
 		parts = append(parts, m.fulfillmentStatusLabel(view))
 	}
 	return strings.Join(parts, " • ")
+}
+
+func (m *Model) currentPaymentStatusLabel() string {
+	if m.paymentStatus.State != "" {
+		return m.paymentStatusLabel(m.paymentStatus)
+	}
+	switch m.currentPaymentIntent().Status {
+	case app.PaymentIntentAuthorized, app.PaymentIntentSucceeded:
+		return "paid"
+	case app.PaymentIntentProcessing:
+		return "processing"
+	case app.PaymentIntentFailed:
+		return "failed"
+	case app.PaymentIntentCanceled:
+		return "canceled"
+	case app.PaymentIntentRequiresPaymentMethod, app.PaymentIntentRequiresConfirmation, app.PaymentIntentRequiresAction:
+		return "waiting"
+	default:
+		return "waiting"
+	}
 }
 
 func (m *Model) paymentAttemptLabel(payment app.PaymentStatusView) string {
@@ -2951,10 +2935,20 @@ func (m *Model) activeTab() string {
 }
 
 func (m *Model) accountLabel() string {
-	if m.sessionLabel != "" {
+	if m.sessionLabel != "" || m.userID != "" {
+		if m.sessionLabel == "" {
+			return "signed in"
+		}
 		return m.sessionLabel
 	}
 	return "local session"
+}
+
+func (m *Model) accountAvailabilityLabel() string {
+	if m.userID == "" {
+		return "SSH key required"
+	}
+	return "available"
 }
 
 func (m *Model) valueOr(value, fallback string) string {
@@ -3334,11 +3328,57 @@ func visibleWindow(total, selected, size int) (int, int) {
 	return start, start + size
 }
 
-func shortHash(hash string) string {
-	if len(hash) <= 19 {
-		return hash
+func previewMailReference(artifact render.Artifact) string {
+	return customerReference("mail", artifact.ContentHash)
+}
+
+func paymentReference(payment app.PaymentStatusView) string {
+	return customerReference(
+		"mail",
+		string(payment.Letter.ID),
+		string(payment.PaymentIntent.LetterID),
+		string(payment.PaymentIntent.ID),
+		string(payment.PaymentIntent.ArtifactID),
+		payment.PaymentIntent.ArtifactHash,
+	)
+}
+
+func (m *Model) currentMailReference() string {
+	intent := m.currentPaymentIntent()
+	return customerReference(
+		"mail",
+		string(m.paymentStatus.Letter.ID),
+		string(m.paymentStatus.PaymentIntent.LetterID),
+		string(m.checkoutReview.Letter.ID),
+		string(m.checkoutReview.StoredPaymentIntent.LetterID),
+		string(m.checkoutReview.StoredPaymentIntent.ID),
+		intent.ID,
+		intent.ArtifactHash,
+		m.draftPreview().Artifact.ContentHash,
+	)
+}
+
+func customerReference(prefix string, values ...string) string {
+	seedParts := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value != "" {
+			seedParts = append(seedParts, value)
+		}
 	}
-	return hash[:19]
+	if len(seedParts) == 0 {
+		return prefix + "_PENDING"
+	}
+	hash := fnv.New32a()
+	_, _ = hash.Write([]byte(strings.Join(seedParts, "|")))
+	code := strings.ToUpper(strconv.FormatUint(uint64(hash.Sum32()), 36))
+	if len(code) > 5 {
+		code = code[:5]
+	}
+	for len(code) < 5 {
+		code = "0" + code
+	}
+	return prefix + "_" + code
 }
 
 func terminalSafeURL(raw string) string {
@@ -3431,12 +3471,12 @@ func (m *Model) saveDraft() {
 		Body:     m.body.Value(),
 	})
 	if err != nil {
-		m.autosaveStatus = "autosave failed"
+		m.autosaveStatus = "save failed"
 		return
 	}
 
 	m.draftID = draft.ID
-	m.autosaveStatus = "autosaved " + string(draft.ID)
+	m.autosaveStatus = "saved"
 }
 
 func (m *Model) hasDraftContent() bool {

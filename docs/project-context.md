@@ -612,8 +612,11 @@ false promises:
 - Deferred TUI polish critique: `docs/tui-ux-polish-backlog.md` captures the
   remaining footer, saved-recipient picker, internal-ID, and draft/autosave
   critique. The first Account/focus polish slice implemented the single active
-  Account menu/content model; internal-ID and autosave copy cleanup remain
-  separate follow-up slices.
+  Account menu/content model. The first customer-copy polish pass now hides raw
+  user, draft, payment, and artifact identifiers from normal TUI surfaces,
+  replacing them with short `mail_...` references where a customer-facing
+  reference is useful; a support/debug surface for exact IDs remains future
+  work.
 - Navigation/keymap direction: use `docs/tui-navigation-keymap-contract.md` as
   the source of truth before adding more TUI keybindings. The accepted model is
   fewer global controls, explicit focus states, `enter` for activation/progress,
@@ -658,7 +661,9 @@ false promises:
 - Final send UX: the checkout screen now reads fulfillment status through the
   app fulfillment read model and always shows a visible mail state for paid
   letters, including `paid, not queued yet`. Queueing/submission controls and
-  full receipt views remain future work.
+  full receipt views remain future work. Payment screens use customer-facing
+  payment labels and short `mail_...` references instead of raw stored payment
+  IDs or provider status strings.
 - Worker operations: `cmd/snailmail-worker` now has storage-backed leases,
   pre-claim provider config validation, retry scheduling for due pending
   submissions, retry exhaustion escalation, structured outcome logging,
@@ -723,7 +728,8 @@ Current downstream role split:
 - Drop mailed invite creation/fulfillment from the MVP roadmap. Keep existing
   access-code support only as an optional local/operator control.
 - Add account recovery/re-linking for revoked or rotated SSH keys.
-- Add visible recovery for autosave failures.
+- Add visible draft recovery and discard controls before making autosave more
+  prominent again; until then, normal TUI surfaces keep draft saves quiet.
 - Keep the TUI calling app services; do not let it talk directly to storage.
 - Do not add professional-platform features such as bulk sends, CRM/accounting
   integrations, team reporting, or WYSIWYG document design before launch. This

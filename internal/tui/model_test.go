@@ -566,7 +566,7 @@ func TestEnterFromReviewCreatesPaymentIntentAndTransitionsToSent(t *testing.T) {
 	if m.checkoutReview.PaymentIntent.ID == "" {
 		t.Fatal("payment intent should be created")
 	}
-	if view := m.View(); !strings.Contains(view, "Waiting for payment (fake).") {
+	if view := m.View(); !strings.Contains(view, "Waiting for payment.") || !strings.Contains(view, "Reference: mail_") || strings.Contains(view, "Provider:") || strings.Contains(view, "Status:") {
 		t.Fatalf("sent view missing payment intent summary: %q", view)
 	}
 }
@@ -655,6 +655,8 @@ func TestAccountTabShowsPaymentHistoryAndSavedAddresses(t *testing.T) {
 		WithContactService(app.NewContactService(store)),
 		WithPaymentStatusService(app.NewPaymentStatusService(store)),
 	)
+	m.draftID = "draft_customer_hidden"
+	m.autosaveStatus = "saved"
 
 	updateForTest(t, m, runeKey('a'))
 	view := m.View()
@@ -665,6 +667,11 @@ func TestAccountTabShowsPaymentHistoryAndSavedAddresses(t *testing.T) {
 	}
 	if strings.Contains(view, "selected detail") || strings.Contains(view, "Grace Hopper") {
 		t.Fatalf("account overview should not render other section content: %q", view)
+	}
+	for _, leak := range []string{string(user.ID), string(m.draftID), "draft id", "autosave"} {
+		if strings.Contains(view, leak) {
+			t.Fatalf("account overview should hide internal account/draft copy %q: %q", leak, view)
+		}
 	}
 	if strings.Contains(view, "s save current recipient") {
 		t.Fatalf("account should not offer save action without a complete current recipient: %q", view)
@@ -1124,6 +1131,9 @@ func TestAccountOrderNavigationShowsSelectedOrderDetail(t *testing.T) {
 	}
 	if view := m.View(); !strings.Contains(view, "order detail") || !strings.Contains(view, "To: Grace Hopper") || strings.Contains(view, "order detail stays in account") {
 		t.Fatalf("account detail should be a real in-account detail surface: %q", view)
+	}
+	if view := m.View(); !strings.Contains(view, "Reference: mail_") || strings.Contains(view, "pay_") || strings.Contains(view, "Order:") {
+		t.Fatalf("account detail should use customer reference instead of internal ids: %q", view)
 	}
 	if status := m.statusText(); !strings.Contains(status, "left/esc orders") || !strings.Contains(status, "up/down orders") || strings.Contains(status, "w write") || strings.Contains(status, "q quit") {
 		t.Fatalf("order detail footer should be local to detail focus: %q", status)
@@ -1889,8 +1899,8 @@ func TestEnterFromReviewPersistsPaymentIntentForIdentifiedUser(t *testing.T) {
 	if got.UserID != user.ID {
 		t.Fatalf("payment user = %s, want %s", got.UserID, user.ID)
 	}
-	if view := m.View(); !strings.Contains(view, "Stored:") {
-		t.Fatalf("sent view missing stored payment id: %q", view)
+	if view := m.View(); !strings.Contains(view, "Reference: mail_") || strings.Contains(view, "Stored:") || strings.Contains(view, string(m.checkoutReview.StoredPaymentIntent.ID)) {
+		t.Fatalf("sent view should show a customer reference, not stored payment id: %q", view)
 	}
 }
 
@@ -1900,9 +1910,14 @@ func TestPreviewUsesRenderArtifactMetadata(t *testing.T) {
 	fillCompleteDraft(m)
 
 	view := m.View()
-	for _, want := range []string{"Artifact:", "Format: application/pdf", "Pages:", "Words:", "Bytes:", "Hash:", "Price:", "Print preview:"} {
+	for _, want := range []string{"Letter:", "Pages:", "Words:", "Price:", "Reference: mail_", "Print preview:"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("preview missing %q: %q", want, view)
+		}
+	}
+	for _, leak := range []string{"Artifact:", "Format: application/pdf", "Bytes:", "Hash:"} {
+		if strings.Contains(view, leak) {
+			t.Fatalf("preview should hide technical metadata %q: %q", leak, view)
 		}
 	}
 }
@@ -2024,7 +2039,7 @@ func TestAutosavesDraftWhileEditing(t *testing.T) {
 	if m.draftID == "" {
 		t.Fatal("draft id should be assigned after editing")
 	}
-	if !strings.Contains(m.autosaveStatus, "autosaved") {
+	if m.autosaveStatus != "saved" {
 		t.Fatalf("autosave status = %q", m.autosaveStatus)
 	}
 
