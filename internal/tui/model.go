@@ -365,6 +365,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.checkoutStatus = "could not refresh payment"
 			return m, nil
 		}
+		if !m.paymentStatusBelongsToCurrentCheckout(msg.view) {
+			return m, nil
+		}
 		m.applyPaymentStatus(msg.view)
 		m.refreshAccount()
 		cmds := []tea.Cmd{m.refreshFulfillmentStatusCmd()}
@@ -377,9 +380,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.checkoutStatus = "retry payment is not ready"
 			return m, nil
 		}
-		m.checkoutReview = msg.review
+		m.applyCheckoutReview(msg.review)
 		m.showRawCheckout = false
-		m.applyStoredPayment(msg.review)
 		m.step = stepSent
 		m.checkoutStatus = "retry payment ready"
 		m.accountStatus = ""
@@ -649,9 +651,6 @@ func (m *Model) currentActions() []tuiAction {
 			}),
 			action("enter newline", nil, nil),
 		)
-		if m.draftSaveAvailable() {
-			actions = append(actions, m.saveDraftAction())
-		}
 		actions = append(actions, action("esc back", []string{"esc", "shift+tab", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
 			m.back()
 			return nil
@@ -1263,11 +1262,10 @@ func (m *Model) createPaymentIntentCmd() tea.Cmd {
 		m.checkoutStatus = "payment failed"
 		return nil
 	}
-	m.checkoutReview = review
+	m.applyCheckoutReview(review)
 	m.checkoutStatus = ""
 	m.showRawCheckout = false
 	m.paymentFromAccount = false
-	m.applyStoredPayment(review)
 	m.step = stepSent
 	return tea.Batch(m.refreshPaymentStatusCmd(), m.paymentStatusTickCmd())
 }
@@ -1609,7 +1607,7 @@ func (m *Model) savedContactListText() string {
 		}
 		lines = append(lines, style.Render(prefix+contact.Name))
 		if firstLine := contactAddressFirstLine(contact); firstLine != "" {
-			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("  "+m.contactAddressLine(contact, firstLine)))
+			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("  "+firstLine))
 		}
 		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("  address check: "+contactAddressCheckLabel(contact)))
 	}
@@ -2719,7 +2717,7 @@ func (m *Model) accountAddressBookText() string {
 			}
 			lines = append(lines, style.Render(prefix+contact.Name))
 			if firstLine := contactAddressFirstLine(contact); firstLine != "" {
-				lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("  "+m.contactAddressLine(contact, firstLine)))
+				lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("  "+firstLine))
 			}
 			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("  address check: "+contactAddressCheckLabel(contact)))
 		}
@@ -3348,13 +3346,6 @@ func contactAddressFirstLine(contact domain.Contact) string {
 	return lines[0]
 }
 
-func (m *Model) contactAddressLine(contact domain.Contact, firstLine string) string {
-	if m.contactAddressCheckLabel(contact) == "checked" {
-		return firstLine + " · checked"
-	}
-	return firstLine
-}
-
 func (m *Model) contactAddressCheckLabel(contact domain.Contact) string {
 	return contactAddressCheckLabel(contact)
 }
@@ -3682,6 +3673,30 @@ func (m *Model) valueOr(value, fallback string) string {
 		return fallback
 	}
 	return value
+}
+
+func (m *Model) applyCheckoutReview(review app.CheckoutReview) {
+	m.checkoutReview = review
+	m.paymentStatus = app.PaymentStatusView{}
+	m.fulfillmentView = app.FulfillmentStatusView{}
+	m.fulfillStatus = ""
+	m.applyStoredPayment(review)
+}
+
+func (m *Model) paymentStatusBelongsToCurrentCheckout(view app.PaymentStatusView) bool {
+	if view.PaymentIntent.ID == "" {
+		return true
+	}
+	if current := m.checkoutReview.StoredPaymentIntent.ID; current != "" {
+		return view.PaymentIntent.ID == current
+	}
+	if current := m.checkoutReview.PaymentIntent.ID; current != "" {
+		return string(view.PaymentIntent.ID) == current
+	}
+	if current := m.paymentStatus.PaymentIntent.ID; current != "" {
+		return view.PaymentIntent.ID == current
+	}
+	return true
 }
 
 func (m *Model) applyStoredPayment(review app.CheckoutReview) {

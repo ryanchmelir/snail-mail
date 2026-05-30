@@ -53,17 +53,20 @@ contacts persist across reconnects.
 3. Expect the footer and detail to show `p continue payment`.
 4. Press `p`.
 5. Expect Payment to open for that explicit payment action.
-6. Expect the payment footer to show `esc account`, not `esc review`.
-7. Press `esc`.
-8. Expect to return to Account with recent-mail/order focus intact.
-9. Select a failed, canceled, or expired order.
-10. Expect `p retry payment`.
-11. Press `p`.
-12. Expect a fresh first-party payment link and `retry payment ready`.
-13. Expect `esc account`; press `esc` and confirm Account order focus returns.
-14. Select a paid order.
-15. Expect no `p` payment action.
-16. Return to the Account menu, select `address book`, `overview`, `access`, or
+6. Expect an unpaid/open order to say `Waiting for payment` and `Open the
+   payment link...`; do not expect `Payment received`, paid-mail edit lock copy,
+   or mail-status copy until trusted payment status is paid.
+7. Expect the payment footer to show `esc account`, not `esc review`.
+8. Press `esc`.
+9. Expect to return to Account with recent-mail/order focus intact.
+10. Select a failed, canceled, or expired order.
+11. Expect `p retry payment`.
+12. Press `p`.
+13. Expect a fresh first-party payment link and `retry payment ready`.
+14. Expect `esc account`; press `esc` and confirm Account order focus returns.
+15. Select a paid order.
+16. Expect no `p` payment action.
+17. Return to the Account menu, select `address book`, `overview`, `access`, or
     `settings`, and confirm no payment action appears.
 
 ## Save Recipient
@@ -113,8 +116,9 @@ contacts persist across reconnects.
 3. If a suggested address appears, press `y use address`.
 4. Expect Preview to show `Address check: address checked`.
 5. Return to Account or the saved-recipient picker.
-6. Expect the saved recipient to show `checked` when the approved address still
-   matches the recipient.
+6. Expect the saved recipient metadata to show `address check: checked` when the
+   approved address still matches the recipient; do not expect a second inline
+   `checked` suffix on the address line.
 7. Start a new letter and use the same saved recipient.
 8. Expect the checked state to be reused without another passive provider call;
    only pressing `v check address` should run a fresh address check.
@@ -190,7 +194,8 @@ contract yet. The required backend contract is:
 14. Expect focus to stay on the address field. Press `tab`.
 15. Go to the letter body and press `enter`.
 16. Expect a newline in the body. Press `ctrl+n`.
-17. Expect to stay in the body. Press `tab`.
+17. Expect to stay in the body. The footer should not advertise `ctrl+s save`
+    while draft recovery/resume/discard is not a visible workflow. Press `tab`.
 18. Expect Preview to open; `enter` and `ctrl+n` should not advance to Review.
 19. The footer should show `tab review` only when the
     letter is complete and address checks allow review.
