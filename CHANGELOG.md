@@ -13,6 +13,10 @@
   stop/rollback handling before any live-send pilot request.
 - Added `docs/fulfillment-alert-routing-decision.md` to document the routed
   alert sink versus log-only pilot exception decision before live sends.
+- Added an HTTPS webhook fulfillment alert sink behind `FulfillmentAlertSink`,
+  with env wiring from `cmd/snailmail-worker`, additive structured log delivery,
+  conservative alert payload redaction, and a smoke test for delivery plus
+  redaction behavior.
 
 ### Changed
 
@@ -23,6 +27,9 @@
 - Changed the live-send preflight runbook to require the operator/integration
   owner to supply the exact release commit under approval instead of using a
   fixed historical baseline SHA.
+- Changed fulfillment alert routing docs from "sink not implemented" to
+  "webhook sink implemented; target verification or explicit log-only exception
+  still required."
 
 ## 2026-05-29
 

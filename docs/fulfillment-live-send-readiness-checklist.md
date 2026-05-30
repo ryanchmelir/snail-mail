@@ -27,9 +27,10 @@ Known blockers:
   TUI correction/approval, approved recipient correction canonicalization, and
   return-address account validation UX exist, but validation cost/usage
   observability and exact-release preflight are not complete yet.
-- Alert delivery is structured logs only; routed alerts need either a real sink
-  or an explicit written operational exception. The pending decision template is
-  in `docs/fulfillment-alert-routing-decision.md`.
+- Alert delivery has a routed webhook sink in code, but the target environment
+  still needs webhook configuration and verification, or an explicit written
+  log-only operational exception. The decision template is in
+  `docs/fulfillment-alert-routing-decision.md`.
 - Principal/product approval for live mail has not been granted.
 
 ## Non-Negotiable Gates
@@ -119,7 +120,8 @@ checked off.
 ### Observability And Alerting
 
 - [ ] Worker logs are centrally collected with retention.
-- [ ] Routed alert delivery exists for `fulfillment_retry_exhausted`,
+- [ ] Routed alert delivery is configured and verified for
+  `fulfillment_retry_exhausted`,
   `fulfillment_submission_unknown`, `fulfillment_worker_error`, and repeated
   submit failures, or principal/product explicitly accepts log-only alerting for
   the pilot using `docs/fulfillment-alert-routing-decision.md`.

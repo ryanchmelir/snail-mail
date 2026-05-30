@@ -323,6 +323,10 @@ Slice 7A: fulfillment worker operations.
 - Added `FulfillmentAlertSink` and structured alert records so alerts can be
   delivered to logs now and later routed to Slack, PagerDuty, or email without
   moving provider logic into commands or the TUI.
+- Added a minimal routed HTTPS webhook implementation behind
+  `FulfillmentAlertSink`. `SNAILMAIL_FULFILLMENT_ALERT_SINK=webhook` preserves
+  structured log delivery and also posts redacted alert JSON to
+  `SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_URL`.
 - Added opt-in `cmd/snailmail-worker` loop mode with configurable interval,
   jitter, worker-error backoff, graceful signal shutdown, and loop-level
   alerting when submit errors repeat across consecutive runs.
@@ -351,6 +355,8 @@ Slice 7A: fulfillment worker operations.
   choice between implementing a real `FulfillmentAlertSink` delivery target and
   approving a written log-only pilot exception. Without one of those decisions,
   alert routing remains a live-send blocker.
+  The webhook sink is now implemented, so the remaining decision is target
+  webhook verification versus an explicit log-only pilot exception.
 - Changed `cmd/snailmail-worker` to use the app worker orchestration instead of
   directly listing and submitting pending rows.
 
@@ -716,9 +722,10 @@ false promises:
 - Worker operations: `cmd/snailmail-worker` now has storage-backed leases,
   pre-claim provider config validation, retry scheduling for due pending
   submissions, retry exhaustion escalation, structured outcome logging,
-  structured alert log delivery, opt-in loop cadence/backoff, read-only
-  provider inspection, and `cmd/snailmail-admin` recovery commands for
-  reconciled `submission_unknown` and operator-reviewed `retry_exhausted` rows.
+  structured alert log delivery, optional routed webhook alert delivery, opt-in
+  loop cadence/backoff, read-only provider inspection, and `cmd/snailmail-admin`
+  recovery commands for reconciled `submission_unknown` and operator-reviewed
+  `retry_exhausted` rows.
 - Lob verification: `cmd/snailmail-admin fulfillment lob verify-test-submit`
   can create a synthetic Lob test-mode letter with a `test_...` key while
   rejecting live keys and avoiding storage/worker queues.

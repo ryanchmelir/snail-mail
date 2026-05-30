@@ -1,16 +1,17 @@
 # Fulfillment Alert Routing Decision
 
-Status: pending principal/product decision
+Status: webhook sink implemented; target routing verification or explicit
+exception still pending
 Date: 2026-05-30
 
 Fulfillment alert delivery currently uses the `FulfillmentAlertSink` interface
-with structured log delivery in `cmd/snailmail-worker`. This is enough to keep
-provider logic out of commands and the TUI, but it is not routed alerting by
-itself.
+with structured log delivery in `cmd/snailmail-worker`. A minimal HTTPS webhook
+sink is now available behind the same interface. Provider logic stays out of
+commands and the TUI.
 
 Live sends remain blocked until either:
 
-- a real routed sink is implemented and verified, or
+- the webhook sink is configured and verified in the target environment, or
 - principal/product explicitly approves a log-only pilot exception.
 
 ## Current Alert Surface
@@ -25,25 +26,35 @@ The worker emits structured alert records for:
 - `fulfillment_lease_conflicts`
 
 The log sink writes stable key/value-shaped lines including alert source, owner,
-code, severity, count, consecutive run count, timestamps, and message. Logs must
-be centrally collected with retention before a log-only pilot can be approved.
+code, severity, count, consecutive run count, timestamps, and message. Webhook
+mode preserves that log delivery and also posts redacted JSON records to the
+configured HTTPS endpoint. Logs must be centrally collected with retention
+before a log-only pilot can be approved.
 
 ## Decision Options
 
-### Option A: Routed Alert Sink
+### Option A: Routed Webhook Sink
 
-Implement the smallest production sink behind `FulfillmentAlertSink`, such as a
-single HTTPS webhook endpoint configured by environment variables. The sink must
-preserve the existing alert record shape, avoid full addresses and letter
-bodies, and fail visibly without interrupting successful provider submission
-after the worker has already recorded local state.
+Configure the implemented webhook sink:
+
+```text
+SNAILMAIL_FULFILLMENT_ALERT_SINK=webhook
+SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_URL=https://...
+SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TOKEN=...
+SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TIMEOUT_SECONDS=5
+```
+
+The sink preserves the existing alert record shape, avoids full addresses and
+letter bodies through conservative payload redaction, and fails visibly without
+interrupting successful provider submission after the worker has already
+recorded local state.
 
 Minimum acceptance:
 
 - worker startup reports the configured sink type;
 - delivery failures are logged as alert delivery errors;
-- a test proves an alert record is delivered without sensitive address/body
-  fields;
+- `go test ./internal/app -run TestFulfillmentWebhookAlertSinkDeliversRedactedAlert -count=1`
+  proves alert delivery and redaction behavior;
 - the live-send preflight includes a routed-alert smoke check.
 
 ### Option B: Log-Only Pilot Exception
@@ -88,5 +99,5 @@ Stop conditions:
 Notes:
 ```
 
-Without a completed template or a verified routed sink, alert routing remains a
-live-send blocker.
+Without a completed log-only exception template or a verified routed webhook
+sink in the target environment, alert routing remains a live-send blocker.

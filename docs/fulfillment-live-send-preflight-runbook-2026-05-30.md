@@ -247,7 +247,7 @@ Target admin list log:
 Pilot submission detail log:
 Provider inspection log:
 Validation cost/usage observability evidence or exception:
-Routed alerting evidence or log-only exception:
+Routed alerting evidence or completed log-only exception:
 Principal approver:
 Product approver:
 Rollback/stop owner:
@@ -255,7 +255,9 @@ Live-send window:
 ```
 
 Do not proceed if validation cost/usage observability and alert routing are not
-complete or explicitly excepted by principal/product.
+complete or explicitly excepted by principal/product. For routed alerting, the
+target environment must configure `SNAILMAIL_FULFILLMENT_ALERT_SINK=webhook`
+and verify delivery to the configured HTTPS endpoint.
 
 ## Stop And Rollback Procedure
 

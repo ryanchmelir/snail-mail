@@ -144,11 +144,14 @@ admin confirmation flags described above.
 with owner, started/finished timestamps, duration, result counters, and any
 fatal error string.
 
-`FulfillmentAlertSink` is the alert delivery boundary. The first sink is
-structured log delivery in `cmd/snailmail-worker`; later sinks can implement
-Slack, PagerDuty, or email delivery without changing provider adapters or TUI
-code. Alert records include source, owner, code, severity, count,
-consecutive-run count when relevant, timestamps, and message.
+`FulfillmentAlertSink` is the alert delivery boundary. Structured log delivery
+remains the default in `cmd/snailmail-worker`. A routed HTTPS webhook sink is
+available with `SNAILMAIL_FULFILLMENT_ALERT_SINK=webhook` and
+`SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_URL`; webhook mode keeps the structured log
+sink and also posts redacted alert records to the configured HTTPS endpoint.
+Later sinks can implement Slack, PagerDuty, or email without changing provider
+adapters or TUI code. Alert records include source, owner, code, severity,
+count, consecutive-run count when relevant, timestamps, and message.
 
 The worker result counters include:
 
@@ -161,6 +164,21 @@ The worker result counters include:
 `cmd/snailmail-worker` logs these fields in a stable key/value-shaped line.
 It also logs alert lines with stable key/value-shaped `source`, `owner`,
 `code`, `severity`, `count`, `consecutive_runs`, timestamps, and `message`.
+Webhook payloads preserve the same alert record shape as JSON fields and redact
+known secret, address, and multiline detail patterns before delivery.
+
+Webhook alert env:
+
+```text
+SNAILMAIL_FULFILLMENT_ALERT_SINK=log
+SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_URL=
+SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TOKEN=
+SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TIMEOUT_SECONDS=5
+```
+
+`SNAILMAIL_FULFILLMENT_ALERT_SINK=webhook` requires an HTTPS URL. Delivery
+failures are logged as `fulfillment alert delivery error=...`; they do not undo
+already-recorded fulfillment state.
 
 Alert routing policy:
 

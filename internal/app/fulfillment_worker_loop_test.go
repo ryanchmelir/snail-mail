@@ -2,7 +2,11 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -170,6 +174,90 @@ func TestFulfillmentWorkerLoopAlertsRepeatedSubmitErrors(t *testing.T) {
 		!alert.StartedAt.Equal(now) ||
 		!alert.FinishedAt.Equal(now) {
 		t.Fatalf("alert = %#v", alert)
+	}
+}
+
+func TestFulfillmentWebhookAlertSinkDeliversRedactedAlert(t *testing.T) {
+	startedAt := time.Date(2026, 5, 30, 12, 0, 0, 0, time.UTC)
+	finishedAt := startedAt.Add(time.Second)
+	var (
+		method      string
+		authHeader  string
+		contentType string
+		rawBody     string
+		payload     map[string]any
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method = r.Method
+		authHeader = r.Header.Get("Authorization")
+		contentType = r.Header.Get("Content-Type")
+		defer r.Body.Close()
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode webhook payload: %v", err)
+		}
+		body, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatalf("marshal captured payload: %v", err)
+		}
+		rawBody = string(body)
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer server.Close()
+
+	sink, err := NewFulfillmentWebhookAlertSink(FulfillmentWebhookAlertSinkConfig{
+		URL:           server.URL,
+		BearerToken:   "route-secret",
+		Timeout:       time.Second,
+		AllowInsecure: true,
+	})
+	if err != nil {
+		t.Fatalf("new webhook sink: %v", err)
+	}
+
+	err = sink.DeliverFulfillmentAlert(context.Background(), FulfillmentAlertRecord{
+		Owner:           "worker-one",
+		Source:          "worker_run",
+		Code:            "fulfillment_worker_error",
+		Severity:        "page",
+		Count:           1,
+		ConsecutiveRuns: 2,
+		Message:         "provider error live_supersecret at 123 Main St\nletter body: Dear private friend",
+		StartedAt:       startedAt,
+		FinishedAt:      finishedAt,
+	})
+	if err != nil {
+		t.Fatalf("deliver webhook alert: %v", err)
+	}
+
+	if method != http.MethodPost {
+		t.Fatalf("method = %s, want POST", method)
+	}
+	if authHeader != "Bearer route-secret" {
+		t.Fatalf("authorization header = %q", authHeader)
+	}
+	if contentType != "application/json" {
+		t.Fatalf("content type = %q", contentType)
+	}
+	if payload["owner"] != "worker-one" ||
+		payload["source"] != "worker_run" ||
+		payload["code"] != "fulfillment_worker_error" ||
+		payload["severity"] != "page" ||
+		payload["count"] != float64(1) ||
+		payload["consecutive_runs"] != float64(2) ||
+		payload["started_at"] != startedAt.Format(time.RFC3339) ||
+		payload["finished_at"] != finishedAt.Format(time.RFC3339) {
+		t.Fatalf("payload = %#v", payload)
+	}
+	for _, forbidden := range []string{"live_supersecret", "123 Main St", "Dear private friend"} {
+		if strings.Contains(rawBody, forbidden) {
+			t.Fatalf("payload leaked %q: %s", forbidden, rawBody)
+		}
+	}
+	message, _ := payload["message"].(string)
+	if !strings.Contains(message, "[redacted-secret]") ||
+		!strings.Contains(message, "[redacted-address]") ||
+		!strings.Contains(message, "[redacted multiline details]") {
+		t.Fatalf("message was not redacted as expected: %q", message)
 	}
 }
 
