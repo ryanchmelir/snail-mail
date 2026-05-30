@@ -623,6 +623,23 @@ Slice P1: platform staging/release foundation.
 - No `--apply` command was run, no read model was flipped, and
   `SNAILMAIL_FULFILLMENT_LIVE_SENDS` remains blocked.
 
+Slice P2: concrete Fly staging provisioning proposal.
+
+- Added `docs/fly-staging-provisioning.md` plus
+  `deploy/fly/staging/fly.toml` and `deploy/fly/staging/Dockerfile` as the
+  reviewable Fly staging proposal.
+- Proposed exact names: Fly app `snailmail-staging`, Managed Postgres cluster
+  `snailmail-staging-pg`, primary region `iad`, and database secret
+  `SNAILMAIL_DATABASE_URL`.
+- The active Fly config runs only the API process group and packages
+  `snailmail-admin` for one-shot in-environment operator commands. SSH/TUI and
+  worker process groups remain intentionally absent until separately approved.
+- Documented owner-approved Postgres create/attach steps, secret names only,
+  Managed Postgres backup capture/list commands, first no-op verification, and
+  the exact Web Checkout dry-run command path.
+- No Fly apps, databases, deploys, secrets, `--apply`, read-model flips, or
+  fulfillment enablement were performed.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully

@@ -1,0 +1,39 @@
+app = "snailmail-staging"
+primary_region = "iad"
+kill_signal = "SIGINT"
+kill_timeout = "5s"
+
+[build]
+  dockerfile = "deploy/fly/staging/Dockerfile"
+
+[env]
+  SNAILMAIL_ENV = "staging"
+  SNAILMAIL_STORAGE = "postgres"
+  SNAILMAIL_MIGRATIONS_DIR = "/app/migrations"
+  SNAILMAIL_PUBLIC_BASE_URL = "https://snailmail-staging.fly.dev"
+  SNAILMAIL_API_HOST = "0.0.0.0"
+  SNAILMAIL_API_PORT = "23235"
+  SNAILMAIL_PAYMENT_PROVIDER = "stripe"
+  SNAILMAIL_ADDRESS_VALIDATION_PROVIDER = "fake"
+  SNAILMAIL_FULFILLMENT_PROVIDER = "fake"
+  SNAILMAIL_FULFILLMENT_ENABLED = "false"
+  SNAILMAIL_FULFILLMENT_LIVE_SENDS = "false"
+  SNAILMAIL_FULFILLMENT_WORKER_LOOP = "false"
+
+[processes]
+  api = "sh -lc 'SNAILMAIL_RUN_MIGRATIONS=true exec /app/snailmail-api'"
+
+[http_service]
+  processes = ["api"]
+  internal_port = 23235
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    method = "GET"
+    timeout = "5s"
+    path = "/healthz"

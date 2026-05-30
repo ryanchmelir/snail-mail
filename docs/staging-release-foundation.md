@@ -16,6 +16,11 @@ fulfillment worker, or live Lob send.
 Use Fly.io for the first real staging lane, matching the deployment direction in
 `docs/project-context.md`.
 
+The concrete Fly provisioning proposal lives in
+`docs/fly-staging-provisioning.md`. It includes the proposed app names,
+checked-in staging `fly.toml`, Docker build file, Postgres attachment steps,
+secret names, backup commands, and no-op verification commands.
+
 Smallest reasonable staging target:
 
 - One staging release image built from the reviewed commit.
