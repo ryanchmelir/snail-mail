@@ -211,7 +211,7 @@ func TestViewRendersStatusForCurrentStep(t *testing.T) {
 	}
 
 	m.next()
-	if view := m.View(); !strings.Contains(view, "enter next • ctrl+c quit") {
+	if view := m.View(); !strings.Contains(view, "enter next") || !strings.Contains(view, "ctrl+c quit") {
 		t.Fatalf("from view missing current status: %q", view)
 	}
 }
@@ -299,21 +299,21 @@ func TestCtrlSFromPreviewTransitionsToReview(t *testing.T) {
 	}
 }
 
-func TestCheckoutTabOpensReviewForCompleteDraft(t *testing.T) {
+func TestAmbientCheckoutShortcutDoesNotOpenReviewForCompleteDraft(t *testing.T) {
 	m := newTestModel()
 	m.step = stepPreview
 	fillCompleteDraft(m)
 
 	updateForTest(t, m, runeKey('c'))
-	if m.step != stepReview {
-		t.Fatalf("step after checkout shortcut = %v, want %v", m.step, stepReview)
+	if m.step != stepPreview {
+		t.Fatalf("step after ambient checkout key = %v, want %v", m.step, stepPreview)
 	}
-	if view := m.View(); !strings.Contains(view, "Review") || !strings.Contains(view, "Payment: provider checkout") {
-		t.Fatalf("checkout tab view missing review details: %q", view)
+	if view := m.View(); strings.Contains(view, "c checkout") {
+		t.Fatalf("ambient checkout affordance should not render: %q", view)
 	}
 }
 
-func TestCheckoutTabResumesOpenHostedPayment(t *testing.T) {
+func TestAccountContinuePaymentResumesOpenHostedPayment(t *testing.T) {
 	store := memory.NewStore()
 	user, err := store.CreateUser(context.Background())
 	if err != nil {
@@ -345,9 +345,20 @@ func TestCheckoutTabResumesOpenHostedPayment(t *testing.T) {
 	)
 	m.step = stepWelcome
 
-	cmd := updateForTest(t, m, runeKey('c'))
+	updateForTest(t, m, runeKey('c'))
+	if m.step != stepWelcome {
+		t.Fatalf("ambient checkout key should not leave welcome, got %v", m.step)
+	}
+
+	updateForTest(t, m, runeKey('a'))
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	if view := m.View(); !strings.Contains(view, "p continue payment") {
+		t.Fatalf("open order should expose contextual payment action: %q", view)
+	}
+
+	cmd := updateForTest(t, m, runeKey('p'))
 	if m.step != stepSent {
-		t.Fatalf("step after checkout shortcut = %v, want %v", m.step, stepSent)
+		t.Fatalf("step after continue payment action = %v, want %v", m.step, stepSent)
 	}
 	if m.paymentStatus.PaymentIntent.ID != created.StoredPaymentIntent.ID {
 		t.Fatalf("resumed payment = %s, want %s", m.paymentStatus.PaymentIntent.ID, created.StoredPaymentIntent.ID)
@@ -356,7 +367,7 @@ func TestCheckoutTabResumesOpenHostedPayment(t *testing.T) {
 		t.Fatal("resume should request a payment status refresh")
 	}
 	if view := m.View(); !strings.Contains(view, "Waiting for payment") || !strings.Contains(view, created.Presentation.ShortCheckoutURL) || strings.Contains(view, "https://checkout.stripe.test/pay/cs_test_resume") {
-		t.Fatalf("resumed checkout view missing payment details: %q", view)
+		t.Fatalf("resumed payment view missing payment details: %q", view)
 	}
 }
 
@@ -957,13 +968,109 @@ func TestAccountRetryPaymentActionUsesAppBoundary(t *testing.T) {
 		t.Fatalf("provider calls = %d, want 2", provider.calls)
 	}
 	if m.step != stepSent {
-		t.Fatalf("account retry should land on checkout screen, got step %v", m.step)
+		t.Fatalf("account retry should land on payment screen, got step %v", m.step)
 	}
 	if m.paymentStatus.PaymentIntent.ID == first.StoredPaymentIntent.ID {
 		t.Fatalf("retry reused original payment id %s", m.paymentStatus.PaymentIntent.ID)
 	}
-	if !strings.Contains(m.View(), "retry checkout ready") {
-		t.Fatalf("retry checkout view missing ready status: %q", m.View())
+	if !strings.Contains(m.View(), "retry payment ready") {
+		t.Fatalf("retry payment view missing ready status: %q", m.View())
+	}
+}
+
+func TestAccountDashboardDoesNotExposeAmbientCheckoutAction(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	checkout := app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), tuiCheckoutProvider{id: "cs_test_dashboard_action"})
+	if _, err := checkout.CreatePaymentIntentForUser(context.Background(), user.ID, "dashboard-action", app.DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace Hopper",
+		Address:  "123 Main St\nArlington, VA 22201",
+		Body:     "Dashboard should stay account-shaped.",
+	}); err != nil {
+		t.Fatalf("create checkout: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithPaymentStatusService(app.NewPaymentStatusService(store)),
+	)
+	updateForTest(t, m, runeKey('a'))
+	if m.accountFocus != accountFocusDashboard {
+		t.Fatalf("account focus = %v, want dashboard", m.accountFocus)
+	}
+	assertNoCheckoutPaymentAction(t, m)
+
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	if status := m.statusText(); !strings.Contains(status, "p continue payment") {
+		t.Fatalf("order focus should expose contextual payment action, status=%q", status)
+	}
+}
+
+func TestAccountSavedRecipientsDoNotExposeCheckoutPaymentAction(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	if _, err := app.NewContactService(store).SaveContact(context.Background(), user.ID, "", app.ContactInput{
+		Name:    "Grace Hopper",
+		Address: "123 Main St\nArlington, VA 22201",
+	}); err != nil {
+		t.Fatalf("save contact: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithContactService(app.NewContactService(store)),
+	)
+	updateForTest(t, m, runeKey('a'))
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	if m.accountFocus != accountFocusRecipients {
+		t.Fatalf("account focus = %v, want recipients", m.accountFocus)
+	}
+	assertNoCheckoutPaymentAction(t, m)
+}
+
+func TestAccountPaidOrdersDoNotExposeCheckoutPaymentAction(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	checkout := app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), tuiCheckoutProvider{id: "cs_test_paid_action"})
+	review, err := checkout.CreatePaymentIntentForUser(context.Background(), user.ID, "paid-action", app.DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace Hopper",
+		Address:  "123 Main St\nArlington, VA 22201",
+		Body:     "Paid orders should not offer payment.",
+	})
+	if err != nil {
+		t.Fatalf("create checkout: %v", err)
+	}
+	if _, err := store.UpdatePaymentIntentStatus(context.Background(), review.StoredPaymentIntent.ID, domain.PaymentIntentSucceeded); err != nil {
+		t.Fatalf("mark payment paid: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithPaymentStatusService(app.NewPaymentStatusService(store)),
+	)
+	updateForTest(t, m, runeKey('a'))
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	if m.accountFocus != accountFocusOrders {
+		t.Fatalf("account focus = %v, want orders", m.accountFocus)
+	}
+	assertNoCheckoutPaymentAction(t, m)
+	if view := m.View(); strings.Contains(view, "Payment link:") {
+		t.Fatalf("paid order should not expose a payment link: %q", view)
 	}
 }
 
@@ -1241,8 +1348,8 @@ func TestCheckoutRetryKeyCreatesFreshCheckoutAttempt(t *testing.T) {
 	)
 	m.step = stepSent
 	m.applyPaymentStatus(failedView)
-	if view := m.View(); !strings.Contains(view, "p retry") || !strings.Contains(view, "Press p to create a fresh checkout link") {
-		t.Fatalf("failed checkout view missing retry action: %q", view)
+	if view := m.View(); !strings.Contains(view, "p retry payment") || !strings.Contains(view, "Press p to create a fresh payment link") {
+		t.Fatalf("failed payment view missing retry action: %q", view)
 	}
 
 	cmd := updateForTest(t, m, runeKey('p'))
@@ -1271,7 +1378,7 @@ func TestCheckoutRetryKeyCreatesFreshCheckoutAttempt(t *testing.T) {
 	if m.shortCheckoutURL() == "" || m.shortCheckoutURL() == first.Presentation.ShortCheckoutURL {
 		t.Fatalf("retry short checkout url = %q, first = %q", m.shortCheckoutURL(), first.Presentation.ShortCheckoutURL)
 	}
-	if !strings.Contains(m.View(), "retry checkout ready") {
+	if !strings.Contains(m.View(), "retry payment ready") {
 		t.Fatalf("retry view missing ready status: %q", m.View())
 	}
 }
@@ -1287,8 +1394,8 @@ func TestCheckoutRetryStatesAreClear(t *testing.T) {
 	}{
 		{name: "failed", state: app.PaymentStatusFailed, status: domain.PaymentIntentFailed, retry: true, headline: "Payment failed.", next: "Retry is unavailable in this terminal session."},
 		{name: "canceled", state: app.PaymentStatusCanceled, status: domain.PaymentIntentCanceled, retry: true, headline: "Payment canceled.", next: "Retry is unavailable in this terminal session."},
-		{name: "expired", state: app.PaymentStatusExpired, status: domain.PaymentIntentRequiresAction, retry: true, headline: "Checkout link expired.", next: "Retry is unavailable in this terminal session."},
-		{name: "superseded", state: app.PaymentStatusSuperseded, status: domain.PaymentIntentCanceled, headline: "Checkout link superseded.", next: "A newer checkout attempt exists for this letter."},
+		{name: "expired", state: app.PaymentStatusExpired, status: domain.PaymentIntentRequiresAction, retry: true, headline: "Payment link expired.", next: "Retry is unavailable in this terminal session."},
+		{name: "superseded", state: app.PaymentStatusSuperseded, status: domain.PaymentIntentCanceled, headline: "Payment link superseded.", next: "A newer payment attempt exists for this letter."},
 	}
 
 	for _, tt := range tests {
@@ -1560,8 +1667,8 @@ func TestCtrlSFromPreviewRequiresCompleteDraft(t *testing.T) {
 	if view := m.View(); !strings.Contains(view, "Missing: from name, recipient name, recipient address, letter body") {
 		t.Fatalf("preview missing required field summary: %q", view)
 	}
-	if view := m.View(); !strings.Contains(view, "complete missing fields") {
-		t.Fatalf("preview missing incomplete status: %q", view)
+	if view := m.View(); strings.Contains(view, "ctrl+s review") {
+		t.Fatalf("incomplete preview should not expose review action: %q", view)
 	}
 }
 
@@ -1639,6 +1746,23 @@ func isQuitCmd(cmd tea.Cmd) bool {
 
 	_, ok := cmd().(tea.QuitMsg)
 	return ok
+}
+
+func assertNoCheckoutPaymentAction(t *testing.T, m *Model) {
+	t.Helper()
+
+	status := m.statusText()
+	for _, forbidden := range []string{"c checkout", "p payment", "p continue payment", "p retry payment"} {
+		if strings.Contains(status, forbidden) {
+			t.Fatalf("status should not expose %q: %q", forbidden, status)
+		}
+	}
+	view := m.View()
+	for _, forbidden := range []string{"c checkout", "Action: p"} {
+		if strings.Contains(view, forbidden) {
+			t.Fatalf("view should not expose %q: %q", forbidden, view)
+		}
+	}
 }
 
 func renderedLines(view string) []string {

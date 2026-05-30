@@ -43,6 +43,13 @@ const (
 	accountFocusRecipientDetail
 )
 
+type tuiAction struct {
+	keys    []string
+	label   string
+	visible bool
+	run     func(*Model, string) tea.Cmd
+}
+
 const accountListWindowSize = 4
 
 type launchReadyMsg struct{}
@@ -248,14 +255,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmds...)
 	case paymentRetryCreatedMsg:
 		if msg.err != nil {
-			m.checkoutStatus = "retry checkout unavailable"
+			m.checkoutStatus = "retry payment unavailable"
 			return m, nil
 		}
 		m.checkoutReview = msg.review
 		m.showRawCheckout = false
 		m.applyStoredPayment(msg.review)
 		m.step = stepSent
-		m.checkoutStatus = "retry checkout ready"
+		m.checkoutStatus = "retry payment ready"
 		m.accountStatus = ""
 		m.refreshAccount()
 		cmds := []tea.Cmd{m.refreshPaymentStatusCmd()}
@@ -278,201 +285,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.KeyMsg:
 		key := msg.String()
-		switch {
-		case key == "ctrl+c":
-			return m, tea.Quit
-		case key == "q" && m.qQuits():
-			return m, tea.Quit
-		}
-
 		if m.showSplash {
+			if key == "ctrl+c" {
+				return m, tea.Quit
+			}
 			m.showSplash = false
 			return m, nil
 		}
 
-		if !m.editing() {
-			switch key {
-			case "w":
-				m.openWrite()
-				return m, nil
-			case "a":
-				m.openAccount()
-				return m, nil
-			case "c":
-				return m, m.openCheckout()
-			}
-		}
-
-		if m.step == stepTo && m.recipientField == 0 && m.editingContact == "" && len(m.accountContacts) > 0 {
-			switch key {
-			case "down":
-				m.moveSavedContact(1)
-				return m, nil
-			case "up":
-				m.moveSavedContact(-1)
-				return m, nil
-			case "enter":
-				m.applySelectedContact()
-				return m, nil
-			}
-		}
-
-		if m.step == stepAccount {
-			switch key {
-			case "esc":
-				if m.accountFocus == accountFocusOrderDetail {
-					m.accountFocus = accountFocusOrders
-					return m, nil
-				}
-				if m.accountFocus == accountFocusRecipientDetail {
-					m.accountFocus = accountFocusRecipients
-					return m, nil
-				}
-			case "tab", "right", "l":
-				m.moveAccountFocus(1)
-				return m, nil
-			case "shift+tab", "left", "h":
-				m.moveAccountFocus(-1)
-				return m, nil
-			case "down", "j":
-				m.moveAccountSelection(1)
-				return m, nil
-			case "up", "k":
-				m.moveAccountSelection(-1)
-				return m, nil
-			case "enter":
-				m.openAccountSelectionDetail()
-				return m, nil
-			case "u":
-				if m.accountFocus == accountFocusRecipients || m.accountFocus == accountFocusRecipientDetail {
-					m.useSelectedContactForDraft()
-					return m, nil
-				}
-			case "e":
-				if m.accountFocus == accountFocusRecipients || m.accountFocus == accountFocusRecipientDetail {
-					m.editSelectedContact()
-					return m, nil
-				}
-			case "s":
-				m.saveCurrentRecipient()
-				return m, nil
-			case "p":
-				if cmd := m.runSelectedAccountPaymentAction(); cmd != nil {
-					return m, cmd
-				}
-				return m, nil
-			}
-		}
-
-		if m.step == stepSent {
-			switch key {
-			case "r":
-				return m, tea.Batch(m.refreshPaymentStatusCmd(), m.refreshFulfillmentStatusCmd())
-			case "y":
-				return m, m.copyCheckoutLinkCmd()
-			case "p":
-				if !m.retryPaymentAvailable() {
-					m.checkoutStatus = "retry checkout unavailable"
-					return m, nil
-				}
-				m.checkoutStatus = "creating retry checkout"
-				return m, m.retryPaymentCmd()
-			case "R":
-				if m.rawCheckoutURL() == "" {
-					m.checkoutStatus = "no raw provider URL available"
-					return m, nil
-				}
-				m.showRawCheckout = !m.showRawCheckout
-				if m.showRawCheckout {
-					m.checkoutStatus = "raw provider fallback revealed"
-				} else {
-					m.checkoutStatus = ""
-				}
-				return m, nil
-			}
-		}
-
-		if m.step == stepPreview {
-			switch key {
-			case "right", "l":
-				m.movePreviewPage(1)
-				return m, nil
-			case "left", "h":
-				m.movePreviewPage(-1)
-				return m, nil
-			case "down", "j":
-				m.scrollPreview(1)
-				return m, nil
-			case "up", "k":
-				m.scrollPreview(-1)
-				return m, nil
-			case "pgdown":
-				m.scrollPreview(m.previewViewportHeight())
-				return m, nil
-			case "pgup":
-				m.scrollPreview(-m.previewViewportHeight())
-				return m, nil
-			}
-		}
-
-		// Global navigation (paged wizard).
-		switch key {
-		case "esc":
-			m.back()
-			return m, nil
-		case "enter":
-			if m.step == stepSent {
-				return m, tea.Quit
-			}
-			// Enter on text inputs moves forward; for textareas, Enter inserts newline.
-			if m.step == stepFrom || (m.step == stepTo && m.recipientField == 0) || m.step == stepWelcome || m.step == stepPreview {
-				m.next()
-				return m, nil
-			}
-		case "tab":
-			m.next()
-			return m, nil
-		case "shift+tab":
-			m.back()
-			return m, nil
-		case "ctrl+n":
-			m.next()
-			return m, nil
-		case "ctrl+p":
-			m.back()
-			return m, nil
-		case "ctrl+s":
-			switch m.step {
-			case stepTo, stepAddress:
-				m.saveCurrentRecipient()
-				return m, nil
-			case stepPreview:
-				if !m.draftPreview().Complete() {
-					return m, nil
-				}
-				m.sendReview = m.buildSendReview()
-				m.checkoutStatus = ""
-				m.returnStep = stepPreview
-				m.step = stepReview
-				return m, nil
-			case stepReview:
-				review, err := m.checkoutService.CreatePaymentIntentForUser(
-					context.Background(),
-					m.userID,
-					m.checkoutIdempotencyKey(),
-					m.draftInput(),
-				)
-				if err != nil {
-					m.checkoutStatus = "checkout failed"
-					return m, nil
-				}
-				m.checkoutReview = review
-				m.checkoutStatus = ""
-				m.showRawCheckout = false
-				m.applyStoredPayment(review)
-				m.step = stepSent
-				return m, tea.Batch(m.refreshPaymentStatusCmd(), m.paymentStatusTickCmd())
-			}
+		if cmd, handled := m.dispatchAction(key); handled {
+			return m, cmd
 		}
 	}
 
@@ -555,76 +377,15 @@ func (m *Model) viewBody() string {
 }
 
 func (m *Model) statusText() string {
-	prefix := ""
-	if m.autosaveStatus != "" && m.editing() {
-		prefix = "saved • "
-	}
-
-	switch m.step {
-	case stepWelcome:
-		return "enter start • q quit"
-	case stepFrom:
-		return prefix + "enter next • ctrl+c quit • tab next field"
-	case stepTo:
-		saveLabel := "save recipient"
-		if m.editingContact != "" {
-			saveLabel = "update recipient"
-		}
-		savePart := ""
-		if m.recipientSaveAvailable() {
-			savePart = " • ctrl+s " + saveLabel
-		}
-		if m.recipientField == 1 {
-			return prefix + "tab letter • enter newline" + savePart + " • esc back • ctrl+c quit"
-		}
-		if len(m.accountContacts) > 0 {
-			return prefix + "up/down saved • enter apply • tab custom" + savePart + " • esc back • ctrl+c quit"
-		}
-		return prefix + "tab address • enter address" + savePart + " • esc back • ctrl+c quit"
-	case stepAddress:
-		saveLabel := "save recipient"
-		if m.editingContact != "" {
-			saveLabel = "update recipient"
-		}
-		savePart := ""
-		if m.recipientSaveAvailable() {
-			savePart = " • ctrl+s " + saveLabel
-		}
-		return prefix + "tab next • ctrl+n next" + savePart + " • esc back • ctrl+c quit"
-	case stepBody:
-		return prefix + "tab next • ctrl+n next • esc back • ctrl+c quit"
-	case stepPreview:
-		if !m.draftPreview().Complete() {
-			return m.previewStatusPrefix() + " • esc edit • complete missing fields • q quit"
-		}
-		return m.previewStatusPrefix() + " • ctrl+s review • esc edit • q quit"
-	case stepReview:
-		return "ctrl+s confirm • esc preview • q quit"
-	case stepSent:
-		parts := make([]string, 0, 5)
-		if m.copyCheckoutURL() != "" {
-			parts = append(parts, "y copy")
-		}
-		if m.retryPaymentAvailable() {
-			parts = append(parts, "p retry")
-		}
-		if m.rawCheckoutURL() != "" {
-			parts = append(parts, "R raw link")
-		}
-		if m.currentStoredPaymentID() != "" && (m.paymentStatuses != nil || m.fulfillment != nil) {
-			parts = append(parts, "r refresh")
-		}
-		parts = append(parts, "enter close", "q quit")
-		return strings.Join(parts, " • ")
-	case stepAccount:
-		parts := m.accountShortcutParts()
-		if len(parts) > 0 {
-			return strings.Join(parts, " • ")
-		}
-		return "esc back • w write • c checkout • q quit"
-	default:
+	labels := m.actionLabels()
+	if len(labels) == 0 {
 		return "ctrl+c quit"
 	}
+	text := strings.Join(labels, " • ")
+	if m.autosaveStatus != "" && m.editing() {
+		return "saved • " + text
+	}
+	return text
 }
 
 func (m *Model) qQuits() bool {
@@ -633,6 +394,507 @@ func (m *Model) qQuits() bool {
 
 func (m *Model) editing() bool {
 	return m.step == stepFrom || m.step == stepTo || m.step == stepAddress || m.step == stepBody
+}
+
+func action(label string, keys []string, run func(*Model, string) tea.Cmd) tuiAction {
+	return tuiAction{keys: keys, label: label, visible: true, run: run}
+}
+
+func hiddenAction(keys []string, run func(*Model, string) tea.Cmd) tuiAction {
+	return tuiAction{keys: keys, visible: false, run: run}
+}
+
+func (a tuiAction) matches(key string) bool {
+	for _, candidate := range a.keys {
+		if key == candidate {
+			return true
+		}
+	}
+	return false
+}
+
+func (a tuiAction) execute(m *Model, key string) tea.Cmd {
+	if a.run == nil {
+		return nil
+	}
+	return a.run(m, key)
+}
+
+func (m *Model) dispatchAction(key string) (tea.Cmd, bool) {
+	for _, item := range m.currentActions() {
+		if item.matches(key) {
+			return item.execute(m, key), true
+		}
+	}
+	return nil, false
+}
+
+func (m *Model) actionLabels() []string {
+	actions := m.currentActions()
+	labels := make([]string, 0, len(actions))
+	for _, item := range actions {
+		if item.visible && item.label != "" {
+			labels = append(labels, item.label)
+		}
+	}
+	return labels
+}
+
+func (m *Model) currentActions() []tuiAction {
+	actions := []tuiAction{
+		hiddenAction([]string{"ctrl+c"}, func(*Model, string) tea.Cmd {
+			return tea.Quit
+		}),
+	}
+
+	switch m.step {
+	case stepWelcome:
+		actions = append(actions,
+			action("enter start", []string{"enter", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+				m.next()
+				return nil
+			}),
+			hiddenAction([]string{"w"}, func(m *Model, _ string) tea.Cmd {
+				m.openWrite()
+				return nil
+			}),
+			hiddenAction([]string{"a"}, func(m *Model, _ string) tea.Cmd {
+				m.openAccount()
+				return nil
+			}),
+			action("q quit", []string{"q"}, func(*Model, string) tea.Cmd {
+				return tea.Quit
+			}),
+		)
+	case stepFrom:
+		actions = append(actions,
+			action("enter next", []string{"enter"}, func(m *Model, _ string) tea.Cmd {
+				m.next()
+				return nil
+			}),
+			action("tab next field", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+				m.next()
+				return nil
+			}),
+			action("esc back", []string{"esc", "shift+tab", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
+				m.back()
+				return nil
+			}),
+		)
+	case stepTo:
+		actions = append(actions, m.recipientActions()...)
+	case stepAddress:
+		actions = append(actions,
+			action("tab next", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+				m.next()
+				return nil
+			}),
+		)
+		if m.recipientSaveAvailable() {
+			actions = append(actions, m.saveRecipientAction())
+		}
+		actions = append(actions, action("esc back", []string{"esc", "shift+tab", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
+			m.back()
+			return nil
+		}))
+	case stepBody:
+		actions = append(actions,
+			action("tab next", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+				m.next()
+				return nil
+			}),
+			action("esc back", []string{"esc", "shift+tab", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
+				m.back()
+				return nil
+			}),
+		)
+	case stepPreview:
+		actions = append(actions, m.previewActions()...)
+	case stepReview:
+		actions = append(actions,
+			action("ctrl+s confirm", []string{"ctrl+s"}, func(m *Model, _ string) tea.Cmd {
+				return m.createPaymentIntentCmd()
+			}),
+			action("esc preview", []string{"esc", "shift+tab", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
+				m.back()
+				return nil
+			}),
+			hiddenAction([]string{"w"}, func(m *Model, _ string) tea.Cmd {
+				m.openWrite()
+				return nil
+			}),
+			hiddenAction([]string{"a"}, func(m *Model, _ string) tea.Cmd {
+				m.openAccount()
+				return nil
+			}),
+			action("q quit", []string{"q"}, func(*Model, string) tea.Cmd {
+				return tea.Quit
+			}),
+		)
+	case stepSent:
+		actions = append(actions, m.paymentActions()...)
+	case stepAccount:
+		actions = append(actions, m.accountActions()...)
+	default:
+		actions = append(actions,
+			action("esc back", []string{"esc"}, func(m *Model, _ string) tea.Cmd {
+				m.back()
+				return nil
+			}),
+		)
+	}
+	if m.editing() {
+		actions = append(actions, action("ctrl+c quit", []string{"ctrl+c"}, func(*Model, string) tea.Cmd {
+			return tea.Quit
+		}))
+	}
+	return compactActions(actions)
+}
+
+func compactActions(actions []tuiAction) []tuiAction {
+	out := make([]tuiAction, 0, len(actions))
+	for _, item := range actions {
+		if len(item.keys) == 0 && !item.visible {
+			continue
+		}
+		if !item.visible || item.label != "" {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func (m *Model) saveRecipientAction() tuiAction {
+	label := "ctrl+s save recipient"
+	if m.editingContact != "" {
+		label = "ctrl+s update recipient"
+	}
+	return action(label, []string{"ctrl+s"}, func(m *Model, _ string) tea.Cmd {
+		m.saveCurrentRecipient()
+		return nil
+	})
+}
+
+func (m *Model) recipientActions() []tuiAction {
+	actions := []tuiAction{}
+	if m.recipientField == 0 && m.editingContact == "" && len(m.accountContacts) > 0 {
+		actions = append(actions,
+			action("up/down saved", []string{"down", "up"}, func(m *Model, key string) tea.Cmd {
+				if key == "down" {
+					m.moveSavedContact(1)
+				} else {
+					m.moveSavedContact(-1)
+				}
+				return nil
+			}),
+			action("enter apply", []string{"enter"}, func(m *Model, _ string) tea.Cmd {
+				m.applySelectedContact()
+				return nil
+			}),
+			action("tab custom", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+				m.next()
+				return nil
+			}),
+		)
+	} else if m.recipientField == 1 {
+		actions = append(actions,
+			action("tab letter", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+				m.next()
+				return nil
+			}),
+			action("enter newline", nil, nil),
+		)
+	} else {
+		actions = append(actions,
+			action("enter address", []string{"enter"}, func(m *Model, _ string) tea.Cmd {
+				m.next()
+				return nil
+			}),
+			action("tab address", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+				m.next()
+				return nil
+			}),
+		)
+	}
+	if m.recipientSaveAvailable() {
+		actions = append(actions, m.saveRecipientAction())
+	}
+	actions = append(actions,
+		action("esc back", []string{"esc", "shift+tab", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
+			m.back()
+			return nil
+		}),
+	)
+	return actions
+}
+
+func (m *Model) previewActions() []tuiAction {
+	actions := []tuiAction{
+		action("left/right page", []string{"right", "l", "left", "h"}, func(m *Model, key string) tea.Cmd {
+			switch key {
+			case "right", "l":
+				m.movePreviewPage(1)
+			default:
+				m.movePreviewPage(-1)
+			}
+			return nil
+		}),
+	}
+	if m.previewScrollable() {
+		actions = append(actions,
+			action("up/down scroll", []string{"down", "j", "up", "k", "pgdown", "pgup"}, func(m *Model, key string) tea.Cmd {
+				switch key {
+				case "down", "j":
+					m.scrollPreview(1)
+				case "up", "k":
+					m.scrollPreview(-1)
+				case "pgdown":
+					m.scrollPreview(m.previewViewportHeight())
+				default:
+					m.scrollPreview(-m.previewViewportHeight())
+				}
+				return nil
+			}),
+		)
+	}
+	if m.draftPreview().Complete() {
+		actions = append(actions,
+			action("ctrl+s review", []string{"ctrl+s"}, func(m *Model, _ string) tea.Cmd {
+				m.sendReview = m.buildSendReview()
+				m.checkoutStatus = ""
+				m.returnStep = stepPreview
+				m.step = stepReview
+				return nil
+			}),
+		)
+	}
+	actions = append(actions,
+		action("esc edit", []string{"esc", "shift+tab", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
+			m.back()
+			return nil
+		}),
+		hiddenAction([]string{"w"}, func(m *Model, _ string) tea.Cmd {
+			m.openWrite()
+			return nil
+		}),
+		hiddenAction([]string{"a"}, func(m *Model, _ string) tea.Cmd {
+			m.openAccount()
+			return nil
+		}),
+		action("q quit", []string{"q"}, func(*Model, string) tea.Cmd {
+			return tea.Quit
+		}),
+	)
+	return actions
+}
+
+func (m *Model) paymentActions() []tuiAction {
+	actions := []tuiAction{}
+	if m.copyCheckoutURL() != "" {
+		actions = append(actions,
+			action("y copy", []string{"y"}, func(m *Model, _ string) tea.Cmd {
+				return m.copyCheckoutLinkCmd()
+			}),
+		)
+	}
+	if m.retryPaymentAvailable() {
+		actions = append(actions,
+			action("p retry payment", []string{"p"}, func(m *Model, _ string) tea.Cmd {
+				m.checkoutStatus = "creating retry payment"
+				return m.retryPaymentCmd()
+			}),
+		)
+	} else {
+		actions = append(actions,
+			hiddenAction([]string{"p"}, func(m *Model, _ string) tea.Cmd {
+				m.checkoutStatus = "retry payment unavailable"
+				return nil
+			}),
+		)
+	}
+	if m.rawCheckoutURL() != "" {
+		actions = append(actions,
+			action("R raw link", []string{"R"}, func(m *Model, _ string) tea.Cmd {
+				m.showRawCheckout = !m.showRawCheckout
+				if m.showRawCheckout {
+					m.checkoutStatus = "raw provider fallback revealed"
+				} else {
+					m.checkoutStatus = ""
+				}
+				return nil
+			}),
+		)
+	} else {
+		actions = append(actions,
+			hiddenAction([]string{"R"}, func(m *Model, _ string) tea.Cmd {
+				m.checkoutStatus = "no raw provider URL available"
+				return nil
+			}),
+		)
+	}
+	if m.currentStoredPaymentID() != "" && (m.paymentStatuses != nil || m.fulfillment != nil) {
+		actions = append(actions,
+			action("r refresh", []string{"r"}, func(m *Model, _ string) tea.Cmd {
+				return tea.Batch(m.refreshPaymentStatusCmd(), m.refreshFulfillmentStatusCmd())
+			}),
+		)
+	}
+	actions = append(actions,
+		action("esc review", []string{"esc", "shift+tab", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
+			m.back()
+			return nil
+		}),
+		hiddenAction([]string{"w"}, func(m *Model, _ string) tea.Cmd {
+			m.openWrite()
+			return nil
+		}),
+		hiddenAction([]string{"a"}, func(m *Model, _ string) tea.Cmd {
+			m.openAccount()
+			return nil
+		}),
+		action("enter close", []string{"enter"}, func(*Model, string) tea.Cmd {
+			return tea.Quit
+		}),
+		action("q quit", []string{"q"}, func(*Model, string) tea.Cmd {
+			return tea.Quit
+		}),
+	)
+	return actions
+}
+
+func (m *Model) accountActions() []tuiAction {
+	actions := []tuiAction{}
+	switch m.accountFocus {
+	case accountFocusDashboard:
+		actions = append(actions, m.accountSectionAction())
+	case accountFocusRecipients:
+		actions = append(actions, m.accountSectionAction())
+		if len(m.accountContacts) > 0 {
+			actions = append(actions,
+				action("up/down recipients", []string{"down", "j", "up", "k"}, func(m *Model, key string) tea.Cmd {
+					if key == "down" || key == "j" {
+						m.moveSavedContact(1)
+					} else {
+						m.moveSavedContact(-1)
+					}
+					return nil
+				}),
+				action("enter details", []string{"enter"}, func(m *Model, _ string) tea.Cmd {
+					m.openAccountSelectionDetail()
+					return nil
+				}),
+				action("u use", []string{"u"}, func(m *Model, _ string) tea.Cmd {
+					m.useSelectedContactForDraft()
+					return nil
+				}),
+				action("e edit", []string{"e"}, func(m *Model, _ string) tea.Cmd {
+					m.editSelectedContact()
+					return nil
+				}),
+			)
+		}
+	case accountFocusRecipientDetail:
+		actions = append(actions,
+			action("esc recipients", []string{"esc"}, func(m *Model, _ string) tea.Cmd {
+				m.accountFocus = accountFocusRecipients
+				return nil
+			}),
+		)
+		if len(m.accountContacts) > 0 {
+			actions = append(actions,
+				action("u use", []string{"u"}, func(m *Model, _ string) tea.Cmd {
+					m.useSelectedContactForDraft()
+					return nil
+				}),
+				action("e edit", []string{"e"}, func(m *Model, _ string) tea.Cmd {
+					m.editSelectedContact()
+					return nil
+				}),
+			)
+		}
+	case accountFocusOrderDetail:
+		actions = append(actions,
+			action("esc orders", []string{"esc"}, func(m *Model, _ string) tea.Cmd {
+				m.accountFocus = accountFocusOrders
+				return nil
+			}),
+		)
+		if label := m.selectedAccountPaymentActionLabel(); label != "" {
+			actions = append(actions, action("p "+label, []string{"p"}, func(m *Model, _ string) tea.Cmd {
+				return m.runSelectedAccountPaymentAction()
+			}))
+		}
+	default:
+		actions = append(actions, m.accountSectionAction())
+		if len(m.accountPayments) > 0 {
+			actions = append(actions,
+				action("up/down orders", []string{"down", "j", "up", "k"}, func(m *Model, key string) tea.Cmd {
+					if key == "down" || key == "j" {
+						m.moveAccountOrder(1)
+					} else {
+						m.moveAccountOrder(-1)
+					}
+					return nil
+				}),
+				action("enter details", []string{"enter"}, func(m *Model, _ string) tea.Cmd {
+					m.openAccountSelectionDetail()
+					return nil
+				}),
+			)
+		}
+		if label := m.selectedAccountPaymentActionLabel(); label != "" {
+			actions = append(actions, action("p "+label, []string{"p"}, func(m *Model, _ string) tea.Cmd {
+				return m.runSelectedAccountPaymentAction()
+			}))
+		}
+	}
+	if m.accountFocus != accountFocusOrderDetail && m.accountFocus != accountFocusRecipientDetail {
+		actions = append(actions, action("esc back", []string{"esc"}, func(m *Model, _ string) tea.Cmd {
+			m.back()
+			return nil
+		}))
+	}
+	actions = append(actions,
+		action("w write", []string{"w"}, func(m *Model, _ string) tea.Cmd {
+			m.openWrite()
+			return nil
+		}),
+		action("q quit", []string{"q"}, func(*Model, string) tea.Cmd {
+			return tea.Quit
+		}),
+	)
+	return actions
+}
+
+func (m *Model) accountSectionAction() tuiAction {
+	return action("tab sections", []string{"tab", "right", "l", "shift+tab", "left", "h"}, func(m *Model, key string) tea.Cmd {
+		switch key {
+		case "shift+tab", "left", "h":
+			m.moveAccountFocus(-1)
+		default:
+			m.moveAccountFocus(1)
+		}
+		return nil
+	})
+}
+
+func (m *Model) createPaymentIntentCmd() tea.Cmd {
+	review, err := m.checkoutService.CreatePaymentIntentForUser(
+		context.Background(),
+		m.userID,
+		m.checkoutIdempotencyKey(),
+		m.draftInput(),
+	)
+	if err != nil {
+		m.checkoutStatus = "payment failed"
+		return nil
+	}
+	m.checkoutReview = review
+	m.checkoutStatus = ""
+	m.showRawCheckout = false
+	m.applyStoredPayment(review)
+	m.step = stepSent
+	return tea.Batch(m.refreshPaymentStatusCmd(), m.paymentStatusTickCmd())
 }
 
 func (m *Model) sessionText() string {
@@ -1053,7 +1315,7 @@ func (m *Model) reviewText() string {
 		m.kv("Price", review.Quote.Total.Display()),
 		m.kv("Hash", shortHash(review.Preview.Artifact.ContentHash)),
 		"",
-		m.kv("Payment", "provider checkout"),
+		m.kv("Payment", "hosted payment"),
 		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Hosted payment keeps card data outside the SSH session."),
 	),
 	)
@@ -1090,16 +1352,16 @@ func (m *Model) sentText() string {
 		storedLine = m.kv("Stored", string(m.checkoutReview.StoredPaymentIntent.ID))
 	}
 	if checkoutURL := m.shortCheckoutURL(); checkoutURL != "" {
-		lines = append(lines, "", "Checkout:")
+		lines = append(lines, "", "Payment link:")
 		lines = append(lines, m.checkoutLinkLine(checkoutURL))
 	} else if m.rawCheckoutURL() != "" {
-		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("First-party checkout link unavailable. Press R for provider fallback."))
+		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("First-party payment link unavailable. Press R for provider fallback."))
 	}
 	if rawURL := m.rawCheckoutURL(); rawURL != "" {
 		if m.showRawCheckout {
 			lines = append(lines, "", "Raw provider fallback:", rawURL)
 		} else if m.shortCheckoutURL() != "" {
-			lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Raw provider URL hidden. Press R only if the short link fails."))
+			lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Raw provider URL hidden. Press R only if the payment link fails."))
 		}
 	}
 	lines = append(lines,
@@ -1118,7 +1380,7 @@ func (m *Model) sentText() string {
 	if m.checkoutStatus != "" {
 		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.checkoutStatus))
 	}
-	return m.widePanel("checkout", lipgloss.JoinVertical(
+	return m.widePanel("payment", lipgloss.JoinVertical(
 		lipgloss.Left,
 		lines...,
 	))
@@ -1242,9 +1504,9 @@ func (m *Model) paymentHeadline() string {
 	case app.PaymentStatusCanceled:
 		return "Payment canceled."
 	case app.PaymentStatusExpired:
-		return "Checkout link expired."
+		return "Payment link expired."
 	case app.PaymentStatusSuperseded:
-		return "Checkout link superseded."
+		return "Payment link superseded."
 	default:
 		provider := m.currentPaymentIntent().Provider
 		if provider == "" {
@@ -1262,24 +1524,24 @@ func (m *Model) paymentNextStep() string {
 		return "We will keep checking until the provider settles this payment."
 	case app.PaymentStatusFailed:
 		if m.retryPaymentAvailable() {
-			return "Press p to create a fresh checkout link for this letter."
+			return "Press p to create a fresh payment link for this letter."
 		}
 		return "Retry is unavailable in this terminal session."
 	case app.PaymentStatusCanceled:
 		if m.retryPaymentAvailable() {
-			return "Press p to create a fresh checkout link for this letter."
+			return "Press p to create a fresh payment link for this letter."
 		}
 		return "Retry is unavailable in this terminal session."
 	case app.PaymentStatusExpired:
 		if m.retryPaymentAvailable() {
-			return "Press p to create a fresh checkout link for this letter."
+			return "Press p to create a fresh payment link for this letter."
 		}
 		return "Retry is unavailable in this terminal session."
 	case app.PaymentStatusSuperseded:
-		return "A newer checkout attempt exists for this letter."
+		return "A newer payment attempt exists for this letter."
 	default:
 		if m.shortCheckoutURL() != "" {
-			return "Open the short checkout link, then press r here to refresh."
+			return "Open the payment link, then press r here to refresh."
 		}
 		if m.rawCheckoutURL() != "" {
 			return "First-party link unavailable; press R only if you need the provider fallback."
@@ -1447,7 +1709,7 @@ func (m *Model) mailHistoryText() string {
 		return lipgloss.JoinVertical(
 			lipgloss.Left,
 			"Recent mail needs an SSH account.",
-			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Reconnect with an SSH key to save sent mail and checkout attempts."),
+			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Reconnect with an SSH key to save sent mail and payment attempts."),
 		)
 	}
 	if len(m.accountPayments) == 0 {
@@ -1487,7 +1749,7 @@ func (m *Model) orderDetailText() string {
 		return lipgloss.JoinVertical(
 			lipgloss.Left,
 			"No selected order.",
-			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Sent letters and checkout attempts will appear here."),
+			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Sent letters and payment attempts will appear here."),
 		)
 	}
 
@@ -1505,10 +1767,11 @@ func (m *Model) orderDetailText() string {
 	if addr := payment.Letter.ToAddress.String(); addr != "" {
 		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Address:"), addr)
 	}
-	if payment.ShortCheckoutURL != "" {
-		lines = append(lines, "", "Checkout:", m.checkoutLinkLine(payment.ShortCheckoutURL))
+	if (m.accountFocus == accountFocusOrders || m.accountFocus == accountFocusOrderDetail) && m.paymentCheckoutAvailable(payment) && payment.ShortCheckoutURL != "" {
+		lines = append(lines, "", "Payment link:", m.checkoutLinkLine(payment.ShortCheckoutURL))
 	}
-	if label := m.accountPaymentActionLabel(payment); label != "" {
+	if (m.accountFocus == accountFocusOrders || m.accountFocus == accountFocusOrderDetail) && m.accountPaymentActionLabel(payment) != "" {
+		label := m.accountPaymentActionLabel(payment)
 		lines = append(lines, m.kv("Action", "p "+label))
 	}
 	if attempt := m.paymentAttemptLabel(payment); attempt != "" {
@@ -1578,42 +1841,6 @@ func (m *Model) paymentAttemptLabel(payment app.PaymentStatusView) string {
 		return ""
 	}
 	return fmt.Sprintf("%d of %d", payment.Attempt.AttemptNumber, payment.Attempt.AttemptCount)
-}
-
-func (m *Model) accountShortcutParts() []string {
-	parts := []string{}
-	switch m.accountFocus {
-	case accountFocusDashboard:
-		parts = append(parts, "tab sections")
-	case accountFocusRecipients:
-		parts = append(parts, "tab sections")
-		if len(m.accountContacts) > 0 {
-			parts = append(parts, "up/down recipients", "enter details", "u use", "e edit")
-		}
-	case accountFocusOrderDetail:
-		parts = append(parts, "esc orders")
-	case accountFocusRecipientDetail:
-		parts = append(parts, "esc recipients")
-		if len(m.accountContacts) > 0 {
-			parts = append(parts, "u use", "e edit")
-		}
-	default:
-		parts = append(parts, "tab sections")
-		if len(m.accountPayments) > 0 {
-			parts = append(parts, "up/down orders", "enter details")
-		}
-	}
-
-	if m.accountFocus == accountFocusOrders || m.accountFocus == accountFocusOrderDetail {
-		if label := m.selectedAccountPaymentActionLabel(); label != "" {
-			parts = append(parts, "p "+label)
-		}
-	}
-	if m.recipientSaveAvailable() && m.currentRecipientComplete() {
-		parts = append(parts, "s save recipient")
-	}
-	parts = append(parts, "esc back", "w write", "c checkout", "q quit")
-	return parts
 }
 
 func (m *Model) selectedOrderIndex() int {
@@ -1755,7 +1982,7 @@ func (m *Model) runSelectedAccountPaymentAction() tea.Cmd {
 		return nil
 	}
 	if m.paymentRetryAvailable(payment) {
-		m.accountStatus = "Creating a fresh checkout link."
+		m.accountStatus = "Creating a fresh payment link."
 		return m.retryPaymentIntentCmd(payment.PaymentIntent.ID)
 	}
 	if m.paymentCheckoutAvailable(payment) {
@@ -1937,10 +2164,9 @@ func (m *Model) navBar() string {
 		{tab: "brand", label: "stamps.sh"},
 		{tab: "write", label: "w write"},
 		{tab: "account", label: "a account"},
-		{tab: "checkout", label: m.checkoutTabLabel()},
 	}
 
-	widths := distribute(m.appWidth()-5, len(labels))
+	widths := distribute(m.appWidth()-(len(labels)+1), len(labels))
 	top := "┌" + strings.Join(repeatRunes("─", widths), "┬") + "┐"
 	bottom := "└" + strings.Join(repeatRunes("─", widths), "┴") + "┘"
 
@@ -2199,35 +2425,9 @@ func (m *Model) activeTab() string {
 	switch m.step {
 	case stepAccount:
 		return "account"
-	case stepReview, stepSent:
-		return "checkout"
 	default:
 		return "write"
 	}
-}
-
-func (m *Model) checkoutTabLabel() string {
-	intent := m.checkoutReview.PaymentIntent
-	if intent.ID != "" {
-		if m.appWidth() < 92 {
-			return "c checkout [1]"
-		}
-		return fmt.Sprintf("c checkout %s [1]", intent.Amount.Display())
-	}
-	if m.sendReview.Preview.Artifact.ContentHash != "" {
-		if m.appWidth() < 92 {
-			return "c checkout [1]"
-		}
-		return fmt.Sprintf("c checkout %s [1]", m.sendReview.Quote.Total.Display())
-	}
-	if m.editing() || !m.draftFieldsComplete() {
-		return "c checkout"
-	}
-	review := m.buildSendReview()
-	if m.appWidth() < 92 {
-		return "c checkout [1]"
-	}
-	return fmt.Sprintf("c checkout %s [1]", review.Quote.Total.Display())
 }
 
 func (m *Model) accountLabel() string {
@@ -2352,7 +2552,7 @@ func (m *Model) currentPaymentPaid() bool {
 func (m *Model) copyCheckoutLinkCmd() tea.Cmd {
 	url := m.copyCheckoutURL()
 	if url == "" {
-		m.checkoutStatus = "no checkout link to copy"
+		m.checkoutStatus = "no payment link to copy"
 		return nil
 	}
 	m.terminalWrite = osc52Sequence(url)
@@ -2389,7 +2589,7 @@ func (m *Model) retryPaymentAvailable() bool {
 
 func (m *Model) retryPaymentCmd() tea.Cmd {
 	if !m.retryPaymentAvailable() {
-		m.checkoutStatus = "retry checkout unavailable"
+		m.checkoutStatus = "retry payment unavailable"
 		return nil
 	}
 	return m.retryPaymentIntentCmd(m.currentStoredPaymentID())
@@ -2397,7 +2597,7 @@ func (m *Model) retryPaymentCmd() tea.Cmd {
 
 func (m *Model) retryPaymentIntentCmd(paymentIntentID domain.PaymentIntentID) tea.Cmd {
 	if paymentIntentID == "" || m.userID == "" || m.checkoutService == nil {
-		m.checkoutStatus = "retry checkout unavailable"
+		m.checkoutStatus = "retry payment unavailable"
 		m.accountStatus = m.checkoutStatus
 		return nil
 	}
@@ -2418,7 +2618,7 @@ func (m *Model) resumeLatestOpenPayment() bool {
 		return false
 	}
 	m.applyPaymentStatus(view)
-	m.checkoutStatus = "resumed active checkout"
+	m.checkoutStatus = "resumed active payment"
 	return true
 }
 

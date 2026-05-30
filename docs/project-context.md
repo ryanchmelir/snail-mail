@@ -465,16 +465,18 @@ false promises:
 - Navigation/keymap direction: use `docs/tui-navigation-keymap-contract.md` as
   the source of truth before adding more TUI keybindings. The accepted model is
   fewer global controls, explicit focus states, `enter` for activation/progress,
-  `tab` for focus movement, and `ctrl+s` for save only.
+  `tab` for focus movement, and `ctrl+s` for save only. The first
+  implementation slice added a shared TUI action model used by both key
+  dispatch and footer rendering.
 - Address validation: the recipient panel promises validation before payment,
   but there is no address-validation provider, correction workflow, or
   persisted validation result.
 - Checkout/payment navigation: Checkout is not a true top-level tab. Payment is
   contextual to a completed draft, active payment attempt, or relevant Account
-  order. Remove ambient `c checkout` behavior from Account and prefer focused
-  `p continue payment` / `p retry payment` actions only when the selected
-  object can perform them. Paid orders and saved recipients should not expose a
-  checkout action.
+  order. Ambient `c checkout` behavior has been removed from the TUI nav and
+  keymap. Account now prefers focused `p continue payment` / `p retry payment`
+  actions only when the selected order can perform them. Paid orders, saved
+  recipients, and the Account dashboard do not expose checkout/payment actions.
 - Payment retry: failed, canceled, and expired checkout attempts expose
   `p retry` in the checkout screen and `p retry payment` from relevant Account
   orders. The TUI calls the app retry boundary only; provider and storage

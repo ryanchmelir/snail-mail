@@ -330,6 +330,13 @@
   `--confirm-no-provider-mail` operator confirmation in the admin command.
 - Changed Lob runtime config to accept optional `LOB_API_BASE_URL` for local
   inspection tests without changing the default Lob API endpoint.
+- Changed TUI key handling and footer rendering to share an explicit action
+  model, so visible shortcuts match the actions that can actually run.
+- Changed TUI navigation to remove ambient `c checkout`; payment is now
+  reached through contextual actions such as `p continue payment` and
+  `p retry payment`.
+- Changed user-facing TUI checkout copy toward contextual payment language,
+  including payment panel labels, retry status, and payment-link wording.
 
 ### Fixed
 
@@ -357,6 +364,8 @@
   pending fulfillment submission concurrently.
 - Prevented canceled, failed, expired, and superseded checkout attempts from
   exposing stale checkout links through the first-party `/pay/{token}` bridge.
+- Prevented Account dashboard, saved-recipient, and paid-order focus from
+  showing checkout/payment actions that are not valid for the focused object.
 
 ### Verified
 
