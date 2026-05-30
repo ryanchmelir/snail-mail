@@ -422,11 +422,19 @@ false promises:
   and idempotent not-found behavior.
 - Manual QA: use `docs/tui-account-manual-qa.md` for Account, order detail,
   payment action, and address-book verification.
+- Navigation/keymap direction: use `docs/tui-navigation-keymap-contract.md` as
+  the source of truth before adding more TUI keybindings. The accepted model is
+  fewer global controls, explicit focus states, `enter` for activation/progress,
+  `tab` for focus movement, and `ctrl+s` for save only.
 - Address validation: the recipient panel promises validation before payment,
   but there is no address-validation provider, correction workflow, or
   persisted validation result.
-- Checkout/cart count: the `c checkout [1]` label reads like a cart. Backend
-  supports one active letter/payment intent, not a multi-item cart.
+- Checkout/payment navigation: Checkout is not a true top-level tab. Payment is
+  contextual to a completed draft, active payment attempt, or relevant Account
+  order. Remove ambient `c checkout` behavior from Account and prefer focused
+  `p continue payment` / `p retry payment` actions only when the selected
+  object can perform them. Paid orders and saved recipients should not expose a
+  checkout action.
 - Payment retry: failed, canceled, and expired checkout attempts expose
   `p retry` in the checkout screen and `p retry payment` from relevant Account
   orders. The TUI calls the app retry boundary only; provider and storage
