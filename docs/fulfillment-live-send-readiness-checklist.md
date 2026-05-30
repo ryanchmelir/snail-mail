@@ -32,7 +32,9 @@ Known blockers:
 - Alert delivery has a routed webhook sink in code, but the target environment
   still needs webhook configuration and verification, or an explicit written
   log-only operational exception. The decision template is in
-  `docs/fulfillment-alert-routing-decision.md`.
+  `docs/fulfillment-alert-routing-decision.md`. The first Fly staging check is
+  recorded in `docs/fulfillment-staging-alert-routing-smoke-2026-05-30.md` and
+  is blocked on missing webhook target env.
 - Principal/product approval for live mail has not been granted.
 
 ## Non-Negotiable Gates
@@ -129,6 +131,9 @@ checked off.
   `fulfillment_submission_unknown`, `fulfillment_worker_error`, and repeated
   submit failures, or principal/product explicitly accepts log-only alerting for
   the pilot using `docs/fulfillment-alert-routing-decision.md`.
+- [ ] Fly staging has `SNAILMAIL_FULFILLMENT_ALERT_SINK=webhook`,
+  `SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_URL`, and any required webhook token set
+  and smoke-verified with fulfillment disabled and live sends disabled.
 - [ ] Operator can list/detail/inspect provider state for pending, unknown,
   exhausted, and failed submissions.
 - [ ] On-call/owner knows the recovery commands and stop conditions.

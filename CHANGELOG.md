@@ -55,6 +55,9 @@
   with env wiring from `cmd/snailmail-worker`, additive structured log delivery,
   conservative alert payload redaction, and a smoke test for delivery plus
   redaction behavior.
+- Added `docs/fulfillment-staging-alert-routing-smoke-2026-05-30.md` to record
+  the first Fly staging alert-routing check and the exact missing webhook target
+  env request.
 
 ### Changed
 

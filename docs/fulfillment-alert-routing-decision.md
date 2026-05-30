@@ -14,6 +14,11 @@ Live sends remain blocked until either:
 - the webhook sink is configured and verified in the target environment, or
 - principal/product explicitly approves a log-only pilot exception.
 
+Fly staging check on 2026-05-30: alert delivery was not verified because
+`snailmail-staging` did not have `SNAILMAIL_FULFILLMENT_ALERT_SINK` or
+`SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_URL` configured. See
+`docs/fulfillment-staging-alert-routing-smoke-2026-05-30.md`.
+
 ## Current Alert Surface
 
 The worker emits structured alert records for:
