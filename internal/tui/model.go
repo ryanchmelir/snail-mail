@@ -33,6 +33,17 @@ const (
 	stepAccount
 )
 
+type accountFocus int
+
+const (
+	accountFocusOrders accountFocus = iota
+	accountFocusRecipients
+	accountFocusOrderDetail
+	accountFocusRecipientDetail
+)
+
+const accountListWindowSize = 4
+
 type launchReadyMsg struct{}
 type paymentStatusTickMsg struct{}
 type clearTerminalSequenceMsg struct{}
@@ -72,6 +83,7 @@ type Model struct {
 	recipientField  int
 	selectedOrder   int
 	selectedContact int
+	accountFocus    accountFocus
 
 	fromName     textinput.Model
 	receiptEmail textinput.Model
@@ -95,6 +107,7 @@ type Model struct {
 	accountMail     map[domain.LetterID]app.FulfillmentStatusView
 	accountContacts []domain.Contact
 	accountStatus   string
+	contactStatus   string
 	autosaveStatus  string
 	checkoutStatus  string
 	fulfillStatus   string
@@ -241,6 +254,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applyStoredPayment(msg.review)
 		m.step = stepSent
 		m.checkoutStatus = "retry checkout ready"
+		m.accountStatus = ""
 		m.refreshAccount()
 		cmds := []tea.Cmd{m.refreshPaymentStatusCmd()}
 		if m.paymentStatus.Refreshable {
@@ -303,18 +317,41 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		if m.step == stepAccount {
 			switch key {
+			case "esc":
+				if m.accountFocus == accountFocusOrderDetail {
+					m.accountFocus = accountFocusOrders
+					return m, nil
+				}
+				if m.accountFocus == accountFocusRecipientDetail {
+					m.accountFocus = accountFocusRecipients
+					return m, nil
+				}
+			case "tab", "right", "l":
+				m.moveAccountFocus(1)
+				return m, nil
+			case "shift+tab", "left", "h":
+				m.moveAccountFocus(-1)
+				return m, nil
 			case "down", "j":
-				m.moveAccountOrder(1)
+				m.moveAccountSelection(1)
 				return m, nil
 			case "up", "k":
-				m.moveAccountOrder(-1)
+				m.moveAccountSelection(-1)
 				return m, nil
 			case "enter":
-				m.accountStatus = "order detail stays in account; press p for payment"
+				m.openAccountSelectionDetail()
+				return m, nil
+			case "u":
+				if m.accountFocus == accountFocusRecipients || m.accountFocus == accountFocusRecipientDetail {
+					m.useSelectedContactForDraft()
+					return m, nil
+				}
+			case "s":
+				m.saveCurrentRecipient()
 				return m, nil
 			case "p":
-				if m.openSelectedAccountOrderPayment() {
-					return m, tea.Batch(m.refreshPaymentStatusCmd(), m.refreshFulfillmentStatusCmd(), m.paymentStatusTickCmd())
+				if cmd := m.runSelectedAccountPaymentAction(); cmd != nil {
+					return m, cmd
 				}
 				return m, nil
 			}
@@ -399,6 +436,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case "ctrl+s":
 			switch m.step {
+			case stepTo, stepAddress:
+				m.saveCurrentRecipient()
+				return m, nil
 			case stepPreview:
 				if !m.draftPreview().Complete() {
 					return m, nil
@@ -519,14 +559,24 @@ func (m *Model) statusText() string {
 	case stepFrom:
 		return prefix + "enter next • ctrl+c quit • tab next field"
 	case stepTo:
+		savePart := ""
+		if m.recipientSaveAvailable() {
+			savePart = " • ctrl+s save recipient"
+		}
 		if m.recipientField == 1 {
-			return prefix + "tab letter • enter newline • esc back • ctrl+c quit"
+			return prefix + "tab letter • enter newline" + savePart + " • esc back • ctrl+c quit"
 		}
 		if len(m.accountContacts) > 0 {
-			return prefix + "up/down saved • enter apply • tab custom • esc back • ctrl+c quit"
+			return prefix + "up/down saved • enter apply • tab custom" + savePart + " • esc back • ctrl+c quit"
 		}
-		return prefix + "tab address • enter address • esc back • ctrl+c quit"
-	case stepAddress, stepBody:
+		return prefix + "tab address • enter address" + savePart + " • esc back • ctrl+c quit"
+	case stepAddress:
+		savePart := ""
+		if m.recipientSaveAvailable() {
+			savePart = " • ctrl+s save recipient"
+		}
+		return prefix + "tab next • ctrl+n next" + savePart + " • esc back • ctrl+c quit"
+	case stepBody:
 		return prefix + "tab next • ctrl+n next • esc back • ctrl+c quit"
 	case stepPreview:
 		if !m.draftPreview().Complete() {
@@ -552,9 +602,8 @@ func (m *Model) statusText() string {
 		parts = append(parts, "enter close", "q quit")
 		return strings.Join(parts, " • ")
 	case stepAccount:
-		if len(m.accountPayments) > 0 {
-			parts := []string{"up/down orders", "p payment"}
-			parts = append(parts, "esc back", "w write", "c checkout", "q quit")
+		parts := m.accountShortcutParts()
+		if len(parts) > 0 {
 			return strings.Join(parts, " • ")
 		}
 		return "esc back • w write • c checkout • q quit"
@@ -738,8 +787,8 @@ func (m *Model) recipientView() string {
 }
 
 func (m *Model) recipientSidePanel() string {
-	if len(m.accountContacts) > 0 {
-		return m.panel("saved addresses", m.savedContactListText())
+	if m.userID != "" && m.contactService != nil {
+		return m.panel("saved recipients", m.savedContactListText())
 	}
 	return m.panel("mail", lipgloss.JoinVertical(
 		lipgloss.Left,
@@ -750,16 +799,34 @@ func (m *Model) recipientSidePanel() string {
 }
 
 func (m *Model) savedContactListText() string {
-	lines := []string{
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("enter apply selected"),
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("up/down choose"),
-		"",
+	lines := []string{}
+	if len(m.accountContacts) > 0 {
+		lines = append(lines,
+			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("enter apply selected"),
+			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("up/down choose"),
+		)
+	}
+	if m.recipientSaveAvailable() {
+		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("ctrl+s save current"))
+	}
+	if m.contactStatus != "" {
+		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.contactStatus))
+	}
+	lines = append(lines, "")
+	if len(m.accountContacts) == 0 {
+		lines = append(lines, "No saved recipients yet.")
+		if !m.currentRecipientComplete() {
+			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Add a name and address, then save."))
+		}
+		return lipgloss.JoinVertical(lipgloss.Left, lines...)
 	}
 	selected := m.selectedContactIndex()
-	for i, contact := range m.accountContacts {
-		if i >= 4 {
-			break
-		}
+	start, end := visibleWindow(len(m.accountContacts), selected, accountListWindowSize)
+	if start > 0 {
+		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(fmt.Sprintf("↑ %d more", start)))
+	}
+	for i := start; i < end; i++ {
+		contact := m.accountContacts[i]
 		prefix := "  "
 		style := m.r.NewStyle().Foreground(lipgloss.Color("244"))
 		if i == selected {
@@ -771,8 +838,8 @@ func (m *Model) savedContactListText() string {
 			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("  "+firstLine))
 		}
 	}
-	if len(m.accountContacts) > 4 {
-		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(fmt.Sprintf("  +%d more", len(m.accountContacts)-4)))
+	if end < len(m.accountContacts) {
+		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(fmt.Sprintf("↓ %d more", len(m.accountContacts)-end)))
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, lines...)
 }
@@ -1038,10 +1105,36 @@ func (m *Model) sentText() string {
 }
 
 func (m *Model) accountText() string {
-	return m.joinPanels(
-		m.panel("mail history", m.mailHistoryText()),
-		m.panel("order detail", m.orderDetailText()),
+	switch m.accountFocus {
+	case accountFocusOrderDetail:
+		return m.widePanel("order detail", m.orderDetailText())
+	case accountFocusRecipientDetail:
+		return m.widePanel("recipient detail", m.contactDetailText())
+	}
+
+	left := lipgloss.JoinVertical(
+		lipgloss.Left,
+		m.panel("account", m.accountDashboardText()),
+		"",
+		m.panel(m.accountSectionTitle("address book", accountFocusRecipients), m.accountAddressBookText()),
 	)
+	right := lipgloss.JoinVertical(
+		lipgloss.Left,
+		m.panel(m.accountSectionTitle("recent mail", accountFocusOrders), m.mailHistoryText()),
+		"",
+		m.panel("selected detail", m.accountSelectedDetailText()),
+	)
+	return m.joinPanels(
+		left,
+		right,
+	)
+}
+
+func (m *Model) accountSectionTitle(title string, focus accountFocus) string {
+	if m.accountFocus == focus {
+		return "› " + title
+	}
+	return title
 }
 
 func (m *Model) currentPaymentIntent() app.PaymentIntent {
@@ -1217,20 +1310,98 @@ func (m *Model) fulfillmentStatusLabel(view app.FulfillmentStatusView) string {
 	}
 }
 
+func (m *Model) accountDashboardText() string {
+	access := "local only"
+	if m.userID != "" {
+		access = "SSH account"
+	}
+	lines := []string{
+		m.kv("identity", m.accountLabel()),
+		m.kv("access", access),
+		m.kv("invites", "not available"),
+		m.kv("saved recipients", fmt.Sprintf("%d", len(m.accountContacts))),
+		m.kv("recent mail", fmt.Sprintf("%d", len(m.accountPayments))),
+		m.kv("autosave", m.valueOr(m.autosaveStatus, "idle")),
+	}
+	if m.draftID != "" {
+		lines = append(lines, m.kv("draft id", string(m.draftID)))
+	}
+	if m.accountStatus != "" {
+		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.accountStatus))
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, lines...)
+}
+
+func (m *Model) accountAddressBookText() string {
+	lines := []string{}
+	switch {
+	case m.userID == "":
+		lines = append(lines, "Connect with an SSH key to save recipients.")
+	case m.contactService == nil:
+		lines = append(lines, "Address book is unavailable in this session.")
+	case len(m.accountContacts) == 0:
+		lines = append(lines, "No saved recipients yet.")
+	default:
+		selected := m.selectedContactIndex()
+		start, end := visibleWindow(len(m.accountContacts), selected, accountListWindowSize)
+		if start > 0 {
+			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(fmt.Sprintf("↑ %d more", start)))
+		}
+		for i := start; i < end; i++ {
+			contact := m.accountContacts[i]
+			prefix := "  "
+			style := m.r.NewStyle()
+			if i == selected {
+				prefix = "› "
+				style = style.Bold(true).Foreground(lipgloss.Color("51"))
+			}
+			lines = append(lines, style.Render(prefix+contact.Name))
+			if firstLine := contactAddressFirstLine(contact); firstLine != "" {
+				lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("  "+firstLine))
+			}
+		}
+		if end < len(m.accountContacts) {
+			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(fmt.Sprintf("↓ %d more", len(m.accountContacts)-end)))
+		}
+	}
+
+	if m.recipientSaveAvailable() && m.currentRecipientComplete() {
+		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("s save current recipient"))
+	} else if m.userID != "" && m.contactService != nil && len(m.accountContacts) == 0 {
+		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Fill a recipient in Write, then ctrl+s to save."))
+	}
+	if len(m.accountContacts) > 0 {
+		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("enter details • u use"))
+	}
+	if m.contactStatus != "" {
+		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.contactStatus))
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, lines...)
+}
+
+func (m *Model) accountSelectedDetailText() string {
+	if m.accountFocus == accountFocusRecipients {
+		return m.contactDetailText()
+	}
+	return m.orderDetailText()
+}
+
 func (m *Model) mailHistoryText() string {
 	if m.userID == "" {
 		return "connect with an SSH key to keep account history"
 	}
 	if len(m.accountPayments) == 0 {
-		return "no sent mail yet"
+		return "No sent mail yet."
 	}
 
 	selected := m.selectedOrderIndex()
-	lines := make([]string, 0, min(len(m.accountPayments), 4))
-	for i, payment := range m.accountPayments {
-		if i >= 4 {
-			break
-		}
+	start, end := visibleWindow(len(m.accountPayments), selected, accountListWindowSize)
+	lines := make([]string, 0, min(len(m.accountPayments), accountListWindowSize)+2)
+	if start > 0 {
+		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(fmt.Sprintf("↑ %d more", start)))
+	}
+	for i := start; i < end; i++ {
+		payment := m.accountPayments[i]
 		name := m.valueOr(payment.Letter.ToName, "letter")
 		prefix := "  "
 		nameStyle := m.r.NewStyle()
@@ -1244,8 +1415,8 @@ func (m *Model) mailHistoryText() string {
 			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.paymentSummary(payment)),
 		))
 	}
-	if len(m.accountPayments) > 4 {
-		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(fmt.Sprintf("+%d more", len(m.accountPayments)-4)))
+	if end < len(m.accountPayments) {
+		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(fmt.Sprintf("↓ %d more", len(m.accountPayments)-end)))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -1255,11 +1426,8 @@ func (m *Model) orderDetailText() string {
 	if !ok {
 		return lipgloss.JoinVertical(
 			lipgloss.Left,
-			m.kv("identity", m.accountLabel()),
-			m.kv("saved addresses", m.savedAddressSummary()),
-			m.kv("autosave", m.valueOr(m.autosaveStatus, "idle")),
-			m.kv("draft id", m.valueOr(string(m.draftID), "none")),
-			m.valueOr(m.accountStatus, ""),
+			"No selected order.",
+			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Sent letters and checkout attempts will appear here."),
 		)
 	}
 
@@ -1280,8 +1448,8 @@ func (m *Model) orderDetailText() string {
 	if payment.ShortCheckoutURL != "" {
 		lines = append(lines, "", "Checkout:", m.checkoutLinkLine(payment.ShortCheckoutURL))
 	}
-	if payment.Retryable {
-		lines = append(lines, m.kv("Retry", "enter open, then p retry"))
+	if label := m.accountPaymentActionLabel(payment); label != "" {
+		lines = append(lines, m.kv("Action", "p "+label))
 	}
 	if attempt := m.paymentAttemptLabel(payment); attempt != "" {
 		lines = append(lines, m.kv("Attempt", attempt))
@@ -1289,11 +1457,25 @@ func (m *Model) orderDetailText() string {
 	if payment.PaymentIntent.ID != "" {
 		lines = append(lines, "", m.kv("Order", string(payment.PaymentIntent.ID)))
 	}
-	if len(m.accountContacts) > 0 {
-		lines = append(lines, "", m.kv("saved addresses", m.savedAddressSummary()))
+	return lipgloss.JoinVertical(lipgloss.Left, lines...)
+}
+
+func (m *Model) contactDetailText() string {
+	contact, ok := m.selectedContactEntry()
+	if !ok {
+		return lipgloss.JoinVertical(
+			lipgloss.Left,
+			"No selected recipient.",
+			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Saved recipients will appear after you save one from Write."),
+		)
 	}
-	if m.accountStatus != "" {
-		lines = append(lines, "", m.accountStatus)
+	lines := []string{
+		m.kv("Name", contact.Name),
+		"",
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Address:"),
+		contact.Address.String(),
+		"",
+		m.kv("Use", "u start a letter"),
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, lines...)
 }
@@ -1336,24 +1518,38 @@ func (m *Model) paymentAttemptLabel(payment app.PaymentStatusView) string {
 	return fmt.Sprintf("%d of %d", payment.Attempt.AttemptNumber, payment.Attempt.AttemptCount)
 }
 
-func (m *Model) savedAddressSummary() string {
-	if m.userID == "" {
-		return "local only"
-	}
-	if len(m.accountContacts) == 0 {
-		return "none"
-	}
-	names := make([]string, 0, min(len(m.accountContacts), 3))
-	for i, contact := range m.accountContacts {
-		if i >= 3 {
-			break
+func (m *Model) accountShortcutParts() []string {
+	parts := []string{}
+	switch m.accountFocus {
+	case accountFocusRecipients:
+		parts = append(parts, "tab sections")
+		if len(m.accountContacts) > 0 {
+			parts = append(parts, "up/down recipients", "enter details", "u use")
 		}
-		names = append(names, contact.Name)
+	case accountFocusOrderDetail:
+		parts = append(parts, "esc orders")
+	case accountFocusRecipientDetail:
+		parts = append(parts, "esc recipients")
+		if len(m.accountContacts) > 0 {
+			parts = append(parts, "u use")
+		}
+	default:
+		parts = append(parts, "tab sections")
+		if len(m.accountPayments) > 0 {
+			parts = append(parts, "up/down orders", "enter details")
+		}
 	}
-	if len(m.accountContacts) > len(names) {
-		names = append(names, fmt.Sprintf("+%d", len(m.accountContacts)-len(names)))
+
+	if m.accountFocus == accountFocusOrders || m.accountFocus == accountFocusOrderDetail {
+		if label := m.selectedAccountPaymentActionLabel(); label != "" {
+			parts = append(parts, "p "+label)
+		}
 	}
-	return strings.Join(names, ", ")
+	if m.recipientSaveAvailable() && m.currentRecipientComplete() {
+		parts = append(parts, "s save recipient")
+	}
+	parts = append(parts, "esc back", "w write", "c checkout", "q quit")
+	return parts
 }
 
 func (m *Model) selectedOrderIndex() int {
@@ -1378,16 +1574,132 @@ func (m *Model) moveAccountOrder(delta int) {
 	m.selectedOrder = clamp(m.selectedOrder+delta, 0, len(m.accountPayments)-1)
 }
 
+func (m *Model) moveAccountFocus(delta int) {
+	if m.accountFocus == accountFocusOrderDetail {
+		m.accountFocus = accountFocusOrders
+		return
+	}
+	if m.accountFocus == accountFocusRecipientDetail {
+		m.accountFocus = accountFocusRecipients
+		return
+	}
+	focuses := []accountFocus{accountFocusOrders, accountFocusRecipients}
+	current := 0
+	for i, focus := range focuses {
+		if focus == m.accountFocus {
+			current = i
+			break
+		}
+	}
+	next := (current + delta) % len(focuses)
+	if next < 0 {
+		next += len(focuses)
+	}
+	m.accountFocus = focuses[next]
+}
+
+func (m *Model) moveAccountSelection(delta int) {
+	switch m.accountFocus {
+	case accountFocusRecipients, accountFocusRecipientDetail:
+		m.moveSavedContact(delta)
+	default:
+		m.moveAccountOrder(delta)
+	}
+}
+
+func (m *Model) openAccountSelectionDetail() {
+	switch m.accountFocus {
+	case accountFocusRecipients, accountFocusRecipientDetail:
+		if len(m.accountContacts) > 0 {
+			m.accountFocus = accountFocusRecipientDetail
+		}
+	default:
+		if len(m.accountPayments) > 0 {
+			m.accountFocus = accountFocusOrderDetail
+		}
+	}
+}
+
 func (m *Model) openSelectedAccountOrderPayment() bool {
 	payment, ok := m.selectedAccountPayment()
 	if !ok {
 		return false
 	}
 	m.applyPaymentStatus(payment)
-	m.checkoutStatus = "opened selected order"
+	m.checkoutStatus = ""
 	m.showRawCheckout = false
 	m.step = stepSent
 	return true
+}
+
+func (m *Model) selectedAccountPaymentActionLabel() string {
+	payment, ok := m.selectedAccountPayment()
+	if !ok {
+		return ""
+	}
+	return m.accountPaymentActionLabel(payment)
+}
+
+func (m *Model) accountPaymentActionLabel(payment app.PaymentStatusView) string {
+	if m.paymentRetryAvailable(payment) {
+		return "retry payment"
+	}
+	if m.paymentCheckoutAvailable(payment) {
+		return "continue payment"
+	}
+	return ""
+}
+
+func (m *Model) paymentRetryAvailable(payment app.PaymentStatusView) bool {
+	if m.userID == "" || m.checkoutService == nil || payment.PaymentIntent.ID == "" {
+		return false
+	}
+	if payment.Retryable {
+		return true
+	}
+	switch payment.State {
+	case app.PaymentStatusFailed, app.PaymentStatusCanceled, app.PaymentStatusExpired:
+		return true
+	}
+	switch payment.PaymentIntent.Status {
+	case domain.PaymentIntentFailed, domain.PaymentIntentCanceled:
+		return true
+	default:
+		return false
+	}
+}
+
+func (m *Model) paymentCheckoutAvailable(payment app.PaymentStatusView) bool {
+	if payment.State != app.PaymentStatusWaiting {
+		return false
+	}
+	return payment.ShortCheckoutURL != "" ||
+		payment.RawProviderURL != "" ||
+		payment.CheckoutURL != "" ||
+		payment.Presentation.ShortCheckoutURL != "" ||
+		payment.Presentation.RawProviderURL != "" ||
+		payment.PaymentIntent.CheckoutURL != ""
+}
+
+func (m *Model) runSelectedAccountPaymentAction() tea.Cmd {
+	if m.accountFocus != accountFocusOrders && m.accountFocus != accountFocusOrderDetail {
+		return nil
+	}
+	payment, ok := m.selectedAccountPayment()
+	if !ok {
+		m.accountStatus = "No order selected."
+		return nil
+	}
+	if m.paymentRetryAvailable(payment) {
+		m.accountStatus = "Creating a fresh checkout link."
+		return m.retryPaymentIntentCmd(payment.PaymentIntent.ID)
+	}
+	if m.paymentCheckoutAvailable(payment) {
+		m.openSelectedAccountOrderPayment()
+		return tea.Batch(m.refreshPaymentStatusCmd(), m.refreshFulfillmentStatusCmd(), m.paymentStatusTickCmd())
+	}
+	m.accountStatus = "No payment action for this order."
+	return nil
 }
 
 func (m *Model) selectedContactIndex() int {
@@ -1395,6 +1707,13 @@ func (m *Model) selectedContactIndex() int {
 		return 0
 	}
 	return clamp(m.selectedContact, 0, len(m.accountContacts)-1)
+}
+
+func (m *Model) selectedContactEntry() (domain.Contact, bool) {
+	if len(m.accountContacts) == 0 {
+		return domain.Contact{}, false
+	}
+	return m.accountContacts[m.selectedContactIndex()], true
 }
 
 func (m *Model) moveSavedContact(delta int) {
@@ -1416,6 +1735,82 @@ func (m *Model) applySelectedContact() {
 	m.toName.Blur()
 	m.address.Focus()
 	m.saveDraft()
+	m.contactStatus = "Applied " + contact.Name + "."
+}
+
+func (m *Model) useSelectedContactForDraft() {
+	if len(m.accountContacts) == 0 {
+		return
+	}
+	if m.returnStep == stepSent {
+		m.startFreshDraft()
+		m.refreshContacts()
+	}
+	m.applySelectedContact()
+	m.returnStep = stepTo
+	m.step = stepTo
+	m.focusForStep()
+}
+
+func (m *Model) recipientSaveAvailable() bool {
+	return m.userID != "" && m.contactService != nil
+}
+
+func (m *Model) currentRecipientComplete() bool {
+	return strings.TrimSpace(m.toName.Value()) != "" && strings.TrimSpace(m.address.Value()) != ""
+}
+
+func (m *Model) saveCurrentRecipient() {
+	if m.userID == "" {
+		m.contactStatus = "Connect with an SSH key to save recipients."
+		return
+	}
+	if m.contactService == nil {
+		m.contactStatus = "Address book is unavailable in this session."
+		return
+	}
+	if !m.currentRecipientComplete() {
+		m.contactStatus = "Add recipient name and address before saving."
+		return
+	}
+	m.refreshContacts()
+	if contact, ok := m.findSavedRecipient(m.toName.Value(), m.address.Value()); ok {
+		m.selectContact(contact.ID)
+		m.contactStatus = "Already saved " + contact.Name + "."
+		return
+	}
+	contact, err := m.contactService.SaveFromDraft(context.Background(), m.userID, m.draftInput())
+	if err != nil {
+		m.contactStatus = "Recipient was not saved."
+		return
+	}
+	m.refreshContacts()
+	m.selectContact(contact.ID)
+	m.contactStatus = "Saved " + contact.Name + "."
+}
+
+func (m *Model) findSavedRecipient(name, address string) (domain.Contact, bool) {
+	name = strings.TrimSpace(name)
+	normalizedAddress := domain.NewAddress(address).String()
+	for _, contact := range m.accountContacts {
+		if strings.EqualFold(strings.TrimSpace(contact.Name), name) &&
+			strings.EqualFold(contact.Address.String(), normalizedAddress) {
+			return contact, true
+		}
+	}
+	return domain.Contact{}, false
+}
+
+func (m *Model) selectContact(id domain.ContactID) {
+	if id == "" {
+		return
+	}
+	for i, contact := range m.accountContacts {
+		if contact.ID == id {
+			m.selectedContact = i
+			return
+		}
+	}
 }
 
 func contactAddressFirstLine(contact domain.Contact) string {
@@ -1512,7 +1907,16 @@ func (m *Model) contextBar() string {
 
 func (m *Model) breadcrumbs() string {
 	if m.step == stepAccount {
-		return strings.Join([]string{"account", "history", "addresses"}, " / ")
+		switch m.accountFocus {
+		case accountFocusRecipients:
+			return strings.Join([]string{"account", "address book"}, " / ")
+		case accountFocusOrderDetail:
+			return strings.Join([]string{"account", "order detail"}, " / ")
+		case accountFocusRecipientDetail:
+			return strings.Join([]string{"account", "recipient detail"}, " / ")
+		default:
+			return strings.Join([]string{"account", "dashboard"}, " / ")
+		}
 	}
 	if m.step == stepReview {
 		return strings.Join([]string{"write", "preview", "payment", "confirmation"}, " / ")
@@ -1860,8 +2264,11 @@ func (m *Model) retryPaymentAvailable() bool {
 	if m.paymentStatus.State == app.PaymentStatusSuperseded || m.paymentStatus.Attempt.State == app.CheckoutAttemptSuperseded {
 		return false
 	}
-	if m.paymentStatus.Retryable {
+	if m.paymentRetryAvailable(m.paymentStatus) {
 		return true
+	}
+	if m.userID == "" || m.checkoutService == nil || m.checkoutReview.StoredPaymentIntent.ID == "" {
+		return false
 	}
 	switch m.checkoutReview.StoredPaymentIntent.Status {
 	case domain.PaymentIntentFailed, domain.PaymentIntentCanceled:
@@ -1876,8 +2283,16 @@ func (m *Model) retryPaymentCmd() tea.Cmd {
 		m.checkoutStatus = "retry checkout unavailable"
 		return nil
 	}
+	return m.retryPaymentIntentCmd(m.currentStoredPaymentID())
+}
+
+func (m *Model) retryPaymentIntentCmd(paymentIntentID domain.PaymentIntentID) tea.Cmd {
+	if paymentIntentID == "" || m.userID == "" || m.checkoutService == nil {
+		m.checkoutStatus = "retry checkout unavailable"
+		m.accountStatus = m.checkoutStatus
+		return nil
+	}
 	userID := m.userID
-	paymentIntentID := m.currentStoredPaymentID()
 	checkoutService := m.checkoutService
 	return func() tea.Msg {
 		review, err := checkoutService.RetryPaymentIntentForUser(context.Background(), userID, paymentIntentID)
@@ -1904,6 +2319,7 @@ func (m *Model) refreshAccount() {
 		m.accountMail = nil
 		m.accountContacts = nil
 		m.accountStatus = "local session"
+		m.accountFocus = accountFocusOrders
 		return
 	}
 
@@ -1931,6 +2347,10 @@ func (m *Model) refreshAccount() {
 		}
 	}
 	m.refreshContacts()
+	if len(m.accountPayments) == 0 && len(m.accountContacts) > 0 &&
+		(m.accountFocus == accountFocusOrders || m.accountFocus == accountFocusOrderDetail) {
+		m.accountFocus = accountFocusRecipients
+	}
 }
 
 func (m *Model) refreshContacts() {
@@ -1995,6 +2415,7 @@ func (m *Model) startFreshDraft() {
 	m.showRawCheckout = false
 	m.checkoutStatus = ""
 	m.fulfillStatus = ""
+	m.contactStatus = ""
 	m.autosaveStatus = ""
 	m.returnStep = stepWelcome
 }
@@ -2061,6 +2482,24 @@ func isWriteStep(s step) bool {
 		s == stepAddress ||
 		s == stepBody ||
 		s == stepPreview
+}
+
+func visibleWindow(total, selected, size int) (int, int) {
+	if total <= 0 || size <= 0 {
+		return 0, 0
+	}
+	if total <= size {
+		return 0, total
+	}
+	selected = clamp(selected, 0, total-1)
+	start := selected - size/2
+	if start < 0 {
+		start = 0
+	}
+	if start+size > total {
+		start = total - size
+	}
+	return start, start + size
 }
 
 func shortHash(hash string) string {

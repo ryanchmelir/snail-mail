@@ -71,6 +71,20 @@ and do not have a complete draft in progress, `c` resumes the latest open
 hosted Checkout for your SSH identity. Pressing `w` from a sent checkout starts
 a fresh letter instead of reusing the prior recipient or body.
 
+The Account tab is a dashboard for the SSH identity: account/access state,
+saved recipients, recent mail, and selected in-account detail. Use `tab` or
+left/right to switch between recent mail and the address book. `enter` opens
+the selected detail inside Account; `p` appears only when the selected order has
+a relevant payment action such as continuing checkout or retrying payment.
+During recipient compose, `ctrl+s` saves the current recipient through the app
+contact service, and saved recipients can be applied from Write or reused from
+Account.
+Repeated saves of the same normalized recipient are treated as already saved,
+and Account/recipient lists window around the selected row when there are more
+than four entries.
+See [`docs/tui-account-manual-qa.md`](docs/tui-account-manual-qa.md) for the
+manual account/address-book QA script.
+
 Local secrets can live in `.env.local`. The runtime loads `.env.local` before
 `.env`, and neither file should be committed.
 
