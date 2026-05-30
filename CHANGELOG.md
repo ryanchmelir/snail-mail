@@ -84,6 +84,11 @@
   checks, existing admin inspection commands, the missing paid
   order/artifact-detail evidence, one-shot fake worker scope, and remaining
   Lob live-send blockers.
+- Added `snailmail-admin payments orders detail`, a read-only operator command
+  for fulfillment preflight that ties together one mail order, paid payment
+  attempt, rendered artifact, payment intent, address-validation metadata, and
+  fulfillment submission without printing addresses, letter bodies, checkout
+  URLs, or raw provider ids.
 
 ### Changed
 

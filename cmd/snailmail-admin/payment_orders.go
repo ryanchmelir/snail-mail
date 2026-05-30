@@ -1,0 +1,372 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/ryanchmelir/snail-mail/internal/app"
+	"github.com/ryanchmelir/snail-mail/internal/domain"
+	"github.com/ryanchmelir/snail-mail/internal/storage"
+)
+
+type paymentOrderDetailView struct {
+	Lookup string
+
+	Order         domain.MailOrder
+	Letter        domain.Letter
+	Artifact      domain.RenderedArtifact
+	Attempt       domain.PaymentAttempt
+	AttemptFound  bool
+	PaymentIntent domain.PaymentIntent
+	Submission    domain.FulfillmentSubmission
+
+	RecipientValidation      domain.AddressValidation
+	RecipientValidationFound bool
+	ReturnAddress            domain.ReturnAddress
+	ReturnAddressFound       bool
+	ReturnValidation         domain.AddressValidation
+	ReturnValidationFound    bool
+
+	Issues []string
+}
+
+func runPaymentOrdersAdmin(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
+	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+		writePaymentOrdersUsage(stdout)
+		return nil
+	}
+	switch args[0] {
+	case "detail":
+		return runPaymentOrderDetail(ctx, args[1:], stdout, stderr, openStore)
+	default:
+		writePaymentOrdersUsage(stderr)
+		return fmt.Errorf("unknown payments orders command %q", args[0])
+	}
+}
+
+func runPaymentOrderDetail(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
+	fs := flag.NewFlagSet("snailmail-admin payments orders detail", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	orderIDRaw := fs.String("order-id", "", "mail order id")
+	submissionIDRaw := fs.String("submission-id", "", "fulfillment submission id")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	orderID := domain.MailOrderID(strings.TrimSpace(*orderIDRaw))
+	submissionID := domain.FulfillmentSubmissionID(strings.TrimSpace(*submissionIDRaw))
+	if (orderID == "") == (submissionID == "") {
+		return errors.New("exactly one of --order-id or --submission-id is required")
+	}
+
+	handle, err := openStore(ctx)
+	if err != nil {
+		return err
+	}
+	defer handle.Close()
+
+	view, err := loadPaymentOrderDetailView(ctx, handle.Store, orderID, submissionID)
+	if err != nil {
+		return err
+	}
+	writePaymentOrderDetail(stdout, view)
+	return nil
+}
+
+func writePaymentOrdersUsage(w io.Writer) {
+	fmt.Fprintln(w, "usage:")
+	fmt.Fprintln(w, "  snailmail-admin payments orders detail [--order-id ID|--submission-id ID]")
+	fmt.Fprintln(w, "prints paid order, attempt, artifact, and fulfillment-submission metadata only; no addresses, letter body, checkout URL, or raw provider ids")
+}
+
+func loadPaymentOrderDetailView(ctx context.Context, store storage.Store, orderID domain.MailOrderID, submissionID domain.FulfillmentSubmissionID) (paymentOrderDetailView, error) {
+	if store == nil {
+		return paymentOrderDetailView{}, storage.ErrInvalidArgument
+	}
+	view := paymentOrderDetailView{}
+	var err error
+	if submissionID != "" {
+		view.Lookup = "submission_id"
+		view.Submission, err = store.GetFulfillmentSubmission(ctx, submissionID)
+		if err != nil {
+			return paymentOrderDetailView{}, err
+		}
+		view.Order, err = store.GetMailOrderByArtifact(ctx, view.Submission.UserID, view.Submission.LetterID, view.Submission.ArtifactID)
+		if err != nil {
+			return paymentOrderDetailView{}, fmt.Errorf("load order for submission %s: %w", submissionID, err)
+		}
+	} else {
+		view.Lookup = "order_id"
+		view.Order, err = store.GetMailOrder(ctx, orderID)
+		if err != nil {
+			return paymentOrderDetailView{}, err
+		}
+		view.Submission, err = store.GetFulfillmentSubmissionByLetter(ctx, view.Order.LetterID)
+		if err != nil {
+			return paymentOrderDetailView{}, fmt.Errorf("load fulfillment submission for order %s: %w", orderID, err)
+		}
+	}
+
+	view.Letter, err = store.GetLetter(ctx, view.Order.LetterID)
+	if err != nil {
+		return paymentOrderDetailView{}, err
+	}
+	view.Artifact, err = store.GetRenderedArtifact(ctx, view.Order.ArtifactID)
+	if err != nil {
+		return paymentOrderDetailView{}, err
+	}
+	if view.Submission.PaymentIntentID != "" {
+		view.PaymentIntent, err = store.GetPaymentIntent(ctx, view.Submission.PaymentIntentID)
+		if err != nil {
+			return paymentOrderDetailView{}, err
+		}
+	}
+
+	attemptID := view.Order.PaidAttemptID
+	if attemptID == "" {
+		attemptID = view.Order.CurrentAttemptID
+	}
+	if attemptID != "" {
+		view.Attempt, err = store.GetPaymentAttempt(ctx, attemptID)
+		if err != nil {
+			return paymentOrderDetailView{}, err
+		}
+		view.AttemptFound = true
+	}
+
+	recipientValidationID := view.Order.RecipientAddressValidationID
+	if recipientValidationID != "" {
+		view.RecipientValidation, err = store.GetAddressValidation(ctx, recipientValidationID)
+		if err != nil {
+			if !errors.Is(err, storage.ErrNotFound) {
+				return paymentOrderDetailView{}, err
+			}
+			view.Issues = append(view.Issues, "recipient_validation_not_found")
+		} else {
+			view.RecipientValidationFound = true
+		}
+	}
+	view.ReturnAddress, err = store.GetReturnAddress(ctx, view.Order.UserID)
+	if err == nil {
+		view.ReturnAddressFound = true
+		if view.ReturnAddress.AddressValidationID != "" {
+			view.ReturnValidation, err = store.GetAddressValidation(ctx, view.ReturnAddress.AddressValidationID)
+			if err != nil {
+				if !errors.Is(err, storage.ErrNotFound) {
+					return paymentOrderDetailView{}, err
+				}
+				view.Issues = append(view.Issues, "return_validation_not_found")
+			} else {
+				view.ReturnValidationFound = true
+			}
+		}
+	} else if !errors.Is(err, storage.ErrNotFound) {
+		return paymentOrderDetailView{}, err
+	}
+
+	view.Issues = append(view.Issues, paymentOrderPreflightIssues(view)...)
+	return view, nil
+}
+
+func paymentOrderPreflightIssues(view paymentOrderDetailView) []string {
+	var issues []string
+	if view.Order.Status != domain.MailOrderPaid {
+		issues = append(issues, "mail_order_not_paid")
+	}
+	if view.Order.PaidAttemptID == "" {
+		issues = append(issues, "paid_attempt_missing")
+	}
+	if !view.AttemptFound {
+		issues = append(issues, "payment_attempt_missing")
+	} else {
+		if view.Attempt.ID != view.Order.PaidAttemptID {
+			issues = append(issues, "selected_attempt_is_not_paid_attempt")
+		}
+		if view.Attempt.OrderID != view.Order.ID {
+			issues = append(issues, "payment_attempt_order_mismatch")
+		}
+		if view.Attempt.Status != domain.PaymentAttemptPaid {
+			issues = append(issues, "payment_attempt_not_paid")
+		}
+		if view.Attempt.Provider == "" {
+			issues = append(issues, "payment_provider_missing")
+		}
+	}
+	if view.Artifact.ID != view.Order.ArtifactID || view.Artifact.LetterID != view.Order.LetterID || view.Artifact.UserID != view.Order.UserID {
+		issues = append(issues, "artifact_order_mismatch")
+	}
+	if view.Order.ArtifactHash == "" || view.Artifact.ContentHash != view.Order.ArtifactHash {
+		issues = append(issues, "artifact_hash_mismatch")
+	}
+	if view.Order.PageCount <= 0 || view.Artifact.PageCount != view.Order.PageCount {
+		issues = append(issues, "artifact_page_count_mismatch")
+	}
+	if view.Submission.ID == "" {
+		issues = append(issues, "fulfillment_submission_missing")
+	} else {
+		if view.Submission.UserID != view.Order.UserID || view.Submission.LetterID != view.Order.LetterID || view.Submission.ArtifactID != view.Order.ArtifactID {
+			issues = append(issues, "fulfillment_submission_order_mismatch")
+		}
+		if view.Submission.Provider != app.FulfillmentProviderFake {
+			issues = append(issues, "fulfillment_provider_not_fake")
+		}
+		if view.Submission.Status != domain.FulfillmentStatusPending {
+			issues = append(issues, "fulfillment_submission_not_pending")
+		}
+		if view.Submission.ProviderSubmissionID != "" {
+			issues = append(issues, "fulfillment_provider_submission_present")
+		}
+		if view.Submission.AttemptCount != 0 {
+			issues = append(issues, "fulfillment_attempt_count_nonzero")
+		}
+		if view.Submission.NextAttemptAt != nil {
+			issues = append(issues, "fulfillment_next_attempt_scheduled")
+		}
+		if view.Submission.LeaseOwner != "" {
+			issues = append(issues, "fulfillment_submission_leased")
+		}
+	}
+	if view.PaymentIntent.ID == "" {
+		issues = append(issues, "payment_intent_missing")
+	} else {
+		if !view.PaymentIntent.Status.Paid() {
+			issues = append(issues, "payment_intent_not_paid")
+		}
+		if view.PaymentIntent.UserID != view.Order.UserID || view.PaymentIntent.LetterID != view.Order.LetterID || view.PaymentIntent.ArtifactID != view.Order.ArtifactID {
+			issues = append(issues, "payment_intent_order_mismatch")
+		}
+		if view.PaymentIntent.ArtifactHash != view.Artifact.ContentHash || view.PaymentIntent.PageCount != view.Artifact.PageCount {
+			issues = append(issues, "payment_intent_artifact_mismatch")
+		}
+	}
+	if view.Letter.State != domain.StateQueued && view.Letter.State != domain.StatePaymentAuthorized {
+		issues = append(issues, "letter_not_queueable")
+	}
+	if view.Order.RecipientAddressValidationID == "" {
+		issues = append(issues, "recipient_validation_missing")
+	}
+	if view.Letter.RecipientAddressValidationID == "" {
+		issues = append(issues, "letter_recipient_validation_missing")
+	}
+	if view.Order.RecipientAddressValidationID != "" && view.Letter.RecipientAddressValidationID != "" && view.Order.RecipientAddressValidationID != view.Letter.RecipientAddressValidationID {
+		issues = append(issues, "recipient_validation_mismatch")
+	}
+	if view.RecipientValidationFound {
+		if view.RecipientValidation.UserID != view.Order.UserID || view.RecipientValidation.Purpose != domain.AddressValidationPurposeRecipient {
+			issues = append(issues, "recipient_validation_wrong_scope")
+		}
+		if !view.RecipientValidation.Approved {
+			issues = append(issues, "recipient_validation_not_approved")
+		}
+		if view.RecipientValidation.Status.BlocksMail() {
+			issues = append(issues, "recipient_validation_blocks_mail")
+		}
+	}
+	if !view.ReturnAddressFound {
+		issues = append(issues, "return_address_missing")
+	} else if view.ReturnAddress.AddressValidationID == "" {
+		issues = append(issues, "return_validation_missing")
+	}
+	if view.ReturnValidationFound {
+		if view.ReturnValidation.UserID != view.Order.UserID || view.ReturnValidation.Purpose != domain.AddressValidationPurposeReturn {
+			issues = append(issues, "return_validation_wrong_scope")
+		}
+		if !view.ReturnValidation.Approved {
+			issues = append(issues, "return_validation_not_approved")
+		}
+		if view.ReturnValidation.Status.BlocksMail() {
+			issues = append(issues, "return_validation_blocks_mail")
+		}
+	}
+	return issues
+}
+
+func writePaymentOrderDetail(w io.Writer, view paymentOrderDetailView) {
+	fmt.Fprintln(w, "payment_order_detail=true")
+	fmt.Fprintf(w, "lookup: %s\n", view.Lookup)
+	fmt.Fprintf(w, "mail_order_id: %s\n", view.Order.ID)
+	fmt.Fprintf(w, "letter_id: %s\n", view.Order.LetterID)
+	fmt.Fprintf(w, "letter_state: %s\n", view.Letter.State)
+	fmt.Fprintf(w, "mail_order_status: %s\n", view.Order.Status)
+	fmt.Fprintf(w, "mail_order_paid_at: %s\n", formatAdminTime(view.Order.PaidAt))
+	fmt.Fprintf(w, "currency: %s\n", emptyDash(view.Order.Currency))
+	fmt.Fprintf(w, "amount_cents: %d\n", view.Order.AmountCents)
+	fmt.Fprintf(w, "current_attempt_id: %s\n", emptyDash(string(view.Order.CurrentAttemptID)))
+	fmt.Fprintf(w, "paid_attempt_id: %s\n", emptyDash(string(view.Order.PaidAttemptID)))
+	fmt.Fprintf(w, "payment_attempt_id: %s\n", emptyDash(string(view.Attempt.ID)))
+	fmt.Fprintf(w, "payment_attempt_number: %d\n", view.Attempt.AttemptNumber)
+	fmt.Fprintf(w, "payment_attempt_status: %s\n", emptyDash(string(view.Attempt.Status)))
+	fmt.Fprintf(w, "payment_provider: %s\n", emptyDash(view.Attempt.Provider))
+	fmt.Fprintf(w, "provider_intent_present: %t\n", view.Attempt.ProviderIntentID != "")
+	fmt.Fprintf(w, "provider_checkout_session_present: %t\n", view.Attempt.ProviderCheckoutSessionID != "")
+	fmt.Fprintf(w, "provider_payment_intent_present: %t\n", view.Attempt.ProviderPaymentIntentID != "")
+	fmt.Fprintf(w, "payment_attempt_paid_at: %s\n", formatAdminTime(view.Attempt.PaidAt))
+	fmt.Fprintf(w, "payment_intent_id: %s\n", emptyDash(string(view.PaymentIntent.ID)))
+	fmt.Fprintf(w, "payment_intent_status: %s\n", emptyDash(string(view.PaymentIntent.Status)))
+	fmt.Fprintf(w, "payment_intent_artifact_match: %t\n", paymentIntentArtifactMatches(view))
+	fmt.Fprintf(w, "rendered_artifact_id: %s\n", view.Artifact.ID)
+	fmt.Fprintf(w, "rendered_artifact_format: %s\n", emptyDash(view.Artifact.Format))
+	fmt.Fprintf(w, "rendered_artifact_hash: %s\n", emptyDash(view.Artifact.ContentHash))
+	fmt.Fprintf(w, "rendered_artifact_page_count: %d\n", view.Artifact.PageCount)
+	fmt.Fprintf(w, "rendered_artifact_byte_count: %d\n", view.Artifact.ByteCount)
+	fmt.Fprintf(w, "artifact_matches_order: %t\n", artifactMatchesOrder(view))
+	fmt.Fprintf(w, "artifact_matches_submission: %t\n", artifactMatchesSubmission(view))
+	fmt.Fprintf(w, "fulfillment_submission_id: %s\n", emptyDash(string(view.Submission.ID)))
+	fmt.Fprintf(w, "fulfillment_submission_status: %s\n", emptyDash(string(view.Submission.Status)))
+	fmt.Fprintf(w, "fulfillment_submission_provider: %s\n", emptyDash(view.Submission.Provider))
+	fmt.Fprintf(w, "fulfillment_provider_submission_id_present: %t\n", view.Submission.ProviderSubmissionID != "")
+	fmt.Fprintf(w, "fulfillment_attempt_count: %d\n", view.Submission.AttemptCount)
+	fmt.Fprintf(w, "fulfillment_next_attempt_at: %s\n", formatOptionalTime(view.Submission.NextAttemptAt))
+	fmt.Fprintf(w, "fulfillment_lease_owner: %s\n", emptyDash(view.Submission.LeaseOwner))
+	fmt.Fprintf(w, "order_recipient_validation_id: %s\n", emptyDash(string(view.Order.RecipientAddressValidationID)))
+	fmt.Fprintf(w, "letter_recipient_validation_id: %s\n", emptyDash(string(view.Letter.RecipientAddressValidationID)))
+	fmt.Fprintf(w, "recipient_validation_ids_match: %t\n", view.Order.RecipientAddressValidationID != "" && view.Order.RecipientAddressValidationID == view.Letter.RecipientAddressValidationID)
+	fmt.Fprintf(w, "recipient_validation_status: %s\n", emptyDash(string(view.RecipientValidation.Status)))
+	fmt.Fprintf(w, "recipient_validation_approved: %t\n", view.RecipientValidationFound && view.RecipientValidation.Approved)
+	fmt.Fprintf(w, "recipient_validation_provider: %s\n", emptyDash(view.RecipientValidation.Provider))
+	fmt.Fprintf(w, "return_address_present: %t\n", view.ReturnAddressFound)
+	fmt.Fprintf(w, "return_validation_id: %s\n", emptyDash(string(view.ReturnAddress.AddressValidationID)))
+	fmt.Fprintf(w, "return_validation_status: %s\n", emptyDash(string(view.ReturnValidation.Status)))
+	fmt.Fprintf(w, "return_validation_approved: %t\n", view.ReturnValidationFound && view.ReturnValidation.Approved)
+	fmt.Fprintf(w, "return_validation_provider: %s\n", emptyDash(view.ReturnValidation.Provider))
+	fmt.Fprintf(w, "ready_for_fake_paid_preflight: %t\n", len(view.Issues) == 0)
+	fmt.Fprintf(w, "preflight_issue_count: %d\n", len(view.Issues))
+	for _, issue := range view.Issues {
+		fmt.Fprintf(w, "preflight_issue: %s\n", issue)
+	}
+	if len(view.Issues) == 0 {
+		fmt.Fprintln(w, "operator_note: safe for one-shot fake-provider paid-letter preflight; keep live sends disabled")
+		return
+	}
+	fmt.Fprintln(w, "operator_note: not safe for fake-provider paid-letter preflight; resolve issues before any worker command")
+}
+
+func artifactMatchesOrder(view paymentOrderDetailView) bool {
+	return view.Artifact.ID == view.Order.ArtifactID &&
+		view.Artifact.UserID == view.Order.UserID &&
+		view.Artifact.LetterID == view.Order.LetterID &&
+		view.Artifact.ContentHash == view.Order.ArtifactHash &&
+		view.Artifact.PageCount == view.Order.PageCount
+}
+
+func artifactMatchesSubmission(view paymentOrderDetailView) bool {
+	return view.Submission.ID != "" &&
+		view.Artifact.ID == view.Submission.ArtifactID &&
+		view.Artifact.UserID == view.Submission.UserID &&
+		view.Artifact.LetterID == view.Submission.LetterID
+}
+
+func paymentIntentArtifactMatches(view paymentOrderDetailView) bool {
+	return view.PaymentIntent.ID != "" &&
+		view.PaymentIntent.UserID == view.Order.UserID &&
+		view.PaymentIntent.LetterID == view.Order.LetterID &&
+		view.PaymentIntent.ArtifactID == view.Order.ArtifactID &&
+		view.PaymentIntent.ArtifactHash == view.Artifact.ContentHash &&
+		view.PaymentIntent.PageCount == view.Artifact.PageCount
+}

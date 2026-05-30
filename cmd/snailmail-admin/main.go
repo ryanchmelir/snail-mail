@@ -142,6 +142,9 @@ func runPaymentsAdmin(ctx context.Context, args []string, stdout io.Writer, stde
 		writePaymentsUsage(stdout)
 		return nil
 	}
+	if args[0] == "orders" {
+		return runPaymentOrdersAdmin(ctx, args[1:], stdout, stderr, openStore)
+	}
 	if args[0] != "order-attempts" {
 		writePaymentsUsage(stderr)
 		return fmt.Errorf("unknown payments command %q", args[0])
@@ -665,6 +668,7 @@ func writeAdminUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage:")
 	fmt.Fprintln(w, "  snailmail-admin address validations usage [flags]")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment <unknown|submissions|lob> ...")
+	fmt.Fprintln(w, "  snailmail-admin payments orders detail [--order-id ID|--submission-id ID]")
 	fmt.Fprintln(w, "  snailmail-admin payments order-attempts backfill [--dry-run|--apply] [--limit N]")
 }
 
@@ -715,6 +719,7 @@ func writeSubmissionsUsage(w io.Writer) {
 
 func writePaymentsUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage:")
+	fmt.Fprintln(w, "  snailmail-admin payments orders detail [--order-id ID|--submission-id ID]")
 	fmt.Fprintln(w, "  snailmail-admin payments order-attempts backfill [--dry-run|--apply] [--limit N]")
 }
 
