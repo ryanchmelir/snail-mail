@@ -539,11 +539,7 @@ func (m *Model) statusText() string {
 	if len(labels) == 0 {
 		return "ctrl+c quit"
 	}
-	text := strings.Join(labels, " • ")
-	if m.autosaveStatus != "" && m.editing() {
-		return "saved • " + text
-	}
-	return text
+	return strings.Join(labels, " • ")
 }
 
 func (m *Model) qQuits() bool {
@@ -717,13 +713,6 @@ func (m *Model) saveRecipientAction() tuiAction {
 	})
 }
 
-func (m *Model) saveDraftAction() tuiAction {
-	return action("ctrl+s save", []string{"ctrl+s"}, func(m *Model, _ string) tea.Cmd {
-		m.saveDraft()
-		return nil
-	})
-}
-
 func (m *Model) enterReviewAction() tuiAction {
 	return action("tab review", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
 		m.sendReview = m.buildSendReview()
@@ -765,9 +754,6 @@ func (m *Model) senderActions() []tuiAction {
 	}
 	if m.senderField == senderFieldReturnAddress {
 		actions = append(actions, m.returnAddressPersistenceActions()...)
-	}
-	if m.senderField != senderFieldReturnAddress && m.draftSaveAvailable() {
-		actions = append(actions, m.saveDraftAction())
 	}
 	backKeys := []string{"esc", "ctrl+p"}
 	if m.senderField == senderFieldName {
@@ -1022,14 +1008,14 @@ func (m *Model) paymentBackLabel() string {
 func (m *Model) paymentBackHelp() string {
 	if m.currentPaymentPaid() {
 		if m.paymentFromAccount {
-			return "Esc returns to Account. Paid mail cannot be edited from Payment."
+			return "Esc returns to Account. Paid mail is locked."
 		}
-		return "Esc returns to Review. Paid mail cannot be edited from Payment."
+		return "Esc returns to Review. Paid mail is locked."
 	}
 	if m.paymentFromAccount {
-		return "Esc returns to Account. Editing this letter later creates a fresh payment link."
+		return "Esc returns to Account. Editing this letter from Write creates a fresh payment link."
 	}
-	return "Esc returns to Review. Edits are allowed there; changing the letter creates a fresh payment link."
+	return "Esc returns to Review. You can edit there; changes require a fresh payment link."
 }
 
 func (m *Model) accountActions() []tuiAction {
@@ -1513,8 +1499,8 @@ func (m *Model) senderView() string {
 
 func (m *Model) senderProfilePanel() string {
 	lines := []string{
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Saved sender name, return address, and default receipt."),
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Saving does not check the address; run check before payment."),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("One saved sender profile for outgoing mail."),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Save stores defaults; check verifies return address."),
 		"",
 		m.kv("sender", m.valueOr(m.fromName.Value(), m.senderProfileNameSummary())),
 		m.kv("default receipt", m.senderProfileReceiptSummary()),
@@ -2338,10 +2324,12 @@ func (m *Model) reviewText() string {
 
 	text := m.widePanel("order review", lipgloss.JoinVertical(
 		lipgloss.Left,
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Review the final letter summary before payment."),
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Mail is queued only after payment succeeds."),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Confirm the exact letter and price before payment."),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Payment opens a hosted link; mail queues after payment succeeds."),
 		"",
+		m.kv("From", review.Preview.DisplayFromName()),
 		m.kv("To", review.Preview.DisplayToName()),
+		m.kv("Address", singleLineAddress(review.Preview.Letter.ToAddress)),
 		m.kv("Pages", fmt.Sprintf("%d", review.Quote.PageCount)),
 		m.kv("Price", review.Quote.Total.Display()),
 		m.kv("Reference", previewMailReference(review.Preview.Artifact)),
@@ -2748,7 +2736,7 @@ func (m *Model) localSessionDetailText() string {
 		m.kv("Mode", "local compose"),
 		m.kv("Saved data", "not attached"),
 		"",
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Use an SSH key to keep drafts, recipients, and order history across sessions."),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Use an SSH key to keep recipients and order history across sessions."),
 	)
 }
 
@@ -3211,10 +3199,6 @@ func (m *Model) recipientSaveAvailable() bool {
 	return m.userID != "" && m.contactService != nil
 }
 
-func (m *Model) draftSaveAvailable() bool {
-	return m.draftService != nil && m.userID != "" && m.hasDraftContent()
-}
-
 func (m *Model) currentRecipientComplete() bool {
 	return strings.TrimSpace(m.toName.Value()) != "" && strings.TrimSpace(m.address.Value()) != ""
 }
@@ -3460,10 +3444,10 @@ func (m *Model) breadcrumbs() string {
 		}
 	}
 	if m.step == stepReview {
-		return strings.Join([]string{"write", "payment"}, " / ")
+		return strings.Join([]string{"write", "review"}, " / ")
 	}
 	if m.step == stepSent {
-		return strings.Join([]string{"write", "confirmation"}, " / ")
+		return strings.Join([]string{"write", "payment"}, " / ")
 	}
 
 	return m.compactBreadcrumbs()
@@ -3489,9 +3473,9 @@ func (m *Model) compactBreadcrumbs() string {
 	case stepAccount:
 		return "account"
 	case stepReview:
-		return "write / payment"
+		return "write / review"
 	case stepSent:
-		return "write / confirmation"
+		return "write / payment"
 	}
 
 	switch m.step {
@@ -3578,7 +3562,7 @@ func (m *Model) draftSummaryPanel() string {
 	if review.Preview.Complete() {
 		status = "ready"
 	}
-	return m.panel("draft", lipgloss.JoinVertical(
+	return m.panel("letter", lipgloss.JoinVertical(
 		lipgloss.Left,
 		m.kv("status", status),
 		m.kv("from", review.Preview.DisplayFromName()),

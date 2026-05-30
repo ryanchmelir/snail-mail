@@ -214,16 +214,19 @@ contract yet. The required backend contract is:
 4. Expect `write / sender` to show only the current step, not the full future
    Write flow.
 5. Enter sender name, return address, and optional receipt email.
-6. Press `ctrl+s`.
-7. Expect the profile to save without running an address check. In Account
+6. Expect the sender profile panel to say there is one saved sender profile for
+   outgoing mail, and that saving defaults is separate from checking the return
+   address.
+7. Press `ctrl+s`.
+8. Expect the profile to save without running an address check. In Account
    Settings, this action should read `ctrl+s save profile`.
-8. Press `ctrl+v`.
-9. Expect the return address check to run. In Account Settings, this action
+9. Press `ctrl+v`.
+10. Expect the return address check to run. In Account Settings, this action
    should read `ctrl+v check address`; if a suggestion appears, use
    `ctrl+y use address` to approve it.
-10. Reconnect or start a fresh session with the same SSH identity.
-11. Start Write again.
-12. Expect sender name, return address, and receipt email defaults to load from
+11. Reconnect or start a fresh session with the same SSH identity.
+12. Start Write again.
+13. Expect sender name, return address, and receipt email defaults to load from
     the saved sender profile, with Account Settings still available as the
     permanent management home.
 
@@ -257,23 +260,26 @@ contract yet. The required backend contract is:
    workflow labels.
 6. Expect no `Artifact`, `Bytes`, `Hash`, raw artifact ID, or long provider ID.
 7. Open Review.
-8. Expect Review to explain that this is the final letter summary before payment
-   and that mail queues only after payment succeeds.
+8. Expect Review to show `write / review`, explain that the user is confirming
+   the exact letter and price before payment, and include from/to/address,
+   pages, price, and the short `mail_...` reference.
 9. Create a payment.
 10. Expect the payment screen to show `Payment: waiting` and `Reference:
    mail_...`, not `Provider`, raw provider status, or `Stored` payment ID.
 11. Expect fallback payment actions to say `backup link`, not `raw provider`.
-12. Expect the payment screen to say that returning to Review allows edits, and
-    changing the letter creates a fresh payment link.
+12. Expect the payment screen to say where `esc` returns. From Review-origin
+    payment, it should say edits happen in Review and changes require a fresh
+    payment link.
 13. Expect preview, review, and payment footers to stay focused on local
     actions; `q` should still quit from those screens, but `q quit` should not
     be repeated in the local footer.
 14. Press `a` and check Account overview.
 15. Expect identity to read like a customer state, such as `signed in`, and
    expect no `user_...`, `draft_...`, `autosave`, or `draft id` copy.
-16. Edit a draft while connected.
-17. Expect the footer to say only `saved` while editing; do not expect a draft ID
-   unless a future resume/discard workflow is visible.
+16. Edit a letter while connected.
+17. Expect autosave to remain invisible in the footer; do not expect `saved`,
+   `draft`, `autosave`, or a draft ID unless a future resume/discard workflow is
+   visible.
 
 ## Edge Cases
 
