@@ -84,6 +84,14 @@ func (p *LobFulfillmentProvider) ProviderName() string {
 	return FulfillmentProviderLob
 }
 
+func (p *LobFulfillmentProvider) ReturnAddressForValidation() (string, domain.Address, string, bool) {
+	name := strings.TrimSpace(p.ReturnName)
+	if name == "" || p.ReturnAddress.Empty() {
+		return "", domain.Address{}, "", false
+	}
+	return name, p.ReturnAddress, "US", true
+}
+
 func (p *LobFulfillmentProvider) ValidateSubmitConfig() error {
 	apiKey := strings.TrimSpace(p.APIKey)
 	if apiKey == "" {

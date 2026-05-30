@@ -54,6 +54,65 @@ func TestFulfillmentServiceQueuesPaidLetterIdempotently(t *testing.T) {
 	}
 }
 
+func TestFulfillmentServiceRequiresApprovedRecipientAddressBeforeQueue(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createPaidFulfillmentFixture(t, store)
+	validationService := NewAddressValidationService(store, nil)
+	service := NewFulfillmentService(store, NewFakeFulfillmentProvider()).
+		WithAddressValidationService(validationService)
+
+	_, err := service.QueuePaidLetter(ctx, fixture.letter.ID)
+	assertAddressGateError(t, err, AddressValidationGateMissing)
+	letter, getErr := store.GetLetter(ctx, fixture.letter.ID)
+	if getErr != nil {
+		t.Fatalf("get letter: %v", getErr)
+	}
+	if letter.State != domain.StatePaymentAuthorized {
+		t.Fatalf("letter state after blocked queue = %s, want payment_authorized", letter.State)
+	}
+
+	validation, err := validationService.ValidateRecipientAddress(ctx, fixture.user.ID, fixture.letter.ToName, fixture.letter.ToAddress, "US")
+	if err != nil {
+		t.Fatalf("validate recipient: %v", err)
+	}
+	_, err = service.QueuePaidLetter(ctx, fixture.letter.ID)
+	assertAddressGateError(t, err, AddressValidationGateUnapproved)
+
+	if _, err := validationService.ApproveAddressValidation(ctx, validation.ID); err != nil {
+		t.Fatalf("approve recipient: %v", err)
+	}
+	queued, err := service.QueuePaidLetter(ctx, fixture.letter.ID)
+	if err != nil {
+		t.Fatalf("queue after approval: %v", err)
+	}
+	if queued.Status != domain.FulfillmentStatusPending {
+		t.Fatalf("queued status = %s, want pending", queued.Status)
+	}
+	letter, err = store.GetLetter(ctx, fixture.letter.ID)
+	if err != nil {
+		t.Fatalf("get queued letter: %v", err)
+	}
+	if letter.RecipientAddressValidationID != validation.ID {
+		t.Fatalf("letter recipient validation id = %s, want %s", letter.RecipientAddressValidationID, validation.ID)
+	}
+}
+
+func TestFulfillmentServiceRejectsUndeliverableRecipientBeforeQueue(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createPaidFulfillmentFixtureWithAddress(t, store, domain.NewAddress("123 Undeliverable St\nArlington, VA 22201"))
+	validationService := NewAddressValidationService(store, nil)
+	service := NewFulfillmentService(store, NewFakeFulfillmentProvider()).
+		WithAddressValidationService(validationService)
+
+	if _, err := validationService.ValidateRecipientAddress(ctx, fixture.user.ID, fixture.letter.ToName, fixture.letter.ToAddress, "US"); err != nil {
+		t.Fatalf("validate recipient: %v", err)
+	}
+	_, err := service.QueuePaidLetter(ctx, fixture.letter.ID)
+	assertAddressGateError(t, err, AddressValidationGateUndeliverable)
+}
+
 func TestFulfillmentServiceSubmitsQueuedLetterThroughFakeProvider(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
@@ -88,6 +147,58 @@ func TestFulfillmentServiceSubmitsQueuedLetterThroughFakeProvider(t *testing.T) 
 	}
 	if again.ProviderSubmissionID != submitted.ProviderSubmissionID {
 		t.Fatalf("provider id changed from %s to %s", submitted.ProviderSubmissionID, again.ProviderSubmissionID)
+	}
+}
+
+func TestFulfillmentServiceRequiresApprovedReturnAddressBeforeSubmit(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createPaidFulfillmentFixture(t, store)
+	validationService := NewAddressValidationService(store, nil)
+	returnAddress := domain.NewAddress("1 Return Way\nNew York, NY 10001")
+	service := NewFulfillmentService(store, NewFakeFulfillmentProvider()).
+		WithAddressValidationService(validationService).
+		WithReturnAddressForValidation("Ada Lovelace", returnAddress, "US")
+	approveFulfillmentAddressValidation(t, validationService, fixture.user.ID, domain.AddressValidationPurposeRecipient, fixture.letter.ToName, fixture.letter.ToAddress)
+
+	queued, err := service.QueuePaidLetter(ctx, fixture.letter.ID)
+	if err != nil {
+		t.Fatalf("queue after recipient approval: %v", err)
+	}
+
+	got, err := service.SubmitQueuedLetter(ctx, queued.ID)
+	assertAddressGateError(t, err, AddressValidationGateMissing)
+	if got.Status != domain.FulfillmentStatusPending {
+		t.Fatalf("submission status after missing return validation = %s, want pending", got.Status)
+	}
+
+	returnValidation, err := validationService.ValidateReturnAddress(ctx, fixture.user.ID, "Ada Lovelace", returnAddress, "US")
+	if err != nil {
+		t.Fatalf("validate return address: %v", err)
+	}
+	got, err = service.SubmitQueuedLetter(ctx, queued.ID)
+	assertAddressGateError(t, err, AddressValidationGateUnapproved)
+	if got.Status != domain.FulfillmentStatusPending {
+		t.Fatalf("submission status after unapproved return validation = %s, want pending", got.Status)
+	}
+
+	if _, err := validationService.ApproveAddressValidation(ctx, returnValidation.ID); err != nil {
+		t.Fatalf("approve return address: %v", err)
+	}
+	service.WithReturnAddressForValidation("Ada Lovelace", domain.NewAddress("2 Return Way\nNew York, NY 10001"), "US")
+	got, err = service.SubmitQueuedLetter(ctx, queued.ID)
+	assertAddressGateError(t, err, AddressValidationGateStale)
+	if got.Status != domain.FulfillmentStatusPending {
+		t.Fatalf("submission status after stale return validation = %s, want pending", got.Status)
+	}
+
+	service.WithReturnAddressForValidation("Ada Lovelace", returnAddress, "US")
+	submitted, err := service.SubmitQueuedLetter(ctx, queued.ID)
+	if err != nil {
+		t.Fatalf("submit after return approval: %v", err)
+	}
+	if submitted.Status != domain.FulfillmentStatusSubmitted {
+		t.Fatalf("submitted status = %s, want submitted", submitted.Status)
 	}
 }
 
@@ -664,13 +775,17 @@ type paidFulfillmentFixture struct {
 }
 
 func createPaidFulfillmentFixture(t *testing.T, store storage.Store) paidFulfillmentFixture {
+	return createPaidFulfillmentFixtureWithAddress(t, store, domain.NewAddress("123 Main St\nArlington, VA 22201"))
+}
+
+func createPaidFulfillmentFixtureWithAddress(t *testing.T, store storage.Store, address domain.Address) paidFulfillmentFixture {
 	t.Helper()
 	ctx := context.Background()
 	user, err := store.CreateUser(ctx)
 	if err != nil {
 		t.Fatalf("create user: %v", err)
 	}
-	letter := domain.NewLetterDraft("Ada", "Grace", domain.NewAddress("123 Main St\nArlington, VA 22201"), "Hello from fulfillment.")
+	letter := domain.NewLetterDraft("Ada", "Grace", address, "Hello from fulfillment.")
 	letter.UserID = user.ID
 	letter.State = domain.StatePaymentAuthorized
 	letter, err = store.SaveLetter(ctx, letter)
@@ -708,6 +823,25 @@ func createPaidFulfillmentFixture(t *testing.T, store storage.Store) paidFulfill
 		artifact: artifact,
 		intent:   intent,
 	}
+}
+
+func approveFulfillmentAddressValidation(t *testing.T, service *AddressValidationService, userID domain.UserID, purpose domain.AddressValidationPurpose, name string, address domain.Address) domain.AddressValidation {
+	t.Helper()
+	validation, err := service.ValidateAddress(context.Background(), AddressValidationInput{
+		UserID:  userID,
+		Purpose: purpose,
+		Name:    name,
+		Address: address,
+		Country: "US",
+	})
+	if err != nil {
+		t.Fatalf("validate %s address: %v", purpose, err)
+	}
+	validation, err = service.ApproveAddressValidation(context.Background(), validation.ID)
+	if err != nil {
+		t.Fatalf("approve %s address: %v", purpose, err)
+	}
+	return validation
 }
 
 type failingFulfillmentProvider struct{}

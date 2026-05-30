@@ -85,6 +85,7 @@ func ensureMailOrderForPaymentIntent(ctx context.Context, store storage.Store, i
 	order.PageCount = intent.PageCount
 	if letter, err := store.GetLetter(ctx, intent.LetterID); err == nil && letter.UserID == intent.UserID {
 		order.ReturnName = letter.FromName
+		order.RecipientAddressValidationID = letter.RecipientAddressValidationID
 	}
 	order, err := store.CreateMailOrder(ctx, order)
 	if err != nil {

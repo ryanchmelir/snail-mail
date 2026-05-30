@@ -479,6 +479,23 @@ Slice A2: Lob address verification adapter.
 - Documented that Lob test mode validates request shape and documented dummy
   responses only; it is not proof of real-world address deliverability.
 
+Slice A3: address validation product gates.
+
+- Added an app-layer address-validation gate read model with fail-closed
+  reasons for missing, stale, unapproved, undeliverable, and
+  provider-unavailable snapshots.
+- Checkout service paths, including the coordinated first-party checkout-link
+  path, now refuse provider payment creation unless the current recipient
+  address has an approved matching validation snapshot.
+- Fulfillment queueing refuses unresolved recipient addresses, and provider
+  submission rechecks recipient validation plus the configured return address
+  before provider submission or letter state mutation.
+- Recipient validation snapshot IDs are persisted on letters and copied into
+  mail orders for auditability across payment and fulfillment.
+- Gate errors intentionally contain only purpose, reason, status, and
+  validation ID; the full entered/normalized addresses stay in app read models
+  for downstream correction UI.
+
 Slice 7H: operator checklist for order/payment-attempt backfill rollout.
 
 - Added `docs/order-attempt-backfill-rollout.md` as the staging/operator runbook
@@ -545,9 +562,10 @@ false promises:
   `ctrl+s` no longer advances payment flow. The follow-up slice tightened
   Sender back navigation, removed `tab` as the letter-body preview command, and
   dropped the noisy payment-screen `enter close` footer action.
-- Address validation: fake and Lob provider adapters plus persisted snapshots
-  exist, but the TUI/checkout/fulfillment paths are not yet gated on approved
-  snapshots and there is not yet a correction UI.
+- Address validation: fake and Lob provider adapters, persisted snapshots, and
+  app-layer checkout/fulfillment gates exist. The remaining product gap is the
+  TUI correction/approval UI that consumes the gate read model instead of
+  making users discover blocked checkout implicitly.
 - Checkout/payment navigation: Checkout is not a true top-level tab. Payment is
   contextual to a completed draft, active payment attempt, or relevant Account
   order. Ambient `c checkout` behavior has been removed from the TUI nav and
@@ -617,7 +635,8 @@ Current downstream role split:
   order/payment-attempt model before hardening account/receipt history.
 - Keep extending TUI final-send/status surfaces through app read models only;
   do not add storage or provider calls to the TUI.
-- Wire validation/correction approval gates before payment and fulfillment.
+- Build the TUI validation correction/approval flow on top of the app gate read
+  model; do not call providers or parse provider response shapes in the TUI.
 - Wire saved-contact selection into compose.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment
   boundary.

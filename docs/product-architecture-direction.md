@@ -200,11 +200,11 @@ The prototype is intentionally small:
 - `app.RenderService` renders a saved letter into a persisted artifact so
   payment and fulfillment can later depend on stored artifact IDs and hashes.
 - The TUI is a paged wizard: welcome, from, to, address, body, preview, sent.
-- There is durable storage, invite-gated SSH identity, draft autosave, and an
-  initial deterministic PDF artifact with immutable artifact persistence. There
-  is not yet a production account lifecycle, payment, address validation
-  provider, background worker, fulfillment provider, or broad end-to-end test
-  suite.
+- There is durable storage, invite-gated SSH identity, draft autosave,
+  deterministic artifact persistence, payment/fulfillment foundations, and an
+  address-validation provider boundary with app-layer payment/fulfillment
+  gates. The remaining production gap is the user-facing correction/approval
+  workflow and broader end-to-end hardening.
 
 This is a useful proof of concept. It is not yet an application architecture.
 Right now the TUI is the product, the domain layer, and the workflow engine all
@@ -223,8 +223,9 @@ at once. That is fine for a demo and dangerous for production.
   full small-terminal overflow experience.
 - Missing fields can still advance to preview for editing feedback; field-level
   validation and correction flows are incomplete.
-- Address input is freeform with no normalization, deliverability feedback, or
-  correction flow.
+- Address input is still freeform in the TUI. The app layer has validation
+  gates and durable snapshots, but the terminal UI still needs the
+  correction/approval flow that presents entered and normalized addresses.
 - There are no contacts, drafts, sent archive, templates, receipts, or status
   timelines.
 - There is no recovery path for disconnects, terminal resize issues, accidental
@@ -554,7 +555,8 @@ Production readiness checks:
 - Completed: make Enter on the sent screen actually close.
 - Completed: add basic TUI update tests.
 - Completed: keep README/go.mod Go version requirements aligned.
-- Remaining: address preview overflow and validation gates before any paid flow.
+- Remaining: address preview overflow and TUI correction UX before any paid
+  flow feels production-ready.
 
 ### Slice 1: Add A Domain Core
 

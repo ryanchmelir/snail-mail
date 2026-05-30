@@ -2300,6 +2300,7 @@ func normalizeMailOrder(order *domain.MailOrder) {
 	order.ArtifactHash = strings.TrimSpace(order.ArtifactHash)
 	order.ReceiptEmail = strings.TrimSpace(order.ReceiptEmail)
 	order.ReturnName = strings.TrimSpace(order.ReturnName)
+	order.RecipientAddressValidationID = domain.AddressValidationID(strings.TrimSpace(string(order.RecipientAddressValidationID)))
 }
 
 func normalizePaymentAttempt(attempt *domain.PaymentAttempt) {

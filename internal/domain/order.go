@@ -17,26 +17,27 @@ const (
 )
 
 type MailOrder struct {
-	ID               MailOrderID
-	UserID           UserID
-	LetterID         LetterID
-	ArtifactID       RenderedArtifactID
-	IdempotencyKey   string
-	Status           MailOrderStatus
-	Currency         string
-	AmountCents      int
-	ArtifactHash     string
-	PageCount        int
-	ReceiptEmail     string
-	ReturnName       string
-	ReturnAddress    Address
-	CurrentAttemptID PaymentAttemptID
-	PaidAttemptID    PaymentAttemptID
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
-	PaidAt           time.Time
-	CancelledAt      time.Time
-	RefundedAt       time.Time
+	ID                           MailOrderID
+	UserID                       UserID
+	LetterID                     LetterID
+	ArtifactID                   RenderedArtifactID
+	IdempotencyKey               string
+	Status                       MailOrderStatus
+	Currency                     string
+	AmountCents                  int
+	ArtifactHash                 string
+	PageCount                    int
+	ReceiptEmail                 string
+	ReturnName                   string
+	ReturnAddress                Address
+	RecipientAddressValidationID AddressValidationID
+	CurrentAttemptID             PaymentAttemptID
+	PaidAttemptID                PaymentAttemptID
+	CreatedAt                    time.Time
+	UpdatedAt                    time.Time
+	PaidAt                       time.Time
+	CancelledAt                  time.Time
+	RefundedAt                   time.Time
 }
 
 func NewMailOrder(userID UserID, letterID LetterID, artifactID RenderedArtifactID, idempotencyKey string) MailOrder {
