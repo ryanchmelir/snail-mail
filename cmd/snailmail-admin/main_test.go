@@ -130,6 +130,59 @@ func TestAdminFulfillmentSubmissionsReleaseRetryExhausted(t *testing.T) {
 	}
 }
 
+func TestAdminPaymentsOrderAttemptsBackfillDryRunAndApply(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	submission := createAdminFulfillmentSubmission(t, store, "order-attempt-backfill")
+
+	var dryRunOut bytes.Buffer
+	err := runAdmin(ctx, []string{
+		"payments", "order-attempts", "backfill", "--dry-run",
+	}, &dryRunOut, ioDiscard(), testStoreOpener(store))
+	if err != nil {
+		t.Fatalf("run payment backfill dry-run: %v", err)
+	}
+	dryRunText := dryRunOut.String()
+	for _, want := range []string{
+		"mode: dry-run",
+		"payment_intents_scanned: 1",
+		"orders_to_create: 1",
+		"attempts_to_create: 1",
+	} {
+		if !strings.Contains(dryRunText, want) {
+			t.Fatalf("dry-run output = %q, missing %q", dryRunText, want)
+		}
+	}
+	if _, err := store.GetMailOrderByArtifact(ctx, submission.UserID, submission.LetterID, submission.ArtifactID); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("dry-run created order or returned unexpected error: %v", err)
+	}
+
+	var applyOut bytes.Buffer
+	err = runAdmin(ctx, []string{
+		"payments", "order-attempts", "backfill", "--apply",
+	}, &applyOut, ioDiscard(), testStoreOpener(store))
+	if err != nil {
+		t.Fatalf("run payment backfill apply: %v", err)
+	}
+	applyText := applyOut.String()
+	for _, want := range []string{
+		"mode: apply",
+		"orders_created: 1",
+		"attempts_created: 1",
+	} {
+		if !strings.Contains(applyText, want) {
+			t.Fatalf("apply output = %q, missing %q", applyText, want)
+		}
+	}
+	order, err := store.GetMailOrderByArtifact(ctx, submission.UserID, submission.LetterID, submission.ArtifactID)
+	if err != nil {
+		t.Fatalf("get backfilled order: %v", err)
+	}
+	if order.Status != domain.MailOrderPaid || order.PaidAttemptID == "" {
+		t.Fatalf("backfilled order = %#v", order)
+	}
+}
+
 func TestAdminUnknownReleaseRetryRequiresNoProviderMailConfirmation(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()

@@ -228,6 +228,9 @@
 - Added order/attempt sync coverage for pre-provider Stripe Checkout creation,
   retry supersession, paid webhook rollup, duplicate webhook idempotency, and
   expired Checkout Sessions.
+- Added a dry-run-first admin backfill for historical `payment_intents` into
+  `mail_orders` / `payment_attempts`, with consistency reporting before
+  `--apply`.
 - Added TUI payment status refresh/polling after checkout creation, including
   paid, processing, failed, canceled, and waiting copy.
 - Added TUI resume behavior for the latest open hosted Checkout when a known

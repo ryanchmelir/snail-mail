@@ -406,6 +406,24 @@ Slice 7F: order/payment-attempt dual-write foundation.
   and fulfillment still use legacy `payment_intents`; no read model has flipped
   to the new order/attempt tables yet.
 
+Slice 7G: historical order/payment-attempt backfill and audit.
+
+- Added `OrderAttemptBackfillService` to scan legacy `payment_intents`, group
+  them by user/letter/rendered artifact, and report the order/attempt records
+  that would be created or repaired.
+- Added `snailmail-admin payments order-attempts backfill`, defaulting to
+  dry-run/report mode. `--apply` is required before writing missing
+  `MailOrder` and `PaymentAttempt` records.
+- Backfill preserves one order per letter/artifact snapshot and one attempt per
+  legacy payment row. Older unpaid attempts become explicit `superseded`
+  attempts pointing at the paid attempt when present, otherwise the latest
+  attempt.
+- Added consistency checks for ambiguous paid rows, snapshot mismatches,
+  existing attempt/order mismatches, provider-reference drift, and order rollup.
+- TUI/API payment reads, `/pay/{token}` lookup, checkout links, payment events,
+  and fulfillment remain legacy-backed after backfill; the read-model flip is
+  still a separate slice.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
@@ -450,8 +468,8 @@ false promises:
   details stay outside the terminal layer. Retry history is now grouped into an
   app read model over payment rows. The explicit order and payment-attempt
   schema foundation now dual-writes new checkout, retry, and webhook traffic,
-  but runtime reads still use the legacy grouping until historical backfill and
-  read-model flip are implemented.
+  and historical backfill has a dry-run/apply admin path, but runtime reads
+  still use the legacy grouping until the read-model flip is implemented.
 - Checkout URL UX: the TUI now presents first-party short URLs backed by
   token-specific Stripe return URLs, uses optional OSC 52 copy and OSC 8
   hyperlink enhancements, and keeps raw provider URLs behind an explicit

@@ -729,6 +729,49 @@ func (s *Store) ListPaymentIntents(ctx context.Context, userID domain.UserID) ([
 	return intents, nil
 }
 
+func (s *Store) ListPaymentIntentsForBackfill(ctx context.Context) ([]domain.PaymentIntent, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, user_id, letter_id, rendered_artifact_id, idempotency_key, provider, provider_intent_id, provider_checkout_session_id, provider_payment_intent_id, checkout_url, status, currency, amount_cents, artifact_hash, page_count, created_at, updated_at
+		FROM payment_intents
+		ORDER BY user_id ASC, letter_id ASC, rendered_artifact_id ASC, created_at ASC, id ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var intents []domain.PaymentIntent
+	for rows.Next() {
+		var intent domain.PaymentIntent
+		if err := rows.Scan(
+			&intent.ID,
+			&intent.UserID,
+			&intent.LetterID,
+			&intent.ArtifactID,
+			&intent.IdempotencyKey,
+			&intent.Provider,
+			&intent.ProviderIntentID,
+			&intent.ProviderCheckoutSessionID,
+			&intent.ProviderPaymentIntentID,
+			&intent.CheckoutURL,
+			&intent.Status,
+			&intent.Currency,
+			&intent.AmountCents,
+			&intent.ArtifactHash,
+			&intent.PageCount,
+			&intent.CreatedAt,
+			&intent.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		intents = append(intents, intent)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return intents, nil
+}
+
 func (s *Store) GetPaymentIntentByIdempotencyKey(ctx context.Context, userID domain.UserID, idempotencyKey string) (domain.PaymentIntent, error) {
 	idempotencyKey = strings.TrimSpace(idempotencyKey)
 	if userID == "" || idempotencyKey == "" {
