@@ -6,6 +6,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -196,6 +198,9 @@ func runFulfillmentAdmin(ctx context.Context, args []string, stdout io.Writer, s
 		return nil
 	}
 	if args[0] != "unknown" {
+		if args[0] == "alerts" {
+			return runFulfillmentAlertsAdmin(ctx, args[1:], stdout, stderr)
+		}
 		if args[0] == "submissions" {
 			return runFulfillmentSubmissionsAdmin(ctx, args[1:], stdout, stderr, openStore)
 		}
@@ -240,6 +245,104 @@ func runFulfillmentSubmissionsAdmin(ctx context.Context, args []string, stdout i
 		writeSubmissionsUsage(stderr)
 		return fmt.Errorf("unknown fulfillment submissions command %q", args[0])
 	}
+}
+
+func runFulfillmentAlertsAdmin(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer) error {
+	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+		writeFulfillmentAlertsUsage(stdout)
+		return nil
+	}
+	switch args[0] {
+	case "webhook-smoke":
+		return runFulfillmentAlertWebhookSmoke(ctx, args[1:], stdout, stderr, newAdminFulfillmentWebhookAlertSink)
+	default:
+		writeFulfillmentAlertsUsage(stderr)
+		return fmt.Errorf("unknown fulfillment alerts command %q", args[0])
+	}
+}
+
+func runFulfillmentAlertWebhookSmoke(
+	ctx context.Context,
+	args []string,
+	stdout io.Writer,
+	stderr io.Writer,
+	newWebhookSink func(app.FulfillmentWebhookAlertSinkConfig) (app.FulfillmentAlertSink, error),
+) error {
+	fs := flag.NewFlagSet("snailmail-admin fulfillment alerts webhook-smoke", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	url := fs.String("url", runtimecfg.String("SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_URL", ""), "HTTPS alert webhook URL; defaults to SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_URL")
+	timeoutSeconds := fs.Int("timeout-seconds", runtimecfg.Int("SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TIMEOUT_SECONDS", 5), "webhook request timeout in seconds")
+	confirm := fs.Bool("confirm-alert-smoke", false, "confirm this should send one synthetic fulfillment alert to the configured webhook")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	if !*confirm {
+		return errors.New("webhook-smoke requires --confirm-alert-smoke")
+	}
+	if strings.TrimSpace(*url) == "" {
+		return errors.New("SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_URL or --url is required")
+	}
+	if *timeoutSeconds <= 0 {
+		return errors.New("--timeout-seconds must be greater than zero")
+	}
+	if newWebhookSink == nil {
+		return storage.ErrInvalidArgument
+	}
+
+	token := runtimecfg.String("SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TOKEN", "")
+	sink, err := newWebhookSink(app.FulfillmentWebhookAlertSinkConfig{
+		URL:         *url,
+		BearerToken: token,
+		Timeout:     time.Duration(*timeoutSeconds) * time.Second,
+	})
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	alert := app.FulfillmentAlertRecord{
+		Owner:           "platform-staging-smoke",
+		Source:          "admin_smoke",
+		Code:            "fulfillment_alert_webhook_smoke",
+		Severity:        "info",
+		Count:           1,
+		ConsecutiveRuns: 1,
+		Message:         "synthetic fulfillment alert webhook smoke test; no customer data",
+		StartedAt:       now,
+		FinishedAt:      now,
+	}
+	if err := sink.DeliverFulfillmentAlert(ctx, alert); err != nil {
+		return fmt.Errorf("fulfillment alert webhook smoke: %w", err)
+	}
+
+	fmt.Fprintln(stdout, "fulfillment_alert_webhook_smoke=true")
+	fmt.Fprintln(stdout, "sink: webhook")
+	fmt.Fprintf(stdout, "url_host: %s\n", alertWebhookURLHost(*url))
+	fmt.Fprintf(stdout, "token_configured: %t\n", strings.TrimSpace(token) != "")
+	fmt.Fprintf(stdout, "timeout_seconds: %d\n", *timeoutSeconds)
+	return nil
+}
+
+func newAdminFulfillmentWebhookAlertSink(config app.FulfillmentWebhookAlertSinkConfig) (app.FulfillmentAlertSink, error) {
+	return app.NewFulfillmentWebhookAlertSink(config)
+}
+
+func alertWebhookURLHost(raw string) string {
+	raw = strings.TrimSpace(raw)
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" {
+		return "-"
+	}
+	host := parsed.Hostname()
+	if host == "" {
+		return "-"
+	}
+	if port := parsed.Port(); port != "" {
+		return net.JoinHostPort(host, port)
+	}
+	return host
 }
 
 func runFulfillmentLobAdmin(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer) error {
@@ -578,9 +681,16 @@ func writeAddressValidationsUsage(w io.Writer) {
 
 func writeFulfillmentUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage:")
+	fmt.Fprintln(w, "  snailmail-admin fulfillment alerts <webhook-smoke> [flags]")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment lob <verify-test-submit> [flags]")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment unknown <list|release-retry|mark-failed> [flags]")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions <list|detail|inspect-provider> [flags]")
+}
+
+func writeFulfillmentAlertsUsage(w io.Writer) {
+	fmt.Fprintln(w, "usage:")
+	fmt.Fprintln(w, "  snailmail-admin fulfillment alerts webhook-smoke --confirm-alert-smoke [--url URL] [--timeout-seconds N]")
+	fmt.Fprintln(w, "sends one synthetic redacted alert to the configured webhook; it does not enable fulfillment or live sends")
 }
 
 func writeLobUsage(w io.Writer) {

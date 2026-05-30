@@ -2,10 +2,12 @@ package api
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"html"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"strings"
@@ -20,16 +22,17 @@ const defaultMaxWebhookBodyBytes int64 = 1 << 20
 const defaultCheckoutRateLimit = 60
 
 type Options struct {
-	StripeWebhookSecret string
-	StripeNow           func() time.Time
-	LobWebhookSecret    string
-	LobNow              func() time.Time
-	MaxWebhookBodyBytes int64
-	PublicBaseURL       string
-	CheckoutLinkSecret  string
-	CheckoutLinks       *app.CheckoutLinkService
-	CheckoutRateLimit   int
-	CheckoutRateWindow  time.Duration
+	StripeWebhookSecret          string
+	StripeNow                    func() time.Time
+	LobWebhookSecret             string
+	LobNow                       func() time.Time
+	MaxWebhookBodyBytes          int64
+	PublicBaseURL                string
+	CheckoutLinkSecret           string
+	CheckoutLinks                *app.CheckoutLinkService
+	CheckoutRateLimit            int
+	CheckoutRateWindow           time.Duration
+	FulfillmentAlertWebhookToken string
 }
 
 func NewHandler(store storage.Store, opts Options) http.Handler {
@@ -65,6 +68,7 @@ func NewHandler(store storage.Store, opts Options) http.Handler {
 	mux.HandleFunc("GET /payments/stripe/cancel", server.stripePaymentCancel)
 	mux.HandleFunc("POST /webhooks/stripe", server.stripeWebhook)
 	mux.HandleFunc("POST /webhooks/lob", server.lobWebhook)
+	mux.HandleFunc("POST /internal/fulfillment-alerts/staging-sink", server.fulfillmentAlertStagingSink)
 	return mux
 }
 
@@ -373,9 +377,76 @@ func (s *server) lobWebhook(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *server) fulfillmentAlertStagingSink(w http.ResponseWriter, r *http.Request) {
+	token := strings.TrimSpace(s.opts.FulfillmentAlertWebhookToken)
+	if token == "" {
+		writeError(w, http.StatusServiceUnavailable, "fulfillment alert webhook token not configured")
+		return
+	}
+	if !bearerTokenMatches(r.Header.Get("Authorization"), token) {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	body, err := readLimitedBody(w, r, s.opts.MaxWebhookBodyBytes)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid webhook body")
+		return
+	}
+	var payload fulfillmentAlertStagingSinkPayload
+	if err := json.Unmarshal(body, &payload); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid webhook json")
+		return
+	}
+	if strings.TrimSpace(payload.Code) == "" || strings.TrimSpace(payload.Severity) == "" {
+		writeError(w, http.StatusBadRequest, "invalid fulfillment alert payload")
+		return
+	}
+
+	log.Printf(
+		"fulfillment alert webhook received owner=%s source=%s code=%s severity=%s count=%d consecutive_runs=%d started_at=%s finished_at=%s",
+		safeAlertLogValue(payload.Owner),
+		safeAlertLogValue(payload.Source),
+		safeAlertLogValue(payload.Code),
+		safeAlertLogValue(payload.Severity),
+		payload.Count,
+		payload.ConsecutiveRuns,
+		safeAlertLogValue(payload.StartedAt),
+		safeAlertLogValue(payload.FinishedAt),
+	)
+	writeJSON(w, http.StatusAccepted, fulfillmentAlertStagingSinkResponse{
+		Received: true,
+		Code:     payload.Code,
+		Severity: payload.Severity,
+	})
+}
+
 func readLimitedBody(w http.ResponseWriter, r *http.Request, maxBytes int64) ([]byte, error) {
 	defer r.Body.Close()
 	return io.ReadAll(http.MaxBytesReader(w, r.Body, maxBytes))
+}
+
+func bearerTokenMatches(header string, token string) bool {
+	header = strings.TrimSpace(header)
+	token = strings.TrimSpace(token)
+	if header == "" || token == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(header), []byte("Bearer "+token)) == 1
+}
+
+func safeAlertLogValue(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "-"
+	}
+	value = strings.Join(strings.Fields(value), "_")
+	runes := []rune(value)
+	if len(runes) > 120 {
+		value = string(runes[:120]) + "..."
+	}
+	return value
 }
 
 func webhookStatus(err error) int {
@@ -511,6 +582,24 @@ type fulfillmentWebhookResponse struct {
 	LetterID             string `json:"letter_id"`
 	ProviderSubmissionID string `json:"provider_submission_id"`
 	Status               string `json:"status"`
+}
+
+type fulfillmentAlertStagingSinkPayload struct {
+	Owner           string `json:"owner"`
+	Source          string `json:"source"`
+	Code            string `json:"code"`
+	Severity        string `json:"severity"`
+	Count           int    `json:"count"`
+	ConsecutiveRuns int    `json:"consecutive_runs"`
+	Message         string `json:"message"`
+	StartedAt       string `json:"started_at"`
+	FinishedAt      string `json:"finished_at"`
+}
+
+type fulfillmentAlertStagingSinkResponse struct {
+	Received bool   `json:"received"`
+	Code     string `json:"code"`
+	Severity string `json:"severity"`
 }
 
 type errorResponse struct {

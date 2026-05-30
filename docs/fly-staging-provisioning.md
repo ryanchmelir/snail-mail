@@ -187,6 +187,20 @@ STRIPE_SECRET_KEY
 STRIPE_WEBHOOK_SECRET
 ```
 
+Required for the staging fulfillment-alert webhook target:
+
+```text
+SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TOKEN
+```
+
+`deploy/fly/staging/fly.toml` sets the non-secret alert sink shape:
+
+```text
+SNAILMAIL_FULFILLMENT_ALERT_SINK=webhook
+SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_URL=https://snailmail-staging.fly.dev/internal/fulfillment-alerts/staging-sink
+SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TIMEOUT_SECONDS=5
+```
+
 Required if operator access-code gating is used:
 
 ```text
@@ -215,7 +229,8 @@ Shape of the owner-run command:
 flyctl secrets set -a "$FLY_APP" --stage \
   SNAILMAIL_CHECKOUT_LINK_SECRET="<secret>" \
   STRIPE_SECRET_KEY="<sk_test_secret>" \
-  STRIPE_WEBHOOK_SECRET="<whsec_secret>"
+  STRIPE_WEBHOOK_SECRET="<whsec_secret>" \
+  SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TOKEN="<secret>"
 
 flyctl secrets deploy -a "$FLY_APP"
 ```
@@ -252,6 +267,42 @@ flyctl machine list -a "$FLY_APP"
 ```
 
 Do not scale or add `sshd` or `worker` in this slice.
+
+## Staging Alert Target
+
+Preferred staging target: the existing API process on the existing Fly app.
+
+```text
+Target URL: https://snailmail-staging.fly.dev/internal/fulfillment-alerts/staging-sink
+Auth: Authorization: Bearer <SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TOKEN>
+Cost: no added Fly app, Machine, database, or third-party account
+Data posture: accepts redacted alert JSON and logs alert metadata only
+```
+
+The receiver is an HTTPS webhook target for staging alert delivery smoke checks.
+It does not enable fulfillment, live Lob sends, or the worker loop.
+
+After deploy, verify the route without starting the worker:
+
+```bash
+flyctl ssh console -a "$FLY_APP" --process-group api \
+  --command 'sh -lc "cd /app && SNAILMAIL_RUN_MIGRATIONS=false SNAILMAIL_FULFILLMENT_ENABLED=false SNAILMAIL_FULFILLMENT_LIVE_SENDS=false ./snailmail-admin fulfillment alerts webhook-smoke --confirm-alert-smoke"'
+```
+
+The expected output is:
+
+```text
+fulfillment_alert_webhook_smoke=true
+sink: webhook
+url_host: snailmail-staging.fly.dev
+token_configured: true
+timeout_seconds: 5
+```
+
+Acceptable fallback, only with principal/product approval: keep
+`SNAILMAIL_FULFILLMENT_ALERT_SINK=log` and complete the log-only pilot exception
+template in `docs/fulfillment-alert-routing-decision.md`. Do not treat that as
+the default staging posture.
 
 ## Backup/Snapshot Capture
 

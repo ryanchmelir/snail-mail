@@ -1,7 +1,6 @@
 # Fulfillment Alert Routing Decision
 
-Status: webhook sink implemented; target routing verification or explicit
-exception still pending
+Status: staging webhook target selected; deployment smoke evidence required
 Date: 2026-05-30
 
 Fulfillment alert delivery currently uses the `FulfillmentAlertSink` interface
@@ -13,6 +12,21 @@ Live sends remain blocked until either:
 
 - the webhook sink is configured and verified in the target environment, or
 - principal/product explicitly approves a log-only pilot exception.
+
+For Fly staging, use the existing `snailmail-staging` HTTPS API as the first
+webhook target:
+
+```text
+SNAILMAIL_FULFILLMENT_ALERT_SINK=webhook
+SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_URL=https://snailmail-staging.fly.dev/internal/fulfillment-alerts/staging-sink
+SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TOKEN=<Fly secret>
+SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TIMEOUT_SECONDS=5
+```
+
+This adds no new paid infrastructure, no third-party account, and no live-send
+capability. The receiver requires a Bearer token and writes only alert metadata
+to app logs. It does not write to Postgres, call Lob, enable fulfillment, or
+start the worker loop.
 
 ## Current Alert Surface
 
@@ -55,7 +69,15 @@ Minimum acceptance:
 - delivery failures are logged as alert delivery errors;
 - `go test ./internal/app -run TestFulfillmentWebhookAlertSinkDeliversRedactedAlert -count=1`
   proves alert delivery and redaction behavior;
-- the live-send preflight includes a routed-alert smoke check.
+- the staging target accepts a synthetic alert through:
+
+```bash
+flyctl ssh console -a snailmail-staging --process-group api \
+  --command 'sh -lc "cd /app && SNAILMAIL_RUN_MIGRATIONS=false SNAILMAIL_FULFILLMENT_ENABLED=false SNAILMAIL_FULFILLMENT_LIVE_SENDS=false ./snailmail-admin fulfillment alerts webhook-smoke --confirm-alert-smoke"'
+```
+
+- the live-send preflight includes a routed-alert smoke check before any worker
+  start or live-send command.
 
 ### Option B: Log-Only Pilot Exception
 
