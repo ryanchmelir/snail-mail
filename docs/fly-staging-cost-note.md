@@ -1,7 +1,8 @@
 # Fly Staging Cost Note
 
 Date: 2026-05-30
-Status: full Fly architecture accepted; no resources created.
+Status: full Fly architecture accepted; staging API created; SSH/TUI proof
+adds one staging Machine.
 
 This note estimates the exact proposed Fly staging footprint before anyone runs
 provisioning.
@@ -13,13 +14,15 @@ transparency, not for provider selection.
 ## Proposed Footprint
 
 - Fly app: `snailmail-staging`
-- Active process: one `api` process group running `/app/snailmail-api`
+- Active processes:
+  - one `api` process group running `/app/snailmail-api`
+  - one `sshd` process group running `/app/snailmail-sshd`
 - Operator binary: `/app/snailmail-admin`, packaged in the same image for
   one-shot `flyctl ssh console` commands
-- Deferred processes: SSH/TUI and fulfillment worker
+- Deferred processes: fulfillment worker
 - Region: `iad`
-- App Machine assumption for approval: one always-on `shared-cpu-1x` Machine
-  with 256MB RAM
+- App Machine assumption for approval: two always-on `shared-cpu-1x` Machines
+  with 256MB RAM, one for API and one for SSH/TUI
 - Database: Fly Managed Postgres cluster `snailmail-staging-pg`
 - Database plan: Managed Postgres `Basic`, Shared-2x CPU, 1GB memory
 - Database storage: 10GB provisioned storage
@@ -30,13 +33,14 @@ Expected always-on staging baseline:
 
 ```text
 API Machine, shared-cpu-1x 256MB in iad:     $1.94/month
+SSH Machine, shared-cpu-1x 256MB in iad:     $1.94/month
 Managed Postgres Basic plan:                $38.00/month
 Managed Postgres storage, 10GB at $0.28/GB: $2.80/month
 --------------------------------------------------------
-Estimated baseline:                         $42.74/month
+Estimated baseline:                         $44.68/month
 ```
 
-Budget as roughly `$43/month` before any meaningful public egress, optional
+Budget as roughly `$45/month` before any meaningful public egress, optional
 support plan, custom domain, dedicated IPv4, static egress IP, extra Machines,
 larger database storage, or non-staging services.
 
@@ -44,7 +48,7 @@ larger database storage, or non-staging services.
 
 - Creating the Managed Postgres cluster starts prorated Managed Postgres plan
   and provisioned storage billing.
-- Deploying or starting the API Machine starts prorated Machine billing.
+- Deploying or starting the API or SSH Machine starts prorated Machine billing.
 - Any future dedicated IPv4, static egress IP, custom certificate outside free
   allowance, larger Machines, or extra process group Machines would add cost.
 
@@ -55,7 +59,6 @@ cost center; the running Machine and Managed Postgres cluster are.
 
 Defer these until a later owner-approved slice:
 
-- SSH/TUI process group and public TCP service.
 - Fulfillment worker process group.
 - Lob test-mode verification secrets, unless a separate Lob smoke check is in
   scope.

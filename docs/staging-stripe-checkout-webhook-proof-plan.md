@@ -1,7 +1,8 @@
 # Staging Stripe Checkout And Webhook Proof Plan
 
 Date: 2026-05-30
-Status: blocked on staging SSH/TUI entrypoint
+Status: staging SSH/TUI entrypoint configured; operator proof requires a known
+invite-code secret
 
 This plan defines the next Web Checkout staging milestone:
 
@@ -25,12 +26,17 @@ The deployed staging app has:
   and `snailmail-worker`; and
 - one active Fly process group: `api`.
 
-The deployed staging app does not have:
+Before the platform SSH/TUI slice, the deployed staging app did not have:
 
 - an active SSH/TUI process group;
 - a TCP service for the terminal app;
 - an admin command that creates a rendered letter plus Stripe checkout; or
 - an HTTP route that creates checkout sessions.
+
+The platform SSH/TUI slice adds the `sshd` process group and TCP service. The
+remaining owner-side input for an operator proof is a known
+`SNAILMAIL_INVITE_CODES` Fly secret value. Do not print the invite code in docs,
+logs, or chat.
 
 The create-checkout path currently lives in the SSH/TUI entrypoint. The root
 `main.go` wires durable storage, Stripe payment provider selection,
@@ -59,6 +65,12 @@ Preferred path:
 - require invite/operator gating for staging SSH access; and
 - decide the staging host-key persistence posture before exposing the TCP
   service.
+
+Staging host-key persistence posture: use one always-on `sshd` Machine with
+Fly `persist_rootfs = "always"` for the `sshd` process group. The Wish host key
+is generated at `/app/.ssh/snailmail_ed25519` and persists across restarts and
+deploy updates for this proof. Move to an explicit Fly Volume or
+secret-managed host key before scaling SSH beyond one Machine.
 
 The already documented future process group in
 `docs/fly-staging-provisioning.md` is the right starting point:
@@ -96,6 +108,12 @@ SNAILMAIL_INVITE_CODES
 
 `STRIPE_SECRET_KEY` must be test mode. Do not use a live Stripe key for this
 proof.
+
+Current owner input needed before the operator can connect:
+
+```text
+Set SNAILMAIL_INVITE_CODES as a Fly secret to an owner-known invite code.
+```
 
 ## Proof Preconditions
 
@@ -318,7 +336,7 @@ Secrets exposed: no
 
 ## Coordination Request For Platform
 
-Please provide either:
+Platform should provide either:
 
 - an approved Fly deploy that enables the `sshd` process group and TCP service
   for `snailmail-staging`; or
