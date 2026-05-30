@@ -36,7 +36,8 @@ const (
 type accountFocus int
 
 const (
-	accountFocusOrders accountFocus = iota
+	accountFocusDashboard accountFocus = iota
+	accountFocusOrders
 	accountFocusRecipients
 	accountFocusOrderDetail
 	accountFocusRecipientDetail
@@ -84,6 +85,7 @@ type Model struct {
 	selectedOrder   int
 	selectedContact int
 	accountFocus    accountFocus
+	editingContact  domain.ContactID
 
 	fromName     textinput.Model
 	receiptEmail textinput.Model
@@ -301,7 +303,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 
-		if m.step == stepTo && m.recipientField == 0 && len(m.accountContacts) > 0 {
+		if m.step == stepTo && m.recipientField == 0 && m.editingContact == "" && len(m.accountContacts) > 0 {
 			switch key {
 			case "down":
 				m.moveSavedContact(1)
@@ -344,6 +346,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "u":
 				if m.accountFocus == accountFocusRecipients || m.accountFocus == accountFocusRecipientDetail {
 					m.useSelectedContactForDraft()
+					return m, nil
+				}
+			case "e":
+				if m.accountFocus == accountFocusRecipients || m.accountFocus == accountFocusRecipientDetail {
+					m.editSelectedContact()
 					return m, nil
 				}
 			case "s":
@@ -559,9 +566,13 @@ func (m *Model) statusText() string {
 	case stepFrom:
 		return prefix + "enter next • ctrl+c quit • tab next field"
 	case stepTo:
+		saveLabel := "save recipient"
+		if m.editingContact != "" {
+			saveLabel = "update recipient"
+		}
 		savePart := ""
 		if m.recipientSaveAvailable() {
-			savePart = " • ctrl+s save recipient"
+			savePart = " • ctrl+s " + saveLabel
 		}
 		if m.recipientField == 1 {
 			return prefix + "tab letter • enter newline" + savePart + " • esc back • ctrl+c quit"
@@ -571,9 +582,13 @@ func (m *Model) statusText() string {
 		}
 		return prefix + "tab address • enter address" + savePart + " • esc back • ctrl+c quit"
 	case stepAddress:
+		saveLabel := "save recipient"
+		if m.editingContact != "" {
+			saveLabel = "update recipient"
+		}
 		savePart := ""
 		if m.recipientSaveAvailable() {
-			savePart = " • ctrl+s save recipient"
+			savePart = " • ctrl+s " + saveLabel
 		}
 		return prefix + "tab next • ctrl+n next" + savePart + " • esc back • ctrl+c quit"
 	case stepBody:
@@ -657,6 +672,7 @@ func (m *Model) next() {
 			m.address.Focus()
 			return
 		}
+		m.editingContact = ""
 		m.step = stepBody
 		m.recipientField = 0
 		m.address.Blur()
@@ -807,7 +823,11 @@ func (m *Model) savedContactListText() string {
 		)
 	}
 	if m.recipientSaveAvailable() {
-		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("ctrl+s save current"))
+		label := "ctrl+s save current"
+		if m.editingContact != "" {
+			label = "ctrl+s update current"
+		}
+		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(label))
 	}
 	if m.contactStatus != "" {
 		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.contactStatus))
@@ -1112,9 +1132,20 @@ func (m *Model) accountText() string {
 		return m.widePanel("recipient detail", m.contactDetailText())
 	}
 
+	if m.compactAccount() {
+		switch m.accountFocus {
+		case accountFocusRecipients:
+			return m.widePanel("› address book", m.accountAddressBookText())
+		case accountFocusOrders:
+			return m.widePanel("› recent mail", m.mailHistoryText())
+		default:
+			return m.widePanel("› account", m.accountDashboardText())
+		}
+	}
+
 	left := lipgloss.JoinVertical(
 		lipgloss.Left,
-		m.panel("account", m.accountDashboardText()),
+		m.panel(m.accountSectionTitle("account", accountFocusDashboard), m.accountDashboardText()),
 		"",
 		m.panel(m.accountSectionTitle("address book", accountFocusRecipients), m.accountAddressBookText()),
 	)
@@ -1311,13 +1342,22 @@ func (m *Model) fulfillmentStatusLabel(view app.FulfillmentStatusView) string {
 }
 
 func (m *Model) accountDashboardText() string {
-	access := "local only"
-	if m.userID != "" {
-		access = "SSH account"
+	if m.userID == "" {
+		lines := []string{
+			m.kv("identity", "local session"),
+			m.kv("access", "compose only"),
+			m.kv("saved recipients", "SSH key required"),
+			m.kv("recent mail", "SSH key required"),
+			m.kv("autosave", "local only"),
+			"",
+			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Write works here; connect with an SSH key to keep account data."),
+		}
+		return lipgloss.JoinVertical(lipgloss.Left, lines...)
 	}
+
 	lines := []string{
 		m.kv("identity", m.accountLabel()),
-		m.kv("access", access),
+		m.kv("access", "SSH account"),
 		m.kv("invites", "not available"),
 		m.kv("saved recipients", fmt.Sprintf("%d", len(m.accountContacts))),
 		m.kv("recent mail", fmt.Sprintf("%d", len(m.accountPayments))),
@@ -1336,7 +1376,10 @@ func (m *Model) accountAddressBookText() string {
 	lines := []string{}
 	switch {
 	case m.userID == "":
-		lines = append(lines, "Connect with an SSH key to save recipients.")
+		lines = append(lines,
+			"Saved recipients need an SSH account.",
+			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Use Write locally, or reconnect with an SSH key to keep an address book."),
+		)
 	case m.contactService == nil:
 		lines = append(lines, "Address book is unavailable in this session.")
 	case len(m.accountContacts) == 0:
@@ -1371,7 +1414,7 @@ func (m *Model) accountAddressBookText() string {
 		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Fill a recipient in Write, then ctrl+s to save."))
 	}
 	if len(m.accountContacts) > 0 {
-		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("enter details • u use"))
+		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("enter details • u use • e edit"))
 	}
 	if m.contactStatus != "" {
 		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.contactStatus))
@@ -1380,15 +1423,32 @@ func (m *Model) accountAddressBookText() string {
 }
 
 func (m *Model) accountSelectedDetailText() string {
+	if m.userID == "" {
+		return m.localSessionDetailText()
+	}
 	if m.accountFocus == accountFocusRecipients {
 		return m.contactDetailText()
 	}
 	return m.orderDetailText()
 }
 
+func (m *Model) localSessionDetailText() string {
+	return lipgloss.JoinVertical(
+		lipgloss.Left,
+		m.kv("Mode", "local compose"),
+		m.kv("Saved data", "not attached"),
+		"",
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Use an SSH key to keep drafts, recipients, and order history across sessions."),
+	)
+}
+
 func (m *Model) mailHistoryText() string {
 	if m.userID == "" {
-		return "connect with an SSH key to keep account history"
+		return lipgloss.JoinVertical(
+			lipgloss.Left,
+			"Recent mail needs an SSH account.",
+			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Reconnect with an SSH key to save sent mail and checkout attempts."),
+		)
 	}
 	if len(m.accountPayments) == 0 {
 		return "No sent mail yet."
@@ -1476,6 +1536,8 @@ func (m *Model) contactDetailText() string {
 		contact.Address.String(),
 		"",
 		m.kv("Use", "u start a letter"),
+		m.kv("Edit", "e edit in Write"),
+		m.kv("Delete", "not available"),
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, lines...)
 }
@@ -1521,17 +1583,19 @@ func (m *Model) paymentAttemptLabel(payment app.PaymentStatusView) string {
 func (m *Model) accountShortcutParts() []string {
 	parts := []string{}
 	switch m.accountFocus {
+	case accountFocusDashboard:
+		parts = append(parts, "tab sections")
 	case accountFocusRecipients:
 		parts = append(parts, "tab sections")
 		if len(m.accountContacts) > 0 {
-			parts = append(parts, "up/down recipients", "enter details", "u use")
+			parts = append(parts, "up/down recipients", "enter details", "u use", "e edit")
 		}
 	case accountFocusOrderDetail:
 		parts = append(parts, "esc orders")
 	case accountFocusRecipientDetail:
 		parts = append(parts, "esc recipients")
 		if len(m.accountContacts) > 0 {
-			parts = append(parts, "u use")
+			parts = append(parts, "u use", "e edit")
 		}
 	default:
 		parts = append(parts, "tab sections")
@@ -1583,7 +1647,7 @@ func (m *Model) moveAccountFocus(delta int) {
 		m.accountFocus = accountFocusRecipients
 		return
 	}
-	focuses := []accountFocus{accountFocusOrders, accountFocusRecipients}
+	focuses := []accountFocus{accountFocusDashboard, accountFocusOrders, accountFocusRecipients}
 	current := 0
 	for i, focus := range focuses {
 		if focus == m.accountFocus {
@@ -1602,7 +1666,7 @@ func (m *Model) moveAccountSelection(delta int) {
 	switch m.accountFocus {
 	case accountFocusRecipients, accountFocusRecipientDetail:
 		m.moveSavedContact(delta)
-	default:
+	case accountFocusOrders, accountFocusOrderDetail:
 		m.moveAccountOrder(delta)
 	}
 }
@@ -1613,7 +1677,7 @@ func (m *Model) openAccountSelectionDetail() {
 		if len(m.accountContacts) > 0 {
 			m.accountFocus = accountFocusRecipientDetail
 		}
-	default:
+	case accountFocusOrders, accountFocusOrderDetail:
 		if len(m.accountPayments) > 0 {
 			m.accountFocus = accountFocusOrderDetail
 		}
@@ -1752,6 +1816,21 @@ func (m *Model) useSelectedContactForDraft() {
 	m.focusForStep()
 }
 
+func (m *Model) editSelectedContact() {
+	contact, ok := m.selectedContactEntry()
+	if !ok {
+		return
+	}
+	m.toName.SetValue(contact.Name)
+	m.address.SetValue(contact.Address.String())
+	m.editingContact = contact.ID
+	m.recipientField = 0
+	m.returnStep = stepAccount
+	m.step = stepTo
+	m.focusForStep()
+	m.contactStatus = "Editing " + contact.Name + "; ctrl+s updates."
+}
+
 func (m *Model) recipientSaveAvailable() bool {
 	return m.userID != "" && m.contactService != nil
 }
@@ -1774,6 +1853,27 @@ func (m *Model) saveCurrentRecipient() {
 		return
 	}
 	m.refreshContacts()
+	if m.editingContact != "" {
+		if contact, ok := m.findSavedRecipientExcluding(m.toName.Value(), m.address.Value(), m.editingContact); ok {
+			m.selectContact(contact.ID)
+			m.editingContact = ""
+			m.contactStatus = "Already saved as " + contact.Name + "."
+			return
+		}
+		contact, err := m.contactService.SaveContact(context.Background(), m.userID, m.editingContact, app.ContactInput{
+			Name:    m.toName.Value(),
+			Address: strings.TrimSpace(m.address.Value()),
+		})
+		if err != nil {
+			m.contactStatus = "Recipient update failed."
+			return
+		}
+		m.editingContact = ""
+		m.refreshContacts()
+		m.selectContact(contact.ID)
+		m.contactStatus = "Updated " + contact.Name + "."
+		return
+	}
 	if contact, ok := m.findSavedRecipient(m.toName.Value(), m.address.Value()); ok {
 		m.selectContact(contact.ID)
 		m.contactStatus = "Already saved " + contact.Name + "."
@@ -1790,9 +1890,16 @@ func (m *Model) saveCurrentRecipient() {
 }
 
 func (m *Model) findSavedRecipient(name, address string) (domain.Contact, bool) {
+	return m.findSavedRecipientExcluding(name, address, "")
+}
+
+func (m *Model) findSavedRecipientExcluding(name, address string, exclude domain.ContactID) (domain.Contact, bool) {
 	name = strings.TrimSpace(name)
 	normalizedAddress := domain.NewAddress(address).String()
 	for _, contact := range m.accountContacts {
+		if contact.ID == exclude {
+			continue
+		}
 		if strings.EqualFold(strings.TrimSpace(contact.Name), name) &&
 			strings.EqualFold(contact.Address.String(), normalizedAddress) {
 			return contact, true
@@ -1908,6 +2015,8 @@ func (m *Model) contextBar() string {
 func (m *Model) breadcrumbs() string {
 	if m.step == stepAccount {
 		switch m.accountFocus {
+		case accountFocusDashboard:
+			return strings.Join([]string{"account", "dashboard"}, " / ")
 		case accountFocusRecipients:
 			return strings.Join([]string{"account", "address book"}, " / ")
 		case accountFocusOrderDetail:
@@ -2319,7 +2428,7 @@ func (m *Model) refreshAccount() {
 		m.accountMail = nil
 		m.accountContacts = nil
 		m.accountStatus = "local session"
-		m.accountFocus = accountFocusOrders
+		m.accountFocus = accountFocusDashboard
 		return
 	}
 
@@ -2376,6 +2485,7 @@ func (m *Model) refreshContacts() {
 func (m *Model) openAccount() {
 	if m.step != stepAccount {
 		m.returnStep = m.step
+		m.accountFocus = accountFocusDashboard
 	}
 	m.blurInputs()
 	m.refreshAccount()
@@ -2416,6 +2526,7 @@ func (m *Model) startFreshDraft() {
 	m.checkoutStatus = ""
 	m.fulfillStatus = ""
 	m.contactStatus = ""
+	m.editingContact = ""
 	m.autosaveStatus = ""
 	m.returnStep = stepWelcome
 }
@@ -2534,6 +2645,10 @@ func osc8Link(url, label string) string {
 
 func (m *Model) compactPreview() bool {
 	return m.height > 0 && m.height < 28
+}
+
+func (m *Model) compactAccount() bool {
+	return m.appWidth() < 62
 }
 
 func (m *Model) previewStatusPrefix() string {
@@ -2673,6 +2788,7 @@ func (m *Model) back() {
 		}
 		m.step = stepFrom
 		m.senderField = 1
+		m.editingContact = ""
 		m.toName.Blur()
 		m.receiptEmail.Focus()
 	case stepAddress:

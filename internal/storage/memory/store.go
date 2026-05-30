@@ -1009,6 +1009,24 @@ func (s *Store) GetMailOrderByIdempotencyKey(ctx context.Context, userID domain.
 	return s.mailOrders[id], nil
 }
 
+func (s *Store) GetMailOrderByArtifact(ctx context.Context, userID domain.UserID, letterID domain.LetterID, artifactID domain.RenderedArtifactID) (domain.MailOrder, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.MailOrder{}, err
+	}
+	if userID == "" || letterID == "" || artifactID == "" {
+		return domain.MailOrder{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	id, ok := s.mailOrderByArtifact[mailOrderArtifactKey(userID, letterID, artifactID)]
+	if !ok {
+		return domain.MailOrder{}, storage.ErrNotFound
+	}
+	return s.mailOrders[id], nil
+}
+
 func (s *Store) ListMailOrders(ctx context.Context, userID domain.UserID) ([]domain.MailOrder, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

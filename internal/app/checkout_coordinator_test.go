@@ -45,6 +45,23 @@ func TestCheckoutCoordinatorCreatesTokenBeforeProviderSession(t *testing.T) {
 			if resolution.Payment.CheckoutURL != "" {
 				t.Fatalf("payment checkout url should not be filled before provider create: %q", resolution.Payment.CheckoutURL)
 			}
+			orders, err := store.ListMailOrders(ctx, user.ID)
+			if err != nil {
+				t.Fatalf("list mail orders before provider create: %v", err)
+			}
+			if len(orders) != 1 {
+				t.Fatalf("mail order count before provider create = %d, want 1", len(orders))
+			}
+			attempts, err := store.ListPaymentAttemptsByOrder(ctx, orders[0].ID)
+			if err != nil {
+				t.Fatalf("list payment attempts before provider create: %v", err)
+			}
+			if len(attempts) != 1 {
+				t.Fatalf("attempt count before provider create = %d, want 1", len(attempts))
+			}
+			if attempts[0].CheckoutURL != "" || attempts[0].ProviderCheckoutSessionID != "" || !strings.HasPrefix(attempts[0].ProviderIntentID, "pending_checkout_") {
+				t.Fatalf("pre-provider attempt = %#v", attempts[0])
+			}
 		},
 	}
 	coordinator := NewCheckoutCoordinator(store, DefaultPricingPolicy(), provider, links, PaymentProviderStripe)
@@ -77,6 +94,23 @@ func TestCheckoutCoordinatorCreatesTokenBeforeProviderSession(t *testing.T) {
 	}
 	if stored.CheckoutURL != "https://checkout.stripe.test/pay/cs_test_coordinator" {
 		t.Fatalf("stored checkout url = %q", stored.CheckoutURL)
+	}
+	order, err := store.GetMailOrderByArtifact(ctx, user.ID, stored.LetterID, stored.ArtifactID)
+	if err != nil {
+		t.Fatalf("get dual-write mail order: %v", err)
+	}
+	if order.Status != domain.MailOrderPaymentRequired || order.CurrentAttemptID == "" {
+		t.Fatalf("mail order payment state = %#v", order)
+	}
+	attempts, err := store.ListPaymentAttemptsByOrder(ctx, order.ID)
+	if err != nil {
+		t.Fatalf("list dual-write attempts: %v", err)
+	}
+	if len(attempts) != 1 {
+		t.Fatalf("dual-write attempt count = %d, want 1", len(attempts))
+	}
+	if attempts[0].ProviderIntentID != "cs_test_coordinator" || attempts[0].ProviderCheckoutSessionID != "cs_test_coordinator" || attempts[0].CheckoutURL != stored.CheckoutURL {
+		t.Fatalf("dual-write attempt refs = %#v", attempts[0])
 	}
 	link, err := store.GetCheckoutLinkByPaymentIntent(ctx, stored.ID)
 	if err != nil {
@@ -239,6 +273,26 @@ func TestCheckoutServiceRetryCreatesNewAttemptForCanceledPayment(t *testing.T) {
 	}
 	if oldLink.Status != domain.CheckoutLinkExpired {
 		t.Fatalf("old link status = %s, want expired", oldLink.Status)
+	}
+	order, err := store.GetMailOrderByArtifact(ctx, user.ID, first.StoredPaymentIntent.LetterID, first.StoredPaymentIntent.ArtifactID)
+	if err != nil {
+		t.Fatalf("get retry mail order: %v", err)
+	}
+	attempts, err := store.ListPaymentAttemptsByOrder(ctx, order.ID)
+	if err != nil {
+		t.Fatalf("list retry attempts: %v", err)
+	}
+	if len(attempts) != 2 {
+		t.Fatalf("retry attempt count = %d, want 2", len(attempts))
+	}
+	if attempts[0].Status != domain.PaymentAttemptSuperseded || attempts[0].SupersededByAttemptID != attempts[1].ID {
+		t.Fatalf("first dual-write attempt = %#v", attempts[0])
+	}
+	if attempts[1].RetryOfAttemptID != attempts[0].ID || attempts[1].ProviderCheckoutSessionID != "cs_test_retry" {
+		t.Fatalf("retry dual-write attempt = %#v", attempts[1])
+	}
+	if order.CurrentAttemptID != attempts[1].ID {
+		t.Fatalf("order current attempt = %s, want %s", order.CurrentAttemptID, attempts[1].ID)
 	}
 }
 

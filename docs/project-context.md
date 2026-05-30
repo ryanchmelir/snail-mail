@@ -394,6 +394,23 @@ Slice 7E: order/payment-attempt schema foundation.
 - Kept checkout, webhook, TUI, and fulfillment runtime paths on legacy
   `payment_intents`; no behavior has flipped to the new tables yet.
 
+Slice 7F: order/payment-attempt dual-write foundation.
+
+- Checkout creation now dual-writes a `MailOrder` plus `PaymentAttempt` beside
+  the legacy `payment_intents` row. In the Stripe coordinator path, the attempt
+  exists before provider Session creation and is filled with provider
+  references after Stripe responds.
+- Retry continues through `CheckoutService.RetryPaymentIntentForUser` and now
+  creates the next payment attempt under the same mail order while marking the
+  previous unpaid attempt `superseded`.
+- Stripe webhook ingestion still records legacy payment events and updates
+  legacy payment intents first, then syncs provider references and paid,
+  processing, failed, canceled, or expired state to the matching payment
+  attempt and order rollup.
+- TUI/API payment reads, `/pay/{token}` lookup, checkout links, payment events,
+  and fulfillment still use legacy `payment_intents`; no read model has flipped
+  to the new order/attempt tables yet.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
@@ -417,8 +434,14 @@ false promises:
   `ContactService.SaveFromDraft`, Account shows the durable address book, and
   saved recipients can be applied from compose or reused from Account. There is
   visible list windowing for over-capacity address books. Repeated saves of the
-  same normalized recipient are treated as already saved in the TUI. There is
-  still no edit/delete/merge flow for stale contacts.
+  same normalized recipient are treated as already saved in the TUI. Account can
+  edit a selected recipient through `ContactService.SaveContact` with the
+  existing contact ID. Delete is intentionally not wired yet because there is no
+  app/storage delete boundary; the missing contract is
+  `ContactService.DeleteContact(ctx, userID, contactID)` backed by
+  `storage.Store.DeleteContact(ctx, userID, contactID)`, memory/Postgres
+  implementations, and storage/app contract tests that enforce user ownership
+  and idempotent not-found behavior.
 - Manual QA: use `docs/tui-account-manual-qa.md` for Account, order detail,
   payment action, and address-book verification.
 - Address validation: the recipient panel promises validation before payment,
@@ -431,8 +454,9 @@ false promises:
   orders. The TUI calls the app retry boundary only; provider and storage
   details stay outside the terminal layer. Retry history is now grouped into an
   app read model over payment rows. The explicit order and payment-attempt
-  schema foundation exists, but runtime reads still use the legacy grouping
-  until backfill/dual-write is implemented.
+  schema foundation now dual-writes new checkout, retry, and webhook traffic,
+  but runtime reads still use the legacy grouping until historical backfill and
+  read-model flip are implemented.
 - Checkout URL UX: the TUI now presents first-party short URLs backed by
   token-specific Stripe return URLs, uses optional OSC 52 copy and OSC 8
   hyperlink enhancements, and keeps raw provider URLs behind an explicit
@@ -476,8 +500,9 @@ Current downstream role split:
 - Keep checkout orchestration focused on the bridge and retry attempt model;
   account/receipt history can consume the checkout attempt read model later
   without expanding `/pay/{token}` into a full website.
-- Backfill and dual-write the explicit order/payment-attempt schema before
-  hardening account/receipt history.
+- Backfill historical legacy payment rows and then flip payment status,
+  checkout-link, account, and fulfillment reads to the explicit
+  order/payment-attempt model before hardening account/receipt history.
 - Keep extending TUI final-send/status surfaces through app read models only;
   do not add storage or provider calls to the TUI.
 - Add address validation/correction before payment or fulfillment.

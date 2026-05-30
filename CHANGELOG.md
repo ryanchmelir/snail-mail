@@ -192,6 +192,9 @@
 - Added windowed Account and saved-recipient lists so the selected row stays
   visible beyond four items, and repeated recipient saves now surface
   `Already saved` instead of creating duplicate address-book rows.
+- Added Account saved-recipient edit flow through `ContactService.SaveContact`
+  updates, local-session Account copy, compact narrow-terminal Account focus,
+  and documented the missing contact-delete app/storage contract.
 - Added first-party checkout-link and fulfillment variables to `.env.example`
   so local setup matches the new runtime surfaces.
 - Added `app.CheckoutCoordinator` for the persistent Stripe checkout path so a
@@ -225,6 +228,12 @@
 - Added `domain.MailOrder`, `domain.PaymentAttempt`, storage methods, memory
   and Postgres implementations, and shared store contract tests for the new
   schema foundation.
+- Added checkout/webhook dual-write for new `MailOrder` and `PaymentAttempt`
+  records while keeping legacy `payment_intents` as the active TUI/API read
+  model.
+- Added order/attempt sync coverage for pre-provider Stripe Checkout creation,
+  retry supersession, paid webhook rollup, duplicate webhook idempotency, and
+  expired Checkout Sessions.
 - Added TUI payment status refresh/polling after checkout creation, including
   paid, processing, failed, canceled, and waiting copy.
 - Added TUI resume behavior for the latest open hosted Checkout when a known

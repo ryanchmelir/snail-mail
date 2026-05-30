@@ -1074,6 +1074,19 @@ func (s *Store) GetMailOrderByIdempotencyKey(ctx context.Context, userID domain.
 	`, userID, idempotencyKey)
 }
 
+func (s *Store) GetMailOrderByArtifact(ctx context.Context, userID domain.UserID, letterID domain.LetterID, artifactID domain.RenderedArtifactID) (domain.MailOrder, error) {
+	if userID == "" || letterID == "" || artifactID == "" {
+		return domain.MailOrder{}, storage.ErrInvalidArgument
+	}
+	return s.getMailOrder(ctx, `
+		SELECT `+mailOrderSelectColumns+`
+		FROM mail_orders
+		WHERE user_id = $1
+		  AND letter_id = $2
+		  AND rendered_artifact_id = $3
+	`, userID, letterID, artifactID)
+}
+
 func (s *Store) ListMailOrders(ctx context.Context, userID domain.UserID) ([]domain.MailOrder, error) {
 	if userID == "" {
 		return nil, storage.ErrInvalidArgument

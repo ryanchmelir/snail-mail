@@ -124,6 +124,9 @@ func (s *CheckoutService) CreatePaymentIntentForUser(ctx context.Context, userID
 		if existing.ArtifactHash != review.Preview.Artifact.ContentHash || existing.AmountCents != review.Quote.Total.Cents {
 			return CheckoutReview{}, storage.ErrConflict
 		}
+		if _, _, err := syncPaymentAttemptForIntent(ctx, s.store, existing, paymentAttemptSyncOptions{}); err != nil {
+			return CheckoutReview{}, err
+		}
 		checkoutReview := checkoutReviewFromStored(review, existing)
 		s.attachCheckoutPresentation(ctx, &checkoutReview, existing, time.Time{})
 		return checkoutReview, nil
@@ -173,11 +176,17 @@ func (s *CheckoutService) CreatePaymentIntentForUser(ctx context.Context, userID
 		if errors.Is(err, storage.ErrConflict) {
 			existing, getErr := s.store.GetPaymentIntentByIdempotencyKey(ctx, userID, idempotencyKey)
 			if getErr == nil && existing.ArtifactHash == artifact.ContentHash && existing.AmountCents == review.Quote.Total.Cents {
+				if _, _, err := syncPaymentAttemptForIntent(ctx, s.store, existing, paymentAttemptSyncOptions{}); err != nil {
+					return CheckoutReview{}, err
+				}
 				checkoutReview := checkoutReviewFromStored(review, existing)
 				s.attachCheckoutPresentation(ctx, &checkoutReview, existing, time.Time{})
 				return checkoutReview, nil
 			}
 		}
+		return CheckoutReview{}, err
+	}
+	if _, _, err := syncPaymentAttemptForIntent(ctx, s.store, stored, paymentAttemptSyncOptions{ExpiresAt: providerIntent.CheckoutExpiresAt}); err != nil {
 		return CheckoutReview{}, err
 	}
 
