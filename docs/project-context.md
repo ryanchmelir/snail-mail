@@ -764,6 +764,27 @@ Slice 7O: staging Stripe webhook endpoint configured.
 - Web Checkout should rerun the SSH/TUI proof with a fresh checkout; the
   previous completed Checkout happened before the endpoint existed.
 
+Slice 7P: staging Stripe checkout/webhook proof success.
+
+- Preserved
+  `docs/staging-stripe-checkout-webhook-proof-success-2026-05-30.md`.
+- Reran the public SSH/TUI proof after Platform configured the Stripe
+  test-mode webhook endpoint and updated Fly `STRIPE_WEBHOOK_SECRET`.
+- The TUI created a fresh first-party `/pay/<redacted-token>` link; the link
+  redirected to Stripe Checkout; Stripe test Checkout completed as paid; the
+  first-party success return page showed `Payment Received`.
+- The app recorded signed Stripe webhook events for
+  `checkout.session.completed` and `payment_intent.succeeded`, the legacy
+  payment intent converged to `succeeded`, and the dual-write payment attempt
+  and order converged to `paid`.
+- TUI refresh showed `Payment received` / `Payment: paid`, and reopening the
+  first-party `/pay` token returned the paid page with `Cache-Control:
+  no-store` instead of redirecting to Stripe.
+- The order/attempt backfill dry-run scanned two payment rows, found existing
+  order/attempt rows for both, and reported zero issues.
+- No `--apply` command was run, no payment read model was flipped, no `/pay`
+  behavior was changed, and fulfillment/live sends stayed disabled.
+
 Slice P1: platform staging/release foundation.
 
 - Added `docs/staging-release-foundation.md` as the minimum staging target and
