@@ -729,6 +729,26 @@ Slice 7M: staging Stripe checkout/webhook proof blocked on private SSH command.
 - No Stripe checkout was created, no `--apply` command was run, no payment read
   model was flipped, and `/pay` behavior was not changed.
 
+Slice 7N: staging Stripe checkout/webhook proof rerun.
+
+- Preserved
+  `docs/staging-stripe-checkout-webhook-proof-rerun-2026-05-30.md`.
+- Public SSH now reaches the Go/Wish TUI through
+  `snailmail-staging.fly.dev:23234`; the TUI created a first-party
+  `/pay/<redacted-token>` short checkout link.
+- The first-party `/pay` link redirected to Stripe Checkout and a Stripe test
+  card completed the Checkout Session. Stripe reported the session as
+  `complete` and `paid`.
+- The proof stopped before acceptance because the expected Stripe test-mode
+  webhook endpoint `https://snailmail-staging.fly.dev/webhooks/stripe` was not
+  configured in the Stripe account. App state therefore stayed
+  `requires_action`/`open`, and no payment events were recorded.
+- The order/attempt backfill dry-run scanned the one checkout row and reported
+  zero issues, but paid-state behavior remains unaccepted until webhook delivery
+  is configured and rerun.
+- No `--apply` command was run, no payment read model was flipped, no `/pay`
+  behavior was changed, and fulfillment/live sends stayed disabled.
+
 Slice P1: platform staging/release foundation.
 
 - Added `docs/staging-release-foundation.md` as the minimum staging target and

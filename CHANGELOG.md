@@ -4,6 +4,10 @@
 
 ### Added
 
+- Added a redacted Fly staging Stripe checkout/webhook proof rerun report:
+  public SSH, first-party `/pay` redirect, and Stripe test Checkout succeeded,
+  but the proof stopped because the expected staging Stripe webhook endpoint is
+  not configured in the Stripe account.
 - Added aggregate address-validation usage observability over durable snapshots,
   plus `app.AddressValidationUsageService` and
   `snailmail-admin address validations usage` for provider/purpose/outcome
