@@ -1,10 +1,14 @@
 # Fly Staging Cost Note
 
 Date: 2026-05-30
-Status: owner approval checkpoint; no resources created.
+Status: full Fly architecture accepted; no resources created.
 
 This note estimates the exact proposed Fly staging footprint before anyone runs
 provisioning.
+
+Architecture decision update: Option A, full Fly, is accepted. Managed Postgres
+is approved despite the higher price floor. This note remains for cost
+transparency, not for provider selection.
 
 ## Proposed Footprint
 
@@ -61,13 +65,13 @@ Defer these until a later owner-approved slice:
 - Always-on API after the dry-run window, if the owner wants to pause staging
   between verification windows.
 
-## Cheaper Fallback
+## Rejected Cheaper Option
 
-If roughly `$43/month` is too high for this novelty-stage checkpoint, use an
-owner-approved single-node unmanaged Fly Postgres staging database instead of
-Fly Managed Postgres.
+Before the architecture decision, the cheaper Fly-only alternative was a
+single-node unmanaged Fly Postgres staging database. That option is not approved
+for this launch path.
 
-Expected fallback shape:
+Historical estimate:
 
 - Keep the same `snailmail-staging` API app and one `shared-cpu-1x` 256MB API
   Machine.
@@ -75,13 +79,12 @@ Expected fallback shape:
   cluster in `iad`.
 - Budget roughly `$2/month` for the single-node dev database Machine plus
   `$1.50/month` for a 10GB volume, plus the API Machine at `$1.94/month`.
-- Expected fallback baseline: roughly `$5.50/month`, before snapshots,
+- Historical cheaper baseline: roughly `$5.50/month`, before snapshots,
   bandwidth, and optional extras.
 
 Tradeoff: unmanaged Fly Postgres is explicitly unsupported by Fly.io Support and
-puts backup, restore, upgrade, and disaster-recovery responsibility on us. It
-can unblock Web Checkout's dry-run if the owner accepts that staging risk, but
-it should not become the production database path.
+puts backup, restore, upgrade, and disaster-recovery responsibility on us. It is
+not the accepted staging or production path after the full-Fly decision.
 
 ## Pricing Sources
 

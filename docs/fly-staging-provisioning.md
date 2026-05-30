@@ -1,16 +1,21 @@
-# Fly Staging Provisioning Proposal
+# Fly Staging Provisioning Runbook
 
 Date: 2026-05-30
-Status: proposal only; no Fly apps, databases, deploys, or secrets were
-created.
+Status: full Fly architecture accepted; provisioning commands are prepared but
+not executed.
 
 This is the concrete provisioning slice for the minimum Fly staging lane
 described in `docs/staging-release-foundation.md`.
 
-Review `docs/fly-staging-cost-note.md` before provisioning. It estimates the
-current proposed baseline at roughly `$43/month`, mostly from Managed Postgres,
-and names the cheaper unmanaged Postgres fallback if that is too high for this
-stage.
+Architecture decision: Option A, full Fly, is accepted. Fly remains the compute
+platform, Fly Managed Postgres is the staging database, and staging stays the
+smaller instance of the intended production architecture. Do not pivot this
+launch path to DigitalOcean, external Postgres, Railway, Render, Supabase, a
+VPS, or unmanaged Fly Postgres.
+
+Review `docs/fly-staging-cost-note.md` before provisioning. It preserves the
+cost estimate for transparency, but it is no longer an architecture selection
+document.
 
 The first target is Web Checkout's real staging dry-run. It intentionally does
 not enable fulfillment, does not start a worker loop, does not run
@@ -18,37 +23,40 @@ not enable fulfillment, does not start a worker loop, does not run
 
 ## Stop Line
 
-Stop and get owner approval before running any command that creates or pays for
-infrastructure:
+The architecture is approved, but execution is not automatic. Stop until the
+owner explicitly asks you to run provisioning commands.
+
+Do not run any of these without that explicit execution request:
 
 - `flyctl apps create`
-- `flyctl launch` without `--no-create`
 - `flyctl deploy`
 - `flyctl mpg create`
-- `flyctl postgres create`
 - `flyctl mpg attach` or any command that sets a database URL secret
 - `flyctl secrets set` with real secret values
 - `flyctl scale count` when it starts paid Machines
+- `flyctl scale vm` when it changes a running paid Machine
 
-The commands below are the proposed runbook. They were not executed in this
-slice.
+No provisioning, deploy, secret, backup, `--apply`, read-model flip,
+fulfillment enablement, or worker-loop command was executed in this slice.
 
-## Proposed Names
+## Accepted Names
 
-Use these exact names unless the Fly organization reports a global name
+Use these exact values unless the owner reports a global name or org
 collision:
 
+- Fly org slug: `personal`
 - Fly app: `snailmail-staging`
 - Fly Managed Postgres cluster: `snailmail-staging-pg`
 - Primary region: `iad`
 - Public staging URL: `https://snailmail-staging.fly.dev`
 - Database secret name attached to the app: `SNAILMAIL_DATABASE_URL`
 
-If any name is unavailable, stop and ask the owner to approve the replacement
-name, then update `deploy/fly/staging/fly.toml` and this document in the same
+Read-only discovery on 2026-05-30 returned the available Fly org slug
+`personal`. If the owner wants a different org, stop before provisioning and
+update `FLY_ORG`, `deploy/fly/staging/fly.toml`, and this document in the same
 change.
 
-## Checked-In Proposal Files
+## Checked-In Staging Files
 
 - `deploy/fly/staging/fly.toml`
 - `deploy/fly/staging/Dockerfile`
@@ -114,16 +122,20 @@ Future SSH/TUI process-group proposal, not active in the checked-in
 Do not add the `sshd` process group before accepting that a deploy will create
 at least one SSH Machine for that process group.
 
-## Owner-Approved Provisioning Commands
+## Owner-Run Provisioning Commands
 
-Set the owner-approved organization first:
+Set the accepted staging values:
 
 ```bash
-export FLY_ORG="<owner-approved-org>"
+export FLY_ORG="personal"
 export FLY_REGION="iad"
 export FLY_APP="snailmail-staging"
 export FLY_MPG_NAME="snailmail-staging-pg"
 ```
+
+Before provisioning, make sure `flyctl mpg create --help` lists
+`--pg-major-version` and `flyctl mpg backup --help` lists backup commands. If
+not, upgrade `flyctl` before continuing.
 
 Create the app:
 
@@ -131,7 +143,7 @@ Create the app:
 flyctl apps create "$FLY_APP" --org "$FLY_ORG"
 ```
 
-Create the smallest owner-approved Managed Postgres cluster:
+Create the approved Fly Managed Postgres cluster:
 
 ```bash
 flyctl mpg create \
@@ -143,15 +155,17 @@ flyctl mpg create \
   --volume-size 10
 ```
 
-Managed Postgres is paid infrastructure. If the installed `flyctl` does not
-support these flags, stop, upgrade `flyctl`, or have the owner create the
-cluster in the Fly dashboard. Do not silently switch to unmanaged Postgres.
+Managed Postgres is paid infrastructure. If the CLI cannot create a Basic MPG
+cluster, stop and resolve the CLI/account issue. Do not switch to unmanaged
+Postgres or another provider.
 
 Attach the cluster to the app using the app's expected database env var name:
 
 ```bash
-flyctl mpg list --org "$FLY_ORG"
-flyctl mpg attach "<cluster-id-for-snailmail-staging-pg>" \
+flyctl mpg list --org "$FLY_ORG" --json
+export FLY_MPG_CLUSTER_ID="<cluster-id-for-snailmail-staging-pg>"
+
+flyctl mpg attach "$FLY_MPG_CLUSTER_ID" \
   -a "$FLY_APP" \
   --variable-name SNAILMAIL_DATABASE_URL
 ```
@@ -161,8 +175,8 @@ not print or copy its value.
 
 ## Secrets To Set
 
-Set names only in docs. Use Fly secrets or an owner-approved secret manager for
-values.
+Set names only in docs and chat. Put values only in Fly secrets or an
+owner-approved secret manager.
 
 Required for Web Checkout staging:
 
@@ -211,7 +225,8 @@ database attachment. Do not paste the database URL into shell history.
 
 ## Deploy Commands
 
-Deploy only after owner approval and after secrets are staged:
+Deploy only after the owner explicitly asks to run provisioning and after
+secrets are staged:
 
 ```bash
 flyctl deploy \
@@ -240,15 +255,15 @@ Do not scale or add `sshd` or `worker` in this slice.
 
 ## Backup/Snapshot Capture
 
-Preferred source: Fly Managed Postgres backup for
-`snailmail-staging-pg`.
+Backup source: Fly Managed Postgres backup for `snailmail-staging-pg`.
 
 Capture a full backup before any Web Checkout dry-run that may later inform an
 apply decision:
 
 ```bash
-flyctl mpg backup create "<cluster-id-for-snailmail-staging-pg>" --type full
-flyctl mpg backup list "<cluster-id-for-snailmail-staging-pg>" --json
+flyctl mpg backup create "$FLY_MPG_CLUSTER_ID" --type full
+flyctl mpg backup list "$FLY_MPG_CLUSTER_ID" --json
+export FLY_MPG_BACKUP_ID="<backup-id-from-list-output>"
 ```
 
 Record the resulting backup ID in
@@ -259,15 +274,9 @@ Backup/snapshot source: Fly Managed Postgres cluster snailmail-staging-pg
 Backup/snapshot ID: <redacted-or-private-backup-id>
 ```
 
-If the installed `flyctl` does not have `flyctl mpg backup`, use the Fly
-dashboard or upgrade `flyctl`. For an owner-approved unmanaged Fly Postgres
-fallback only, use:
-
-```bash
-flyctl postgres backup create -a <staging-postgres-app> \
-  --name order-attempt-backfill-$(date -u +%Y%m%dT%H%M%SZ)
-flyctl postgres backup list -a <staging-postgres-app>
-```
+If the installed `flyctl` does not have `flyctl mpg backup`, upgrade `flyctl`
+or capture the backup from the Fly Managed Postgres dashboard. Do not switch to
+unmanaged Fly Postgres.
 
 Do not proceed to the dry-run without a restorable backup/snapshot source and a
 recorded ID.
@@ -291,7 +300,7 @@ deploying:
 docker build -f deploy/fly/staging/Dockerfile .
 ```
 
-After owner-approved provisioning and deploy, these commands are read-only or
+After provisioning and deploy, these commands are read-only or
 no-op with respect to app data and mail:
 
 ```bash
@@ -307,6 +316,25 @@ flyctl ssh console -a "$FLY_APP" --process-group api \
 The first command verifies the deployed API. The second verifies the admin
 binary without opening storage. The third verifies Postgres connectivity through
 a read-only admin list command while keeping fulfillment disabled.
+
+## Web Checkout Dry-Run Handoff Values
+
+Use these values in the Web Checkout staging dry-run handoff:
+
+```text
+FLY_ORG=personal
+FLY_REGION=iad
+FLY_APP=snailmail-staging
+FLY_MPG_NAME=snailmail-staging-pg
+FLY_MPG_CLUSTER_ID=<cluster-id-from-fly-mpg-list>
+FLY_MPG_BACKUP_ID=<backup-id-from-fly-mpg-backup-list>
+SNAILMAIL_PUBLIC_BASE_URL=https://snailmail-staging.fly.dev
+SNAILMAIL_DATABASE_URL source=Fly app secret set by flyctl mpg attach
+Admin command path=flyctl ssh console -a snailmail-staging --process-group api
+```
+
+The dry-run record must also include the exact deployed git commit or image
+release ID, the backup ID, and the redacted command output.
 
 ## Web Checkout Dry-Run Command Path
 

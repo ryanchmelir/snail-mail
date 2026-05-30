@@ -1,8 +1,8 @@
 # Staging Release Foundation
 
 Date: 2026-05-30
-Status: target recommended; real staging target not yet provisioned or
-discoverable from this repository/session.
+Status: full Fly architecture accepted; real staging target not yet
+provisioned.
 
 This is the minimum staging and release lane needed to unblock Web Checkout's
 real order/payment-attempt backfill dry-run while keeping live mail and other
@@ -11,13 +11,17 @@ irreversible behavior blocked.
 This document does not approve a production-like apply, read-model flip, live
 fulfillment worker, or live Lob send.
 
-## Target Recommendation
+## Target Decision
 
 Use Fly.io for the first real staging lane, matching the deployment direction in
-`docs/project-context.md`.
+`docs/project-context.md`. Architecture decision update: Option A, full Fly, is
+accepted. Fly remains the compute platform, Fly Managed Postgres is accepted,
+and staging stays the smaller instance of the intended production architecture.
+Do not pivot this launch path to DigitalOcean, external Postgres, Railway,
+Render, Supabase, a VPS, or unmanaged Fly Postgres.
 
-The concrete Fly provisioning proposal lives in
-`docs/fly-staging-provisioning.md`. It includes the proposed app names,
+The concrete Fly provisioning runbook lives in
+`docs/fly-staging-provisioning.md`. It includes the accepted app names,
 checked-in staging `fly.toml`, Docker build file, Postgres attachment steps,
 secret names, backup commands, and no-op verification commands.
 Review `docs/fly-staging-cost-note.md` before provisioning so the owner accepts
@@ -33,7 +37,7 @@ Smallest reasonable staging target:
     staging sessions.
   - Worker/admin process: not always-on for the first Web Checkout dry-run;
     use one-shot operator commands from the staging environment.
-- One durable staging Postgres database, preferably managed, with backup or
+- One durable Fly Managed Postgres staging database with backup or
   point-in-time restore support.
 - Central logs with retention for API, SSH, and any one-shot worker/admin runs.
 
@@ -45,7 +49,7 @@ No external resources were created for this slice.
 
 ## Discovery On 2026-05-30
 
-Current `main` has:
+Initial discovery before the platform branch had:
 
 - no `fly.toml`, Render, Railway, Supabase, Kubernetes, or deployment config;
 - no committed `.env.staging` or staging secret template;
@@ -56,6 +60,10 @@ Current `main` has:
 - authenticated `flyctl`, but `flyctl apps list` returned no apps;
 - authenticated or installed Supabase CLI, but no linked/listed project.
 
+Current `main` now has the accepted Fly staging proposal files under
+`deploy/fly/staging/`, but no real Fly app, Managed Postgres cluster, secrets,
+backup, or deploy has been created.
+
 The real staging dry-run remains blocked on owner-side environment inputs, not
 on the backfill command itself.
 
@@ -63,7 +71,7 @@ on the backfill command itself.
 
 Before Web Checkout can run the real staging dry-run, an owner must provide:
 
-- Fly organization and staging app names, or an approved non-Fly staging target.
+- the execution request to provision the accepted Fly staging target;
 - The staging Postgres database target, exposed as one of:
   - `SNAILMAIL_DATABASE_URL` available only inside the staging environment, or
   - an in-environment command path that can run `snailmail-admin` without
@@ -282,12 +290,12 @@ database and call it staging.
 Before any dry-run that may later inform an apply decision, capture a restorable
 backup/snapshot of the staging database.
 
-For unmanaged Fly Postgres, the currently installed CLI exposes:
+For accepted Fly Managed Postgres, capture the backup with:
 
 ```bash
-flyctl postgres backup create -a <staging-postgres-app> \
-  --name order-attempt-backfill-$(date -u +%Y%m%dT%H%M%SZ)
-flyctl postgres backup list -a <staging-postgres-app>
+flyctl mpg backup create "$FLY_MPG_CLUSTER_ID" --type full
+flyctl mpg backup list "$FLY_MPG_CLUSTER_ID" --json
+export FLY_MPG_BACKUP_ID="<backup-id-from-list-output>"
 ```
 
 Record the resulting backup name/id or provider snapshot id in a private run
@@ -358,7 +366,8 @@ No real staging target exists yet from this branch's point of view.
 
 Missing owner-side inputs:
 
-- staging Fly app or approved alternate target;
+- owner execution request for the accepted Fly staging target;
+- staging Fly app;
 - staging Postgres URL or in-environment admin command path;
 - staging backup/snapshot source and id;
 - staging Stripe test secrets and webhook secret;
