@@ -69,6 +69,12 @@
 - Updated the staging alert-routing record after Platform configured the
   integrated staging API webhook target and Fulfillment reran the smoke with
   fulfillment disabled, live sends disabled, and worker loop disabled.
+- Added `docs/fulfillment-fake-provider-paid-letter-preflight-plan-2026-05-30.md`
+  to define the exact-release staging plan for a fake-provider paid-letter
+  fulfillment pass after Stripe webhook paid-state proof, including guard
+  checks, existing admin inspection commands, the missing paid
+  order/artifact-detail evidence, one-shot fake worker scope, and remaining
+  Lob live-send blockers.
 
 ### Changed
 
