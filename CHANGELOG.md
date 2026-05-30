@@ -260,6 +260,8 @@
 - Added an operator rollout checklist for staging the order/attempt backfill,
   including dry-run report interpretation, apply gates, and stop-the-line
   mismatch codes.
+- Preserved a staging-like Postgres dry-run report for the order/attempt
+  backfill without running `--apply` or flipping read models.
 - Added TUI payment status refresh/polling after checkout creation, including
   paid, processing, failed, canceled, and waiting copy.
 - Added TUI resume behavior for the latest open hosted Checkout when a known
