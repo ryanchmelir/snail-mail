@@ -282,20 +282,34 @@ func TestTabAdvancesFromTextareaSteps(t *testing.T) {
 	}
 }
 
-func TestCtrlSFromPreviewTransitionsToReview(t *testing.T) {
+func TestEnterFromPreviewTransitionsToReview(t *testing.T) {
 	m := newTestModel()
 	m.step = stepPreview
 	fillCompleteDraft(m)
 
-	cmd := updateForTest(t, m, controlKey(tea.KeyCtrlS))
+	cmd := updateForTest(t, m, controlKey(tea.KeyEnter))
 	if isQuitCmd(cmd) {
-		t.Fatal("ctrl+s should transition to review without quitting")
+		t.Fatal("enter should transition to review without quitting")
 	}
 	if m.step != stepReview {
-		t.Fatalf("step after ctrl+s = %v, want %v", m.step, stepReview)
+		t.Fatalf("step after enter = %v, want %v", m.step, stepReview)
 	}
 	if view := m.View(); !strings.Contains(view, "Review") || !strings.Contains(view, "Price:") {
 		t.Fatalf("review view missing summary: %q", view)
+	}
+}
+
+func TestCtrlSFromPreviewDoesNotProgress(t *testing.T) {
+	m := newTestModel()
+	m.step = stepPreview
+	fillCompleteDraft(m)
+
+	updateForTest(t, m, controlKey(tea.KeyCtrlS))
+	if m.step != stepPreview {
+		t.Fatalf("ctrl+s should not leave preview, got %v", m.step)
+	}
+	if view := m.View(); strings.Contains(view, "ctrl+s review") || !strings.Contains(view, "enter review") {
+		t.Fatalf("preview footer should use enter review, not ctrl+s: %q", view)
 	}
 }
 
@@ -371,24 +385,42 @@ func TestAccountContinuePaymentResumesOpenHostedPayment(t *testing.T) {
 	}
 }
 
-func TestCtrlSFromReviewCreatesPaymentIntentAndTransitionsToSent(t *testing.T) {
+func TestEnterFromReviewCreatesPaymentIntentAndTransitionsToSent(t *testing.T) {
 	m := newTestModel()
 	m.step = stepReview
 	fillCompleteDraft(m)
 	m.sendReview = m.buildSendReview()
 
-	cmd := updateForTest(t, m, controlKey(tea.KeyCtrlS))
+	cmd := updateForTest(t, m, controlKey(tea.KeyEnter))
 	if isQuitCmd(cmd) {
-		t.Fatal("ctrl+s should transition to sent without quitting")
+		t.Fatal("enter should transition to sent without quitting")
 	}
 	if m.step != stepSent {
-		t.Fatalf("step after ctrl+s = %v, want %v", m.step, stepSent)
+		t.Fatalf("step after enter = %v, want %v", m.step, stepSent)
 	}
 	if m.checkoutReview.PaymentIntent.ID == "" {
 		t.Fatal("payment intent should be created")
 	}
 	if view := m.View(); !strings.Contains(view, "Waiting for payment (fake).") {
 		t.Fatalf("sent view missing payment intent summary: %q", view)
+	}
+}
+
+func TestCtrlSFromReviewDoesNotCreatePaymentIntent(t *testing.T) {
+	m := newTestModel()
+	m.step = stepReview
+	fillCompleteDraft(m)
+	m.sendReview = m.buildSendReview()
+
+	updateForTest(t, m, controlKey(tea.KeyCtrlS))
+	if m.step != stepReview {
+		t.Fatalf("ctrl+s should not leave review, got %v", m.step)
+	}
+	if m.checkoutReview.PaymentIntent.ID != "" {
+		t.Fatalf("ctrl+s should not create payment intent, got %q", m.checkoutReview.PaymentIntent.ID)
+	}
+	if view := m.View(); strings.Contains(view, "ctrl+s confirm") || !strings.Contains(view, "enter payment") {
+		t.Fatalf("review footer should use enter payment, not ctrl+s: %q", view)
 	}
 }
 
@@ -409,7 +441,7 @@ func TestPaymentStatusRefreshUpdatesCheckoutPanel(t *testing.T) {
 	fillCompleteDraft(m)
 	m.sendReview = m.buildSendReview()
 
-	updateForTest(t, m, controlKey(tea.KeyCtrlS))
+	updateForTest(t, m, controlKey(tea.KeyEnter))
 	if m.checkoutReview.StoredPaymentIntent.ID == "" {
 		t.Fatal("stored payment intent should be populated")
 	}
@@ -600,7 +632,7 @@ func TestEditingSavedRecipientEnterDoesNotReapplyPicker(t *testing.T) {
 	m.toName.SetValue("Grace Hopper-Murray")
 	updateForTest(t, m, controlKey(tea.KeyEnter))
 
-	if m.step != stepTo || m.recipientField != 1 {
+	if m.step != stepTo || m.recipientField != recipientFieldAddress {
 		t.Fatalf("enter while editing should advance to address field, step=%v field=%d", m.step, m.recipientField)
 	}
 	if m.editingContact != original.ID {
@@ -628,7 +660,7 @@ func TestComposeCanSaveRecipientAndReuseInNewSession(t *testing.T) {
 		WithContactService(contacts),
 	)
 	m.step = stepTo
-	m.recipientField = 1
+	m.recipientField = recipientFieldAddress
 	m.toName.SetValue("Anne Chmelir")
 	m.address.SetValue("4218 Kings Ct.\nJacksonville, FL 32217")
 	m.address.Focus()
@@ -668,6 +700,10 @@ func TestComposeCanSaveRecipientAndReuseInNewSession(t *testing.T) {
 		t.Fatalf("new session recipient compose should show saved recipient: %q", view)
 	}
 
+	updateForTest(t, nextSession, controlKey(tea.KeyTab))
+	if nextSession.recipientField != recipientFieldSaved {
+		t.Fatalf("tab should focus saved-recipient picker, got %d", nextSession.recipientField)
+	}
 	updateForTest(t, nextSession, controlKey(tea.KeyEnter))
 	if got := nextSession.toName.Value(); got != "Anne Chmelir" {
 		t.Fatalf("applied recipient name = %q", got)
@@ -699,10 +735,14 @@ func TestSavedRecipientPickerWindowsSelectedContact(t *testing.T) {
 		WithContactService(contacts),
 	)
 	m.step = stepTo
-	m.recipientField = 0
+	m.recipientField = recipientFieldName
 	m.toName.Focus()
 	m.refreshContacts()
 
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.recipientField != recipientFieldSaved {
+		t.Fatalf("tab should focus saved-recipient picker, got %d", m.recipientField)
+	}
 	for range 5 {
 		updateForTest(t, m, controlKey(tea.KeyDown))
 	}
@@ -1101,10 +1141,22 @@ func TestRecipientCanSelectSavedAddressDuringCompose(t *testing.T) {
 	if view := m.View(); !strings.Contains(view, "saved recipients") || !strings.Contains(view, "Grace Hopper") {
 		t.Fatalf("recipient view missing saved contacts: %q", view)
 	}
-	if view := m.View(); !strings.Contains(view, "enter apply selected") || !strings.Contains(view, "up/down saved") || !strings.Contains(view, "ctrl+s save current") {
-		t.Fatalf("recipient view should make saved-contact selection obvious: %q", view)
+	if view := m.View(); !strings.Contains(view, "tab saved") || !strings.Contains(view, "tab to choose saved recipient") || strings.Contains(view, "enter apply selected") || strings.Contains(view, "› Grace Hopper") {
+		t.Fatalf("recipient view should show saved contacts without making them actionable: %q", view)
 	}
 
+	updateForTest(t, m, controlKey(tea.KeyEnter))
+	if got := m.toName.Value(); got == "Grace Hopper" {
+		t.Fatalf("enter from name field should not apply saved contact, got %q", got)
+	}
+	if m.recipientField != recipientFieldAddress {
+		t.Fatalf("enter from name field should focus address, got %d", m.recipientField)
+	}
+	m.focusRecipientName()
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if view := m.View(); !strings.Contains(view, "› saved recipients") || !strings.Contains(view, "enter apply selected") || !strings.Contains(view, "› Grace Hopper") {
+		t.Fatalf("focused saved-recipient picker should expose apply action: %q", view)
+	}
 	updateForTest(t, m, controlKey(tea.KeyEnter))
 	if got := m.toName.Value(); got != "Grace Hopper" {
 		t.Fatalf("selected contact name = %q, want Grace Hopper", got)
@@ -1112,12 +1164,12 @@ func TestRecipientCanSelectSavedAddressDuringCompose(t *testing.T) {
 	if got := m.address.Value(); !strings.Contains(got, "Arlington, VA 22201") {
 		t.Fatalf("selected contact address = %q", got)
 	}
-	if m.recipientField != 1 {
+	if m.recipientField != recipientFieldAddress {
 		t.Fatalf("recipient field after selecting contact = %d, want address field", m.recipientField)
 	}
 }
 
-func TestSavedAddressEnterAppliesSelectedContactEvenAfterTyping(t *testing.T) {
+func TestSavedAddressRequiresPickerFocusBeforeEnterApplies(t *testing.T) {
 	store := memory.NewStore()
 	user, err := store.CreateUser(context.Background())
 	if err != nil {
@@ -1136,17 +1188,26 @@ func TestSavedAddressEnterAppliesSelectedContactEvenAfterTyping(t *testing.T) {
 		WithContactService(app.NewContactService(store)),
 	)
 	m.step = stepTo
-	m.recipientField = 0
+	m.recipientField = recipientFieldName
 	m.toName.Focus()
 	m.refreshContacts()
 
 	updateForTest(t, m, runeKey('x'))
 	updateForTest(t, m, controlKey(tea.KeyEnter))
+	if got := m.toName.Value(); got != "x" {
+		t.Fatalf("enter from name should preserve typed value, got %q", got)
+	}
+	if got := m.address.Value(); strings.Contains(got, "123 Main St") {
+		t.Fatalf("enter from name should not apply selected saved address, got %q", got)
+	}
+	m.focusRecipientName()
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	updateForTest(t, m, controlKey(tea.KeyEnter))
 	if got := m.toName.Value(); got != "Grace Hopper" {
-		t.Fatalf("enter should apply selected saved contact, got name %q", got)
+		t.Fatalf("enter from picker should apply selected saved contact, got name %q", got)
 	}
 	if got := m.address.Value(); !strings.Contains(got, "123 Main St") {
-		t.Fatalf("enter should apply selected saved address, got %q", got)
+		t.Fatalf("enter from picker should apply selected saved address, got %q", got)
 	}
 }
 
@@ -1528,7 +1589,7 @@ func TestCheckoutShowsPaidNotQueuedMailState(t *testing.T) {
 	}
 }
 
-func TestCtrlSFromReviewPersistsPaymentIntentForIdentifiedUser(t *testing.T) {
+func TestEnterFromReviewPersistsPaymentIntentForIdentifiedUser(t *testing.T) {
 	store := memory.NewStore()
 	user, err := store.CreateUser(context.Background())
 	if err != nil {
@@ -1544,9 +1605,9 @@ func TestCtrlSFromReviewPersistsPaymentIntentForIdentifiedUser(t *testing.T) {
 	fillCompleteDraft(m)
 	m.sendReview = m.buildSendReview()
 
-	updateForTest(t, m, controlKey(tea.KeyCtrlS))
+	updateForTest(t, m, controlKey(tea.KeyEnter))
 	if m.step != stepSent {
-		t.Fatalf("step after ctrl+s = %v, want %v", m.step, stepSent)
+		t.Fatalf("step after enter = %v, want %v", m.step, stepSent)
 	}
 	if m.checkoutReview.StoredPaymentIntent.ID == "" {
 		t.Fatal("stored payment intent should be populated")

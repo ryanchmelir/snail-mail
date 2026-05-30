@@ -450,10 +450,11 @@ false promises:
   report invite status, plan/access level, and editable preferences.
 - Saved recipients: recipient compose can save the current recipient via
   `ContactService.SaveFromDraft`, Account shows the durable address book, and
-  saved recipients can be applied from compose or reused from Account. There is
-  visible list windowing for over-capacity address books. Repeated saves of the
-  same normalized recipient are treated as already saved in the TUI. Account can
-  edit a selected recipient through `ContactService.SaveContact` with the
+  saved recipients can be applied from compose after the user explicitly tabs
+  into the saved-recipient picker, or reused from Account. There is visible list
+  windowing for over-capacity address books. Repeated saves of the same
+  normalized recipient are treated as already saved in the TUI. Account can edit
+  a selected recipient through `ContactService.SaveContact` with the
   existing contact ID. Delete is intentionally not wired yet because there is no
   app/storage delete boundary; the missing contract is
   `ContactService.DeleteContact(ctx, userID, contactID)` backed by
@@ -467,7 +468,9 @@ false promises:
   fewer global controls, explicit focus states, `enter` for activation/progress,
   `tab` for focus movement, and `ctrl+s` for save only. The first
   implementation slice added a shared TUI action model used by both key
-  dispatch and footer rendering.
+  dispatch and footer rendering. The next slice added explicit saved-recipient
+  picker focus and moved preview/review progression to `enter`/`ctrl+n` so
+  `ctrl+s` no longer advances payment flow.
 - Address validation: the recipient panel promises validation before payment,
   but there is no address-validation provider, correction workflow, or
   persisted validation result.
