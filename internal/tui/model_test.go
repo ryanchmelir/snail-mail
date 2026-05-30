@@ -466,6 +466,111 @@ func TestPassiveAddressValidationReviewDoesNotCallProvider(t *testing.T) {
 	}
 }
 
+func TestAccountReturnAddressValidationCanonicalizesAccount(t *testing.T) {
+	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	addressValidation := app.NewAddressValidationService(store, provider)
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithAddressValidationService(addressValidation),
+		WithReturnAddressService(app.NewReturnAddressService(store, addressValidation)),
+	)
+
+	openAccountMenuSection(t, m, accountSectionSettings)
+	if provider.calls != 0 {
+		t.Fatalf("opening account settings provider calls = %d, want 0", provider.calls)
+	}
+	if m.accountFocus != accountFocusReturnAddress {
+		t.Fatalf("account focus = %v, want return address editor", m.accountFocus)
+	}
+	m.returnName.SetValue("Ada Lovelace")
+	m.returnAddr.SetValue("1 Needs-Correction Way\nNew York, NY 10001")
+	if view := m.View(); !strings.Contains(view, "ctrl+s save") || !strings.Contains(view, "ctrl+v check") {
+		t.Fatalf("return address editor missing save/check actions: %q", view)
+	}
+
+	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyCtrlS))))
+	if provider.calls != 0 {
+		t.Fatalf("saving return address provider calls = %d, want 0", provider.calls)
+	}
+	saved, err := store.GetReturnAddress(context.Background(), user.ID)
+	if err != nil {
+		t.Fatalf("get saved return address: %v", err)
+	}
+	if saved.AddressValidationID != "" {
+		t.Fatalf("plain save should not attach validation id, got %s", saved.AddressValidationID)
+	}
+
+	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyCtrlV))))
+	if provider.calls != 1 {
+		t.Fatalf("explicit return validation provider calls = %d, want 1", provider.calls)
+	}
+	if view := m.View(); !strings.Contains(view, "review suggested return address") || !strings.Contains(view, "Suggested address: 1 NEEDS-CORRECTION WAY /") || !strings.Contains(view, "ctrl+y use address") {
+		t.Fatalf("checked return address view missing use-address affordance: %q", view)
+	}
+
+	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyCtrlY))))
+	if provider.calls != 1 {
+		t.Fatalf("return approval provider calls = %d, want still 1", provider.calls)
+	}
+	if got := m.returnAddr.Value(); got != "1 NEEDS-CORRECTION WAY\nNEW YORK, NY 10001" {
+		t.Fatalf("return address after approval = %q, want canonical normalized address", got)
+	}
+	if !m.returnAddressView.Ready {
+		t.Fatal("approved return address should be ready")
+	}
+	approved, err := store.GetReturnAddress(context.Background(), user.ID)
+	if err != nil {
+		t.Fatalf("get approved return address: %v", err)
+	}
+	if approved.Address.String() != "1 NEEDS-CORRECTION WAY\nNEW YORK, NY 10001" || approved.AddressValidationID == "" {
+		t.Fatalf("stored approved return address = %#v", approved)
+	}
+}
+
+func TestAccountReturnAddressPassiveReviewDoesNotCallProvider(t *testing.T) {
+	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	addressValidation := app.NewAddressValidationService(store, provider)
+	if _, err := app.NewReturnAddressService(store, addressValidation).SaveReturnAddress(context.Background(), user.ID, app.ReturnAddressInput{
+		Name:    "Ada Lovelace",
+		Address: "1 Return Way\nNew York, NY 10001",
+		Country: "US",
+	}); err != nil {
+		t.Fatalf("save return address: %v", err)
+	}
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithReturnAddressService(app.NewReturnAddressService(store, addressValidation)),
+	)
+
+	updateForTest(t, m, runeKey('a'))
+	if provider.calls != 0 {
+		t.Fatalf("account refresh provider calls = %d, want 0", provider.calls)
+	}
+	openAccountMenuSection(t, m, accountSectionSettings)
+	if provider.calls != 0 {
+		t.Fatalf("opening return settings provider calls = %d, want 0", provider.calls)
+	}
+	updateForTest(t, m, runeKey('v'))
+	if provider.calls != 0 {
+		t.Fatalf("typing v in return editor provider calls = %d, want 0", provider.calls)
+	}
+	if got := m.returnName.Value(); !strings.HasSuffix(got, "v") {
+		t.Fatalf("typing v should edit the focused return name, got %q", got)
+	}
+}
+
 func TestPreviewAddressValidationBlocksUndeliverable(t *testing.T) {
 	m := newAddressValidationTestModel(t)
 	fillCompleteDraft(m)

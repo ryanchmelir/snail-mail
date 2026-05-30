@@ -202,6 +202,70 @@ func Run(t *testing.T, factory Factory) {
 		}
 	})
 
+	t.Run("return address lifecycle", func(t *testing.T) {
+		store := factory(t)
+		ctx := context.Background()
+
+		user, err := store.CreateUser(ctx)
+		if err != nil {
+			t.Fatalf("create user: %v", err)
+		}
+
+		if _, err := store.GetReturnAddress(ctx, user.ID); !errors.Is(err, storage.ErrNotFound) {
+			t.Fatalf("missing return address error = %v, want ErrNotFound", err)
+		}
+
+		returnAddress := domain.NewReturnAddress(user.ID, " Ada Lovelace ", domain.NewAddress("1 Return Way\nNew York, NY 10001"), "us")
+		returnAddress, err = store.SaveReturnAddress(ctx, returnAddress)
+		if err != nil {
+			t.Fatalf("save return address: %v", err)
+		}
+		if returnAddress.ID == "" {
+			t.Fatal("return address id should be assigned")
+		}
+		if returnAddress.Name != "Ada Lovelace" || returnAddress.Country != "US" {
+			t.Fatalf("normalized return address = %#v", returnAddress)
+		}
+		if returnAddress.CreatedAt.IsZero() || returnAddress.UpdatedAt.IsZero() {
+			t.Fatal("return address timestamps should be assigned")
+		}
+
+		got, err := store.GetReturnAddress(ctx, user.ID)
+		if err != nil {
+			t.Fatalf("get return address: %v", err)
+		}
+		if got.ID != returnAddress.ID || got.Address.String() != "1 Return Way\nNew York, NY 10001" {
+			t.Fatalf("stored return address = %#v", got)
+		}
+
+		validation := createStoreTestAddressValidation(t, ctx, store, user.ID, domain.AddressValidationPurposeReturn, "Ada Lovelace", domain.NewAddress("2 Return Way\nNew York, NY 10002"))
+		updated := domain.NewReturnAddress(user.ID, "Ada Lovelace", domain.NewAddress("2 RETURN WAY\nNEW YORK, NY 10002"), "US")
+		updated.ID = returnAddress.ID
+		updated.AddressValidationID = validation.ID
+		updated, err = store.SaveReturnAddress(ctx, updated)
+		if err != nil {
+			t.Fatalf("update return address: %v", err)
+		}
+		if updated.ID != returnAddress.ID {
+			t.Fatalf("return address id changed from %s to %s", returnAddress.ID, updated.ID)
+		}
+		if !updated.CreatedAt.Equal(returnAddress.CreatedAt) {
+			t.Fatalf("created at changed from %s to %s", returnAddress.CreatedAt, updated.CreatedAt)
+		}
+		if updated.AddressValidationID != validation.ID {
+			t.Fatalf("validation id = %s, want %s", updated.AddressValidationID, validation.ID)
+		}
+
+		other, err := store.CreateUser(ctx)
+		if err != nil {
+			t.Fatalf("create other user: %v", err)
+		}
+		updated.UserID = other.ID
+		if _, err := store.SaveReturnAddress(ctx, updated); !errors.Is(err, storage.ErrConflict) {
+			t.Fatalf("cross-user return address update error = %v, want ErrConflict", err)
+		}
+	})
+
 	t.Run("address validation lifecycle", func(t *testing.T) {
 		store := factory(t)
 		ctx := context.Background()

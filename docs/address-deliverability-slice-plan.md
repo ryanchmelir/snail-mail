@@ -273,14 +273,13 @@ snapshots all fail closed.
 
 Fulfillment queues require an approved recipient snapshot before creating or
 returning a pending submission. Fulfillment submission rechecks the recipient
-and also requires the configured return address to have an approved return
-snapshot before provider submission or letter state mutation.
+and also requires the return address to have an approved return snapshot before
+provider submission or letter state mutation.
 
 Recipient validation IDs are persisted on `letters` and copied into
 `mail_orders` so payment and fulfillment can audit the approved recipient
-version. Return-address approval is enforced by matching the configured return
-name/address against durable return snapshots; a first-class return-address
-account model can later persist that return validation ID directly.
+version. Return-address approval is enforced by matching the account return
+address and stored return validation ID against durable return snapshots.
 
 Gate errors include purpose, reason, status, and validation ID only. They do
 not include full addresses. The gate view carries entered and normalized
@@ -404,11 +403,55 @@ hash/page/format against the persisted artifact before provider submission, so
 it cannot submit a letter whose current recipient text diverges from the paid
 artifact.
 
+## Slice A6: Return-Address Account UX
+
+Return addresses use the same validation/canonicalization boundary as
+recipients, but they live at the account level instead of the draft recipient
+fields.
+
+Acceptance:
+
+- Users have one first-class account return address with durable storage.
+- Account/TUI flows can save the return address without validation, explicitly
+  validate it, review provider-normalized corrections, and approve the
+  canonical result.
+- Approval updates the stored account return address to the approved canonical
+  name/address while preserving entered and normalized validation snapshot
+  forms for support/audit.
+- Passive account rendering, reconnect, autosave, polling, and preview paths do
+  not call the provider.
+- Fulfillment uses the canonical account return address when available and
+  fails closed when its stored validation ID is stale, missing, unapproved,
+  undeliverable, provider-unavailable, or mismatched.
+- Live-send guards remain unchanged.
+
+### A6 Implementation Notes
+
+The return-address model is one active row per user. `app.ReturnAddressService`
+owns the workflow over the existing `AddressValidationService`: save and review
+are storage-only, explicit validation is the only provider-spending action, and
+approval is user-scoped plus purpose-scoped to `return`.
+
+The SSH Account settings surface now edits that return address directly.
+`ctrl+s` saves only, `ctrl+v` validates, and `ctrl+y` approves a matching
+snapshot. Single-letter keys remain normal text input inside the return-address
+editor so validation cannot be triggered accidentally while typing.
+
+Approved return snapshots derive canonical name/address the same way recipient
+snapshots do: provider-normalized data wins when present, otherwise the entered
+data is used. The account row stores the canonical return address plus the
+validation ID; the snapshot continues to preserve entered and normalized forms.
+
+Fulfillment prefers the user's account return address over provider config,
+exact-checks `return_addresses.address_validation_id` when present, and passes
+the canonical return address through `FulfillmentRequest`. The Lob fulfillment
+adapter uses request-supplied return-address data and keeps its live-send guard
+unchanged.
+
 ## Non-Goals
 
 - International address validation in the first slice.
 - Address autocomplete in the first slice.
-- Account-level return-address settings in the first slice.
 - Contact merge/delete behavior.
 - Web account address book UI.
 - Hiding address validation inside Lob fulfillment submission.

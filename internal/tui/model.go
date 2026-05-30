@@ -43,6 +43,7 @@ const (
 	accountFocusRecipients
 	accountFocusOrderDetail
 	accountFocusRecipientDetail
+	accountFocusReturnAddress
 )
 
 type accountSection int
@@ -58,6 +59,11 @@ const (
 const (
 	senderFieldName = iota
 	senderFieldReceipt
+)
+
+const (
+	returnAddressFieldName = iota
+	returnAddressFieldAddress
 )
 
 const (
@@ -112,6 +118,29 @@ type addressApprovedMsg struct {
 	key    string
 }
 
+type returnAddressLoadedMsg struct {
+	view app.ReturnAddressView
+	err  error
+}
+
+type returnAddressSavedMsg struct {
+	view app.ReturnAddressView
+	err  error
+	key  string
+}
+
+type returnAddressValidatedMsg struct {
+	view app.ReturnAddressView
+	err  error
+	key  string
+}
+
+type returnAddressApprovedMsg struct {
+	view app.ReturnAddressView
+	err  error
+	key  string
+}
+
 type fulfillmentStatusReader interface {
 	GetFulfillmentStatus(context.Context, domain.LetterID) (app.FulfillmentStatusView, error)
 }
@@ -135,9 +164,12 @@ type Model struct {
 	accountFocus    accountFocus
 	accountSection  accountSection
 	editingContact  domain.ContactID
+	returnField     int
 
 	fromName     textinput.Model
 	receiptEmail textinput.Model
+	returnName   textinput.Model
+	returnAddr   textarea.Model
 	toName       textinput.Model
 	address      textarea.Model
 	body         textarea.Model
@@ -150,6 +182,7 @@ type Model struct {
 	paymentStatuses        *app.PaymentStatusService
 	fulfillment            fulfillmentStatusReader
 	contactService         *app.ContactService
+	returnAddressService   *app.ReturnAddressService
 	addressValidation      *app.AddressValidationService
 	sendReview             app.SendReview
 	checkoutReview         app.CheckoutReview
@@ -159,10 +192,13 @@ type Model struct {
 	accountPayments        []app.PaymentStatusView
 	accountMail            map[domain.LetterID]app.FulfillmentStatusView
 	accountContacts        []domain.Contact
+	returnAddressView      app.ReturnAddressView
 	accountStatus          string
 	contactStatus          string
+	returnAddressStatus    string
 	addressStatus          string
 	recipientValidationKey string
+	returnValidationKey    string
 	autosaveStatus         string
 	checkoutStatus         string
 	fulfillStatus          string
@@ -210,6 +246,12 @@ func WithContactService(service *app.ContactService) Option {
 	}
 }
 
+func WithReturnAddressService(service *app.ReturnAddressService) Option {
+	return func(m *Model) {
+		m.returnAddressService = service
+	}
+}
+
 func WithAddressValidationService(service *app.AddressValidationService) Option {
 	return func(m *Model) {
 		m.addressValidation = service
@@ -245,6 +287,14 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 	addr.FocusedStyle.CursorLine = r.NewStyle().Background(lipgloss.Color("235"))
 	addr.KeyMap.InsertNewline.SetEnabled(true)
 
+	returnAddr := textarea.New()
+	returnAddr.Placeholder = "1 Return Way\nCity, ST 12345"
+	returnAddr.Prompt = "> "
+	returnAddr.ShowLineNumbers = false
+	returnAddr.Cursor.Style = r.NewStyle().Foreground(lipgloss.Color("51"))
+	returnAddr.FocusedStyle.CursorLine = r.NewStyle().Background(lipgloss.Color("235"))
+	returnAddr.KeyMap.InsertNewline.SetEnabled(true)
+
 	body := textarea.New()
 	body.Placeholder = "Write your letter…"
 	body.Prompt = ""
@@ -259,6 +309,8 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 		returnStep:      stepWelcome,
 		fromName:        inp("Ada Lovelace"),
 		receiptEmail:    inp("ada@example.com"),
+		returnName:      inp("Ada Lovelace"),
+		returnAddr:      returnAddr,
 		toName:          inp("Grace Hopper"),
 		address:         addr,
 		body:            body,
@@ -284,6 +336,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	recipientValidationKeyBefore := ""
 	if _, ok := msg.(tea.KeyMsg); ok && m.editing() {
 		recipientValidationKeyBefore = m.currentRecipientValidationKey()
+	}
+	returnValidationKeyBefore := ""
+	if _, ok := msg.(tea.KeyMsg); ok && m.returnAddressEditing() {
+		returnValidationKeyBefore = m.currentReturnAddressValidationKey()
 	}
 
 	switch msg := msg.(type) {
@@ -344,6 +400,18 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case addressApprovedMsg:
 		m.applyRecipientValidationReview(msg.key, msg.review, msg.err)
 		return m, nil
+	case returnAddressLoadedMsg:
+		m.applyReturnAddressView(msg.view, msg.err, true)
+		return m, nil
+	case returnAddressSavedMsg:
+		m.applyReturnAddressKeyedView(msg.key, msg.view, msg.err, true)
+		return m, nil
+	case returnAddressValidatedMsg:
+		m.applyReturnAddressKeyedView(msg.key, msg.view, msg.err, false)
+		return m, nil
+	case returnAddressApprovedMsg:
+		m.applyReturnAddressKeyedView(msg.key, msg.view, msg.err, true)
+		return m, nil
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.resize()
@@ -382,10 +450,21 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.address, cmd = m.address.Update(msg)
 	case stepBody:
 		m.body, cmd = m.body.Update(msg)
+	case stepAccount:
+		if m.accountFocus == accountFocusReturnAddress {
+			if m.returnField == returnAddressFieldAddress {
+				m.returnAddr, cmd = m.returnAddr.Update(msg)
+			} else {
+				m.returnName, cmd = m.returnName.Update(msg)
+			}
+		}
 	}
 	if _, ok := msg.(tea.KeyMsg); ok && m.editing() {
 		m.clearRecipientValidationIfChanged(recipientValidationKeyBefore)
 		m.saveDraft()
+	}
+	if _, ok := msg.(tea.KeyMsg); ok && m.returnAddressEditing() {
+		m.clearReturnValidationIfChanged(returnValidationKeyBefore)
 	}
 	return m, cmd
 }
@@ -1018,6 +1097,8 @@ func (m *Model) accountActions() []tuiAction {
 			}))
 		}
 		actions = append(actions, m.accountMenuReturnAction())
+	case accountFocusReturnAddress:
+		actions = append(actions, m.returnAddressActions()...)
 	}
 	if m.accountFocus == accountFocusDashboard {
 		actions = append(actions, action("esc back", []string{"esc"}, func(m *Model, _ string) tea.Cmd {
@@ -1025,15 +1106,61 @@ func (m *Model) accountActions() []tuiAction {
 			return nil
 		}))
 	}
-	actions = append(actions,
-		hiddenAction([]string{"w"}, func(m *Model, _ string) tea.Cmd {
-			m.openWrite()
-			return nil
-		}),
-		hiddenAction([]string{"q"}, func(*Model, string) tea.Cmd {
-			return tea.Quit
-		}),
-	)
+	if m.accountFocus != accountFocusReturnAddress {
+		actions = append(actions,
+			hiddenAction([]string{"w"}, func(m *Model, _ string) tea.Cmd {
+				m.openWrite()
+				return nil
+			}),
+			hiddenAction([]string{"q"}, func(*Model, string) tea.Cmd {
+				return tea.Quit
+			}),
+		)
+	}
+	return actions
+}
+
+func (m *Model) returnAddressActions() []tuiAction {
+	actions := []tuiAction{}
+	if m.returnField == returnAddressFieldAddress {
+		actions = append(actions,
+			action("shift+tab name", []string{"shift+tab"}, func(m *Model, _ string) tea.Cmd {
+				m.focusReturnAddressName()
+				return nil
+			}),
+			action("enter newline", nil, nil),
+		)
+	} else {
+		actions = append(actions,
+			action("tab address", []string{"tab", "enter", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+				m.focusReturnAddressAddress()
+				return nil
+			}),
+		)
+	}
+	if m.returnAddressComplete() {
+		actions = append(actions,
+			action("ctrl+s save", []string{"ctrl+s"}, func(m *Model, _ string) tea.Cmd {
+				m.returnAddressStatus = "saving return address"
+				return m.saveReturnAddressCmd()
+			}),
+			action("ctrl+v check", []string{"ctrl+v"}, func(m *Model, _ string) tea.Cmd {
+				m.returnAddressStatus = "checking return address"
+				return m.validateReturnAddressCmd()
+			}),
+		)
+	}
+	if m.returnValidationMatchesCurrent() && m.returnAddressView.Validation.CanApprove {
+		actions = append(actions, action("ctrl+y use address", []string{"ctrl+y"}, func(m *Model, _ string) tea.Cmd {
+			m.returnAddressStatus = "saving return address"
+			return m.approveReturnAddressCmd()
+		}))
+	}
+	actions = append(actions, action("left/esc menu", []string{"left", "h", "esc"}, func(m *Model, _ string) tea.Cmd {
+		m.accountFocus = accountFocusDashboard
+		m.blurInputs()
+		return nil
+	}))
 	return actions
 }
 
@@ -1094,6 +1221,18 @@ func (m *Model) focusSenderReceipt() {
 	m.receiptEmail.Focus()
 }
 
+func (m *Model) focusReturnAddressName() {
+	m.returnField = returnAddressFieldName
+	m.returnAddr.Blur()
+	m.returnName.Focus()
+}
+
+func (m *Model) focusReturnAddressAddress() {
+	m.returnField = returnAddressFieldAddress
+	m.returnName.Blur()
+	m.returnAddr.Focus()
+}
+
 func (m *Model) focusRecipientName() {
 	m.recipientField = recipientFieldName
 	m.address.Blur()
@@ -1120,6 +1259,7 @@ func (m *Model) next() {
 	switch m.step {
 	case stepWelcome:
 		m.step = stepFrom
+		m.refreshReturnAddress()
 		m.focusSenderName()
 	case stepFrom:
 		if m.senderField == senderFieldName {
@@ -1251,7 +1391,8 @@ func (m *Model) senderView() string {
 	))
 	right := m.panel("return", lipgloss.JoinVertical(
 		lipgloss.Left,
-		m.kv("address", "not set"),
+		m.kv("address", m.returnAddressSummary()),
+		m.kv("address check", m.returnAddressValidationSummary()),
 		m.kv("receipt", m.valueOr(m.receiptEmail.Value(), "optional")),
 	))
 	return m.joinPanels(left, right)
@@ -1727,6 +1868,207 @@ func addressCheckMessage(message string) string {
 	}
 }
 
+func (m *Model) returnAddressEditing() bool {
+	return m.step == stepAccount && m.accountFocus == accountFocusReturnAddress
+}
+
+func (m *Model) returnAddressComplete() bool {
+	return strings.TrimSpace(m.returnName.Value()) != "" && strings.TrimSpace(m.returnAddr.Value()) != ""
+}
+
+func (m *Model) currentReturnAddressValidationInput() (app.AddressValidationInput, bool) {
+	if m.returnAddressService == nil || m.userID == "" {
+		return app.AddressValidationInput{}, false
+	}
+	name := strings.TrimSpace(m.returnName.Value())
+	address := domain.NewAddress(m.returnAddr.Value())
+	if name == "" || address.Empty() {
+		return app.AddressValidationInput{}, false
+	}
+	return app.AddressValidationInput{
+		UserID:  m.userID,
+		Purpose: domain.AddressValidationPurposeReturn,
+		Name:    name,
+		Address: address,
+		Country: "US",
+	}, true
+}
+
+func (m *Model) currentReturnAddressValidationKey() string {
+	input, ok := m.currentReturnAddressValidationInput()
+	if !ok {
+		return ""
+	}
+	return recipientValidationKey(input)
+}
+
+func (m *Model) returnValidationMatchesCurrent() bool {
+	key := m.currentReturnAddressValidationKey()
+	return key != "" && key == m.returnValidationKey
+}
+
+func (m *Model) clearReturnValidation() {
+	m.returnAddressView.Validation = app.AddressValidationReview{}
+	m.returnAddressView.Ready = false
+	m.returnAddressView.Message = ""
+	m.returnValidationKey = ""
+	m.returnAddressStatus = ""
+}
+
+func (m *Model) clearReturnValidationIfChanged(beforeKey string) {
+	afterKey := m.currentReturnAddressValidationKey()
+	if afterKey == "" {
+		m.clearReturnValidation()
+		return
+	}
+	if beforeKey != "" && beforeKey != afterKey {
+		m.clearReturnValidation()
+	}
+}
+
+func (m *Model) applyReturnAddressKeyedView(key string, view app.ReturnAddressView, err error, updateFields bool) {
+	if key == "" || key != m.currentReturnAddressValidationKey() {
+		return
+	}
+	m.applyReturnAddressView(view, err, updateFields)
+}
+
+func (m *Model) applyReturnAddressView(view app.ReturnAddressView, err error, updateFields bool) {
+	if err != nil {
+		m.returnAddressStatus = "return address unavailable"
+		return
+	}
+	m.returnAddressView = view
+	if updateFields && view.Configured {
+		m.returnName.SetValue(view.ReturnAddress.Name)
+		m.returnAddr.SetValue(view.ReturnAddress.Address.String())
+	}
+	m.returnValidationKey = m.currentReturnAddressValidationKey()
+	if view.Message != "" {
+		m.returnAddressStatus = returnAddressCheckMessage(view.Message)
+	}
+}
+
+func (m *Model) saveReturnAddressCmd() tea.Cmd {
+	input, ok := m.currentReturnAddressInput()
+	if !ok {
+		m.returnAddressStatus = "add return name and address"
+		return nil
+	}
+	service := m.returnAddressService
+	userID := m.userID
+	key := m.currentReturnAddressValidationKey()
+	return func() tea.Msg {
+		view, err := service.SaveReturnAddress(context.Background(), userID, input)
+		return returnAddressSavedMsg{view: view, err: err, key: key}
+	}
+}
+
+func (m *Model) validateReturnAddressCmd() tea.Cmd {
+	input, ok := m.currentReturnAddressInput()
+	if !ok {
+		m.returnAddressStatus = "add return name and address"
+		return nil
+	}
+	service := m.returnAddressService
+	userID := m.userID
+	key := m.currentReturnAddressValidationKey()
+	return func() tea.Msg {
+		if _, err := service.SaveReturnAddress(context.Background(), userID, input); err != nil {
+			return returnAddressValidatedMsg{err: err, key: key}
+		}
+		view, err := service.ValidateReturnAddressForReview(context.Background(), userID)
+		return returnAddressValidatedMsg{view: view, err: err, key: key}
+	}
+}
+
+func (m *Model) approveReturnAddressCmd() tea.Cmd {
+	if !m.returnValidationMatchesCurrent() || m.returnAddressView.Validation.ValidationID == "" {
+		m.returnAddressStatus = "check return address before using it"
+		return nil
+	}
+	service := m.returnAddressService
+	userID := m.userID
+	key := m.returnValidationKey
+	validationID := m.returnAddressView.Validation.ValidationID
+	return func() tea.Msg {
+		view, err := service.ApproveReturnAddressValidationForReview(context.Background(), userID, validationID)
+		return returnAddressApprovedMsg{view: view, err: err, key: key}
+	}
+}
+
+func (m *Model) currentReturnAddressInput() (app.ReturnAddressInput, bool) {
+	if m.returnAddressService == nil || m.userID == "" || !m.returnAddressComplete() {
+		return app.ReturnAddressInput{}, false
+	}
+	return app.ReturnAddressInput{
+		Name:    m.returnName.Value(),
+		Address: strings.TrimSpace(m.returnAddr.Value()),
+		Country: "US",
+	}, true
+}
+
+func (m *Model) returnValidationSummaryLines() []string {
+	status := m.returnAddressStatus
+	if status == "" {
+		status = m.returnAddressValidationSummary()
+	}
+	if m.returnValidationMatchesCurrent() && m.returnAddressView.Validation.Message != "" {
+		status = m.returnAddressView.Validation.Message
+	}
+	lines := []string{m.kv("Address check", returnAddressCheckMessage(status))}
+	validation := m.returnAddressView.Validation
+	if m.returnValidationMatchesCurrent() &&
+		!validation.NormalizedAddress.Empty() &&
+		!addressValuesEqual(validation.InputAddress, validation.NormalizedAddress) &&
+		(validation.CanApprove || validation.CanUseForMail) {
+		lines = append(lines, m.kv("Suggested address", singleLineAddress(validation.NormalizedAddress)))
+	}
+	return lines
+}
+
+func (m *Model) returnAddressSummary() string {
+	if m.returnAddressView.Configured && !m.returnAddressView.ReturnAddress.Address.Empty() {
+		return singleLineAddress(m.returnAddressView.ReturnAddress.Address)
+	}
+	return "not set"
+}
+
+func (m *Model) returnAddressValidationSummary() string {
+	if m.returnAddressService == nil || m.userID == "" {
+		return "not available"
+	}
+	if !m.returnAddressView.Configured {
+		return "not set"
+	}
+	if m.returnAddressView.Ready {
+		return "ready"
+	}
+	if m.returnAddressView.Message != "" {
+		return returnAddressCheckMessage(m.returnAddressView.Message)
+	}
+	return "not checked"
+}
+
+func returnAddressCheckMessage(message string) string {
+	switch message {
+	case "return address approved":
+		return "return address ready"
+	case "validate return address before mailing":
+		return "check return address before mailing"
+	case "return address changed; validate again":
+		return "return address changed; check again"
+	case "approve validated return address":
+		return "use checked return address"
+	case "return address is undeliverable; edit before mailing":
+		return "return address cannot be mailed; edit before mailing"
+	case "return address validation unavailable; try again":
+		return "return address check unavailable; try again"
+	default:
+		return message
+	}
+}
+
 func addressValuesEqual(left, right domain.Address) bool {
 	leftLines := left.Lines()
 	rightLines := right.Lines()
@@ -1881,6 +2223,8 @@ func (m *Model) accountContent() (string, string) {
 		return "order detail", m.orderDetailText()
 	case accountFocusRecipientDetail:
 		return "recipient detail", m.contactDetailText()
+	case accountFocusReturnAddress:
+		return "return address", m.returnAddressEditorText()
 	}
 
 	switch m.accountSection {
@@ -2089,7 +2433,7 @@ func (m *Model) accountDashboardText() string {
 	lines := []string{
 		m.kv("identity", m.accountLabel()),
 		m.kv("access", "SSH account"),
-		m.kv("settings", "coming later"),
+		m.kv("return address", m.returnAddressValidationSummary()),
 		m.kv("saved recipients", fmt.Sprintf("%d", len(m.accountContacts))),
 		m.kv("recent mail", fmt.Sprintf("%d", len(m.accountPayments))),
 	}
@@ -2220,20 +2564,41 @@ func (m *Model) accountAccessText() string {
 		lipgloss.Left,
 		m.kv("identity", m.accountLabel()),
 		m.kv("access", "SSH account"),
-		m.kv("settings", "coming later"),
+		m.kv("return address", m.returnAddressValidationSummary()),
 		"",
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Access controls and account settings are coming later."),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Access controls and broader preferences are not editable here yet."),
 	)
 }
 
 func (m *Model) accountSettingsText() string {
-	return lipgloss.JoinVertical(
-		lipgloss.Left,
-		m.kv("preferences", "coming later"),
-		m.kv("notifications", "coming later"),
+	lines := []string{
+		m.kv("return address", m.returnAddressSummary()),
+		m.kv("address check", m.returnAddressValidationSummary()),
+	}
+	if m.returnAddressStatus != "" {
+		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.returnAddressStatus))
+	}
+	if m.accountFocus == accountFocusDashboard {
+		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("press enter or right to edit return address"))
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, lines...)
+}
+
+func (m *Model) returnAddressEditorText() string {
+	lines := []string{
+		m.fieldView("name", m.returnName.View(), m.returnField == returnAddressFieldName),
 		"",
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Settings are coming later; writing and saved recipients work now."),
-	)
+		m.fieldView("address", m.returnAddr.View(), m.returnField == returnAddressFieldAddress),
+	}
+	validationLines := m.returnValidationSummaryLines()
+	if len(validationLines) > 0 {
+		lines = append(lines, "")
+		lines = append(lines, validationLines...)
+	}
+	if m.returnAddressStatus != "" {
+		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.returnAddressStatus))
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, lines...)
 }
 
 func (m *Model) orderDetailText() string {
@@ -2404,13 +2769,16 @@ func (m *Model) enterAccountSection() {
 		m.accountFocus = accountFocusRecipients
 	case accountSectionOrders:
 		m.accountFocus = accountFocusOrders
+	case accountSectionSettings:
+		m.accountFocus = accountFocusReturnAddress
+		m.focusReturnAddressName()
 	default:
 		m.accountFocus = accountFocusDashboard
 	}
 }
 
 func (m *Model) accountSectionOpenable() bool {
-	return m.accountSection == accountSectionRecipients || m.accountSection == accountSectionOrders
+	return m.accountSection == accountSectionRecipients || m.accountSection == accountSectionOrders || m.accountSection == accountSectionSettings
 }
 
 func (m *Model) moveAccountSelection(delta int) {
@@ -2781,6 +3149,8 @@ func (m *Model) breadcrumbs() string {
 			return strings.Join([]string{"account", "order detail"}, " / ")
 		case accountFocusRecipientDetail:
 			return strings.Join([]string{"account", "recipient detail"}, " / ")
+		case accountFocusReturnAddress:
+			return strings.Join([]string{"account", "return address"}, " / ")
 		default:
 			return strings.Join([]string{"account", "overview"}, " / ")
 		}
@@ -3184,6 +3554,8 @@ func (m *Model) refreshAccount() {
 		m.accountPayments = nil
 		m.accountMail = nil
 		m.accountContacts = nil
+		m.returnAddressView = app.ReturnAddressView{}
+		m.returnValidationKey = ""
 		m.accountStatus = "local session"
 		m.accountFocus = accountFocusDashboard
 		m.accountSection = accountSectionOverview
@@ -3192,6 +3564,7 @@ func (m *Model) refreshAccount() {
 
 	m.accountStatus = ""
 	m.accountMail = nil
+	m.refreshReturnAddress()
 	if m.paymentStatuses != nil {
 		payments, err := m.paymentStatuses.ListPayments(context.Background(), m.userID)
 		if err != nil {
@@ -3214,6 +3587,22 @@ func (m *Model) refreshAccount() {
 		}
 	}
 	m.refreshContacts()
+}
+
+func (m *Model) refreshReturnAddress() {
+	if m.userID == "" || m.returnAddressService == nil {
+		m.returnAddressView = app.ReturnAddressView{}
+		m.returnValidationKey = ""
+		return
+	}
+	view, err := m.returnAddressService.ReviewReturnAddress(context.Background(), m.userID)
+	if err != nil {
+		if m.accountStatus == "" {
+			m.accountStatus = "return address unavailable"
+		}
+		return
+	}
+	m.applyReturnAddressView(view, nil, !m.returnAddressEditing())
 }
 
 func (m *Model) refreshContacts() {
@@ -3317,6 +3706,8 @@ func (m *Model) openCheckout() tea.Cmd {
 func (m *Model) blurInputs() {
 	m.fromName.Blur()
 	m.receiptEmail.Blur()
+	m.returnName.Blur()
+	m.returnAddr.Blur()
 	m.toName.Blur()
 	m.address.Blur()
 	m.body.Blur()
@@ -3341,6 +3732,14 @@ func (m *Model) focusForStep() {
 		m.address.Focus()
 	case stepBody:
 		m.body.Focus()
+	case stepAccount:
+		if m.accountFocus == accountFocusReturnAddress {
+			if m.returnField == returnAddressFieldAddress {
+				m.returnAddr.Focus()
+			} else {
+				m.returnName.Focus()
+			}
+		}
 	}
 }
 
@@ -3644,12 +4043,15 @@ func (m *Model) resize() {
 	inputWidth := clamp(m.panelWidth()-4, 14, 48)
 	m.fromName.Width = inputWidth
 	m.receiptEmail.Width = inputWidth
+	m.returnName.Width = inputWidth
+	m.returnAddr.SetWidth(inputWidth)
 	m.toName.Width = inputWidth
 	m.address.SetWidth(inputWidth)
 	m.body.SetWidth(clamp(m.appWidth()-4, 24, 92))
 
 	contentH := clamp(m.contentHeight(), 4, 10_000)
 	// Address smaller than body.
+	m.returnAddr.SetHeight(clamp(min(6, contentH), 3, 6))
 	m.address.SetHeight(clamp(min(6, contentH), 3, 6))
 	m.body.SetHeight(clamp(contentH, 6, 24))
 }

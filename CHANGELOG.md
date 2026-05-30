@@ -292,6 +292,10 @@
   validation result updates the TUI draft, checkout renders/pays only canonical
   recipient input, and fulfillment rejects exact validation-ID or artifact
   mismatches before provider submission.
+- Added first-class account return-address validation UX: users can save,
+  explicitly validate, approve, and canonicalize a return address from the TUI
+  Account settings path; fulfillment now prefers the approved account return
+  address and rejects stale return validation IDs.
 - Added checkout/webhook dual-write for new `MailOrder` and `PaymentAttempt`
   records while keeping legacy `payment_intents` as the active TUI/API read
   model.

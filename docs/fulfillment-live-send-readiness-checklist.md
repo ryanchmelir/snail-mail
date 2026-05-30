@@ -14,10 +14,10 @@ Known blockers:
 - Lob test-mode fulfillment verification has passed against Lob's real test
   API, but test mode proves request shape only.
 - Address validation foundation, Lob verification, app-layer gates, recipient
-  TUI correction/approval, and approved recipient correction canonicalization
-  exist, but return-address validation UX, address-validation cost controls,
-  and the live-send operator run need final verification on the exact release
-  commit.
+  TUI correction/approval, approved recipient correction canonicalization, and
+  return-address account validation UX exist, but address-validation cost
+  controls and the live-send operator run need final verification on the exact
+  release commit.
 - Alert delivery is structured logs only; routed alerts need either a real sink
   or an explicit written operational exception.
 - Principal/product approval for live mail has not been granted.
@@ -45,7 +45,7 @@ checked off.
   `provider_unavailable`.
 - [x] Recipient address validation is required before payment.
 - [x] Return address validation is required before fulfillment.
-- [ ] Corrected or ambiguous addresses require explicit user/operator approval
+- [x] Corrected or ambiguous addresses require explicit user/operator approval
   of the normalized address.
 - [x] The approved recipient validation snapshot ID is persisted on the
   order/letter boundary used by fulfillment.
@@ -53,10 +53,10 @@ checked off.
   missing, stale, unapproved, undeliverable, or provider-unavailable.
 - [x] Tests prove fulfillment cannot submit with missing/stale validation
   snapshots.
-- [ ] A first-class return-address account model persists the approved return
+- [x] A first-class return-address account model persists the approved return
   validation ID instead of matching only against configured return-address
   input at submit time.
-- [ ] Real Lob Address Verification calls happen only on explicit
+- [x] Real Lob Address Verification calls happen only on explicit
   user/operator validation actions; autosave, reconnect, preview rendering,
   account pages, and polling reuse snapshots only.
 - [ ] Validation request counts and outcomes are observable before public launch,
@@ -102,8 +102,8 @@ checked off.
   configured with the production webhook secret.
 - [ ] Webhook duplicate handling and unsupported-event handling are verified in
   the target environment.
-- [ ] Return address on the Lob account/config matches the approved validated
-  return address.
+- [ ] Return address used for the pilot matches the approved account return
+  address shown in stamps.sh.
 
 ### Observability And Alerting
 

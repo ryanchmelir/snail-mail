@@ -100,9 +100,6 @@ func (p *LobFulfillmentProvider) ValidateSubmitConfig() error {
 	if IsLobLiveAPIKey(apiKey) && !p.AllowLiveSends {
 		return ErrLiveFulfillmentDisabled
 	}
-	if _, err := parseLobAddress(strings.TrimSpace(p.ReturnName), p.ReturnAddress); err != nil {
-		return fmt.Errorf("%w: lob return name and address are required", ErrFulfillmentConfigurationInvalid)
-	}
 	return nil
 }
 
@@ -130,9 +127,15 @@ func (p *LobFulfillmentProvider) submitLetterRaw(ctx context.Context, request Fu
 	if err != nil {
 		return lobLetterResponse{}, err
 	}
-	fromAddress, err := parseLobAddress(strings.TrimSpace(p.ReturnName), p.ReturnAddress)
+	fromName := strings.TrimSpace(request.FromName)
+	fromPostalAddress := request.FromAddress
+	if (fromName == "" || fromPostalAddress.Empty()) && !p.ReturnAddress.Empty() {
+		fromName = strings.TrimSpace(p.ReturnName)
+		fromPostalAddress = p.ReturnAddress
+	}
+	fromAddress, err := parseLobAddress(fromName, fromPostalAddress)
 	if err != nil {
-		return lobLetterResponse{}, err
+		return lobLetterResponse{}, fmt.Errorf("%w: lob return name and address are required", ErrFulfillmentConfigurationInvalid)
 	}
 
 	body := &bytes.Buffer{}
