@@ -11,7 +11,7 @@ contacts persist across reconnects.
 3. Expect identity/access state to be visible. Invite state should read as
    unavailable until an account summary read model exists.
 4. Press `tab` or right arrow.
-5. Expect focus to move between `recent mail` and `address book` without
+5. Expect focus to move from `account` to `recent mail`, then `address book`, without
    leaving Account.
 
 ## Order Detail
@@ -69,10 +69,13 @@ contacts persist across reconnects.
 2. Press `e`.
 3. Expect Write recipient compose to open with the selected name/address filled
    and footer copy showing `ctrl+s update recipient`.
-4. Change the name or address.
-5. Press `ctrl+s`.
-6. Expect an `Updated ...` status.
-7. Return to Account and confirm the address book shows one updated row, not a
+4. Change the name and press `enter`.
+5. Expect focus to move to the address field without reverting the changed name
+   to the saved value.
+6. Change the address if needed.
+7. Press `ctrl+s`.
+8. Expect an `Updated ...` status.
+9. Return to Account and confirm the address book shows one updated row, not a
    duplicate.
 
 ## Delete Recipient
@@ -110,8 +113,9 @@ contract yet. The required backend contract is:
   show `Already saved ...` and must not add another address-book row.
 - No orders: Account should show an empty recent-mail state without hiding the
   address book.
-- Narrow terminal: Account should show only the focused Account section, keep
-  selected rows visible, avoid an extra selected-detail panel, and keep every
-  rendered line within terminal width.
+- Narrow terminal: Account should open on the focused dashboard section, then
+  `tab`/right should reveal recent mail and address book. Selected rows must stay
+  visible, there should be no extra selected-detail panel, and every rendered
+  line should stay within terminal width.
 - Unsupported OSC 52/OSC 8 terminals: Checkout must still show a copyable
   first-party URL and keep raw provider URLs hidden until `R`.

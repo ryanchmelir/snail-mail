@@ -480,8 +480,10 @@ func TestAccountAddressBookCanUseSavedRecipient(t *testing.T) {
 	)
 
 	updateForTest(t, m, runeKey('a'))
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	updateForTest(t, m, controlKey(tea.KeyRight))
 	if m.accountFocus != accountFocusRecipients {
-		t.Fatalf("account focus = %v, want recipients when address book has data and no orders", m.accountFocus)
+		t.Fatalf("account focus = %v, want recipients after tabbing to address book", m.accountFocus)
 	}
 	if view := m.View(); !strings.Contains(view, "u use") || !strings.Contains(view, "Grace Hopper") {
 		t.Fatalf("account address book should expose use action: %q", view)
@@ -520,6 +522,8 @@ func TestAccountCanEditSavedRecipient(t *testing.T) {
 		WithContactService(contacts),
 	)
 	updateForTest(t, m, runeKey('a'))
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	updateForTest(t, m, controlKey(tea.KeyRight))
 	if view := m.View(); !strings.Contains(view, "e edit") {
 		t.Fatalf("account address book should expose edit action: %q", view)
 	}
@@ -554,6 +558,48 @@ func TestAccountCanEditSavedRecipient(t *testing.T) {
 	}
 	if !strings.Contains(m.contactStatus, "Updated Grace Hopper-Murray") {
 		t.Fatalf("edit status = %q", m.contactStatus)
+	}
+}
+
+func TestEditingSavedRecipientEnterDoesNotReapplyPicker(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	contacts := app.NewContactService(store)
+	original, err := contacts.SaveContact(context.Background(), user.ID, "", app.ContactInput{
+		Name:    "Grace Hopper",
+		Address: "123 Main St\nArlington, VA 22201",
+	})
+	if err != nil {
+		t.Fatalf("save contact: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithContactService(contacts),
+	)
+	updateForTest(t, m, runeKey('a'))
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	updateForTest(t, m, runeKey('e'))
+
+	m.toName.SetValue("Grace Hopper-Murray")
+	updateForTest(t, m, controlKey(tea.KeyEnter))
+
+	if m.step != stepTo || m.recipientField != 1 {
+		t.Fatalf("enter while editing should advance to address field, step=%v field=%d", m.step, m.recipientField)
+	}
+	if m.editingContact != original.ID {
+		t.Fatalf("editing contact = %q, want %q", m.editingContact, original.ID)
+	}
+	if got := m.toName.Value(); got != "Grace Hopper-Murray" {
+		t.Fatalf("enter while editing reapplied saved recipient, name=%q", got)
+	}
+	if got := m.address.Value(); !strings.Contains(got, "Arlington, VA 22201") {
+		t.Fatalf("editing address was not preserved: %q", got)
 	}
 }
 
@@ -683,6 +729,8 @@ func TestAccountAddressBookWindowsSelectedRecipient(t *testing.T) {
 		WithContactService(contacts),
 	)
 	updateForTest(t, m, runeKey('a'))
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	updateForTest(t, m, controlKey(tea.KeyRight))
 	for range 5 {
 		updateForTest(t, m, controlKey(tea.KeyDown))
 	}
@@ -723,6 +771,11 @@ func TestAccountNarrowLayoutShowsFocusedAddressBook(t *testing.T) {
 	m.width = 54
 	m.height = 24
 	updateForTest(t, m, runeKey('a'))
+	if view := m.View(); !strings.Contains(view, "› account") || !strings.Contains(view, "identity:") {
+		t.Fatalf("narrow account should open on dashboard: %q", view)
+	}
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	updateForTest(t, m, controlKey(tea.KeyRight))
 	for range 5 {
 		updateForTest(t, m, controlKey(tea.KeyDown))
 	}
@@ -778,6 +831,7 @@ func TestAccountOrderNavigationShowsSelectedOrderDetail(t *testing.T) {
 		t.Fatalf("account dashboard should show selected latest order: %q", view)
 	}
 
+	updateForTest(t, m, controlKey(tea.KeyRight))
 	updateForTest(t, m, controlKey(tea.KeyDown))
 	if view := m.View(); !strings.Contains(view, "To: Grace Hopper") {
 		t.Fatalf("down should select the next order detail: %q", view)
@@ -824,6 +878,7 @@ func TestAccountRecentMailWindowsSelectedOrder(t *testing.T) {
 		WithPaymentStatusService(app.NewPaymentStatusService(store)),
 	)
 	updateForTest(t, m, runeKey('a'))
+	updateForTest(t, m, controlKey(tea.KeyRight))
 	for range 5 {
 		updateForTest(t, m, controlKey(tea.KeyDown))
 	}
@@ -882,6 +937,7 @@ func TestAccountRetryPaymentActionUsesAppBoundary(t *testing.T) {
 		WithPaymentStatusService(statuses),
 	)
 	updateForTest(t, m, runeKey('a'))
+	updateForTest(t, m, controlKey(tea.KeyRight))
 	if view := m.View(); !strings.Contains(view, "p retry payment") || !strings.Contains(view, "Payment: failed") {
 		t.Fatalf("account failed order should expose retry action: %q", view)
 	}

@@ -36,7 +36,8 @@ const (
 type accountFocus int
 
 const (
-	accountFocusOrders accountFocus = iota
+	accountFocusDashboard accountFocus = iota
+	accountFocusOrders
 	accountFocusRecipients
 	accountFocusOrderDetail
 	accountFocusRecipientDetail
@@ -302,7 +303,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 
-		if m.step == stepTo && m.recipientField == 0 && len(m.accountContacts) > 0 {
+		if m.step == stepTo && m.recipientField == 0 && m.editingContact == "" && len(m.accountContacts) > 0 {
 			switch key {
 			case "down":
 				m.moveSavedContact(1)
@@ -1132,15 +1133,19 @@ func (m *Model) accountText() string {
 	}
 
 	if m.compactAccount() {
-		if m.accountFocus == accountFocusRecipients {
+		switch m.accountFocus {
+		case accountFocusRecipients:
 			return m.widePanel("› address book", m.accountAddressBookText())
+		case accountFocusOrders:
+			return m.widePanel("› recent mail", m.mailHistoryText())
+		default:
+			return m.widePanel("› account", m.accountDashboardText())
 		}
-		return m.widePanel("› recent mail", m.mailHistoryText())
 	}
 
 	left := lipgloss.JoinVertical(
 		lipgloss.Left,
-		m.panel("account", m.accountDashboardText()),
+		m.panel(m.accountSectionTitle("account", accountFocusDashboard), m.accountDashboardText()),
 		"",
 		m.panel(m.accountSectionTitle("address book", accountFocusRecipients), m.accountAddressBookText()),
 	)
@@ -1578,6 +1583,8 @@ func (m *Model) paymentAttemptLabel(payment app.PaymentStatusView) string {
 func (m *Model) accountShortcutParts() []string {
 	parts := []string{}
 	switch m.accountFocus {
+	case accountFocusDashboard:
+		parts = append(parts, "tab sections")
 	case accountFocusRecipients:
 		parts = append(parts, "tab sections")
 		if len(m.accountContacts) > 0 {
@@ -1640,7 +1647,7 @@ func (m *Model) moveAccountFocus(delta int) {
 		m.accountFocus = accountFocusRecipients
 		return
 	}
-	focuses := []accountFocus{accountFocusOrders, accountFocusRecipients}
+	focuses := []accountFocus{accountFocusDashboard, accountFocusOrders, accountFocusRecipients}
 	current := 0
 	for i, focus := range focuses {
 		if focus == m.accountFocus {
@@ -1659,7 +1666,7 @@ func (m *Model) moveAccountSelection(delta int) {
 	switch m.accountFocus {
 	case accountFocusRecipients, accountFocusRecipientDetail:
 		m.moveSavedContact(delta)
-	default:
+	case accountFocusOrders, accountFocusOrderDetail:
 		m.moveAccountOrder(delta)
 	}
 }
@@ -1670,7 +1677,7 @@ func (m *Model) openAccountSelectionDetail() {
 		if len(m.accountContacts) > 0 {
 			m.accountFocus = accountFocusRecipientDetail
 		}
-	default:
+	case accountFocusOrders, accountFocusOrderDetail:
 		if len(m.accountPayments) > 0 {
 			m.accountFocus = accountFocusOrderDetail
 		}
@@ -2008,6 +2015,8 @@ func (m *Model) contextBar() string {
 func (m *Model) breadcrumbs() string {
 	if m.step == stepAccount {
 		switch m.accountFocus {
+		case accountFocusDashboard:
+			return strings.Join([]string{"account", "dashboard"}, " / ")
 		case accountFocusRecipients:
 			return strings.Join([]string{"account", "address book"}, " / ")
 		case accountFocusOrderDetail:
@@ -2419,7 +2428,7 @@ func (m *Model) refreshAccount() {
 		m.accountMail = nil
 		m.accountContacts = nil
 		m.accountStatus = "local session"
-		m.accountFocus = accountFocusOrders
+		m.accountFocus = accountFocusDashboard
 		return
 	}
 
@@ -2476,6 +2485,7 @@ func (m *Model) refreshContacts() {
 func (m *Model) openAccount() {
 	if m.step != stepAccount {
 		m.returnStep = m.step
+		m.accountFocus = accountFocusDashboard
 	}
 	m.blurInputs()
 	m.refreshAccount()
