@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -644,6 +645,88 @@ func TestCheckoutRefreshKeyStillWorksWithRawFallbackShortcut(t *testing.T) {
 	}
 }
 
+func TestCheckoutRetryKeyCreatesFreshCheckoutAttempt(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	nonce := 0
+	checkoutLinks := app.NewCheckoutLinkService(store, app.CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			nonce++
+			return fmt.Sprintf("tui-retry-nonce-%d", nonce), nil
+		},
+	})
+	provider := &retryTuiCheckoutProvider{ids: []string{"cs_test_tui_original", "cs_test_tui_retry"}}
+	checkout := app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), app.NewFakePaymentProvider()).
+		WithCheckoutLinkService(checkoutLinks).
+		WithCheckoutCoordinator(app.NewCheckoutCoordinator(store, app.DefaultPricingPolicy(), provider, checkoutLinks, app.PaymentProviderStripe))
+	statuses := app.NewPaymentStatusServiceWithCheckoutLinks(store, checkoutLinks)
+
+	first, err := checkout.CreatePaymentIntentForUser(ctx, user.ID, "checkout-tui-retry", app.DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace Hopper",
+		Address:  "123 Main St\nArlington, VA 22201",
+		Body:     "Retry should create a fresh checkout from the terminal.",
+	})
+	if err != nil {
+		t.Fatalf("create first checkout: %v", err)
+	}
+	if _, err := store.UpdatePaymentIntentStatus(ctx, first.StoredPaymentIntent.ID, domain.PaymentIntentFailed); err != nil {
+		t.Fatalf("mark failed: %v", err)
+	}
+	failedView, err := statuses.GetPayment(ctx, first.StoredPaymentIntent.ID)
+	if err != nil {
+		t.Fatalf("get failed payment: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithCheckoutService(checkout),
+		WithPaymentStatusService(statuses),
+	)
+	m.step = stepSent
+	m.applyPaymentStatus(failedView)
+	if view := m.View(); !strings.Contains(view, "p retry") || !strings.Contains(view, "Press p to create a fresh checkout link") {
+		t.Fatalf("failed checkout view missing retry action: %q", view)
+	}
+
+	cmd := updateForTest(t, m, runeKey('p'))
+	if cmd == nil {
+		t.Fatal("retry key should create a retry command")
+	}
+	rawMsg := cmd()
+	msg, ok := rawMsg.(paymentRetryCreatedMsg)
+	if !ok {
+		t.Fatalf("retry command returned %T", rawMsg)
+	}
+	updateForTest(t, m, msg)
+
+	if provider.calls != 2 {
+		t.Fatalf("provider calls = %d, want 2", provider.calls)
+	}
+	if len(provider.successURLs) != 2 || !strings.HasPrefix(provider.successURLs[1], "https://stamps.sh/pay/") || !strings.HasSuffix(provider.successURLs[1], "/success") {
+		t.Fatalf("retry success url = %#v", provider.successURLs)
+	}
+	if m.paymentStatus.PaymentIntent.ID == first.StoredPaymentIntent.ID {
+		t.Fatalf("retry reused original payment id %s", m.paymentStatus.PaymentIntent.ID)
+	}
+	if m.paymentStatus.PaymentIntent.ProviderCheckoutSessionID != "cs_test_tui_retry" {
+		t.Fatalf("retry checkout session id = %q", m.paymentStatus.PaymentIntent.ProviderCheckoutSessionID)
+	}
+	if m.shortCheckoutURL() == "" || m.shortCheckoutURL() == first.Presentation.ShortCheckoutURL {
+		t.Fatalf("retry short checkout url = %q, first = %q", m.shortCheckoutURL(), first.Presentation.ShortCheckoutURL)
+	}
+	if !strings.Contains(m.View(), "retry checkout ready") {
+		t.Fatalf("retry view missing ready status: %q", m.View())
+	}
+}
+
 func TestCheckoutRendersFulfillmentStatusFromReadModel(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
@@ -950,6 +1033,34 @@ func (p tuiCheckoutProvider) CreatePaymentIntent(_ context.Context, request app.
 		Provider:                  app.PaymentProviderStripe,
 		ProviderCheckoutSessionID: p.id,
 		CheckoutURL:               "https://checkout.stripe.test/pay/" + p.id,
+		Amount:                    request.Amount,
+		Status:                    app.PaymentIntentRequiresAction,
+		ArtifactHash:              request.ArtifactHash,
+		PageCount:                 request.PageCount,
+	}, nil
+}
+
+type retryTuiCheckoutProvider struct {
+	ids         []string
+	calls       int
+	successURLs []string
+	cancelURLs  []string
+}
+
+func (p *retryTuiCheckoutProvider) CreatePaymentIntent(_ context.Context, request app.PaymentIntentRequest) (app.PaymentIntent, error) {
+	p.calls++
+	p.successURLs = append(p.successURLs, request.SuccessURL)
+	p.cancelURLs = append(p.cancelURLs, request.CancelURL)
+	id := fmt.Sprintf("cs_test_tui_%d", p.calls)
+	if len(p.ids) >= p.calls {
+		id = p.ids[p.calls-1]
+	}
+	return app.PaymentIntent{
+		ID:                        id,
+		Provider:                  app.PaymentProviderStripe,
+		ProviderCheckoutSessionID: id,
+		ProviderPaymentIntentID:   "pi_" + id,
+		CheckoutURL:               "https://checkout.stripe.test/pay/" + id,
 		Amount:                    request.Amount,
 		Status:                    app.PaymentIntentRequiresAction,
 		ArtifactHash:              request.ArtifactHash,

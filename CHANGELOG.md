@@ -170,6 +170,9 @@
 - Added a wiring-level checkout service test proving
   `CheckoutService.CreatePaymentIntentForUser` delegates through an installed
   `CheckoutCoordinator`.
+- Added terminal-facing retry controls on the checkout screen so retryable
+  failed, canceled, or expired payments can create a fresh first-party checkout
+  link through `CheckoutService.RetryPaymentIntentForUser`.
 - Added TUI payment status refresh/polling after checkout creation, including
   paid, processing, failed, canceled, and waiting copy.
 - Added TUI resume behavior for the latest open hosted Checkout when a known
@@ -243,6 +246,8 @@
   short checkout URL and keep raw Stripe URLs as fallback presentation data.
 - Changed payment status reads so expired checkout links are retryable instead
   of refreshable.
+- Changed account order detail copy to point retryable orders back to the
+  checkout screen's retry action without adding provider logic to the TUI.
 - Changed fulfillment submission error handling so ambiguous provider/network
   errors become nonterminal `submission_unknown` outcomes and keep letters
   queued for recovery instead of marking them terminally failed.

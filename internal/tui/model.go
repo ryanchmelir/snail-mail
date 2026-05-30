@@ -42,6 +42,11 @@ type paymentStatusLoadedMsg struct {
 	err  error
 }
 
+type paymentRetryCreatedMsg struct {
+	review app.CheckoutReview
+	err    error
+}
+
 type fulfillmentStatusLoadedMsg struct {
 	view app.FulfillmentStatusView
 	err  error
@@ -226,6 +231,22 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmds = append(cmds, m.paymentStatusTickCmd())
 		}
 		return m, tea.Batch(cmds...)
+	case paymentRetryCreatedMsg:
+		if msg.err != nil {
+			m.checkoutStatus = "retry checkout unavailable"
+			return m, nil
+		}
+		m.checkoutReview = msg.review
+		m.showRawCheckout = false
+		m.applyStoredPayment(msg.review)
+		m.step = stepSent
+		m.checkoutStatus = "retry checkout ready"
+		m.refreshAccount()
+		cmds := []tea.Cmd{m.refreshPaymentStatusCmd()}
+		if m.paymentStatus.Refreshable {
+			cmds = append(cmds, m.paymentStatusTickCmd())
+		}
+		return m, tea.Batch(cmds...)
 	case fulfillmentStatusLoadedMsg:
 		if msg.err != nil {
 			m.fulfillStatus = "mail status unavailable"
@@ -304,6 +325,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, tea.Batch(m.refreshPaymentStatusCmd(), m.refreshFulfillmentStatusCmd())
 			case "y":
 				return m, m.copyCheckoutLinkCmd()
+			case "p":
+				if !m.retryPaymentAvailable() {
+					m.checkoutStatus = "retry checkout unavailable"
+					return m, nil
+				}
+				m.checkoutStatus = "creating retry checkout"
+				return m, m.retryPaymentCmd()
 			case "R":
 				if m.rawCheckoutURL() == "" {
 					m.checkoutStatus = "no raw provider URL available"
@@ -510,6 +538,9 @@ func (m *Model) statusText() string {
 		parts := make([]string, 0, 5)
 		if m.copyCheckoutURL() != "" {
 			parts = append(parts, "y copy")
+		}
+		if m.retryPaymentAvailable() {
+			parts = append(parts, "p retry")
 		}
 		if m.rawCheckoutURL() != "" {
 			parts = append(parts, "R raw link")
@@ -1096,11 +1127,20 @@ func (m *Model) paymentNextStep() string {
 	case app.PaymentStatusProcessing:
 		return "We will keep checking until the provider settles this payment."
 	case app.PaymentStatusFailed:
-		return "Retry can create a fresh checkout attempt, but the terminal action is not wired yet."
+		if m.retryPaymentAvailable() {
+			return "Press p to create a fresh checkout link for this letter."
+		}
+		return "Retry is unavailable in this terminal session."
 	case app.PaymentStatusCanceled:
-		return "Retry can create a fresh checkout attempt, but the terminal action is not wired yet."
+		if m.retryPaymentAvailable() {
+			return "Press p to create a fresh checkout link for this letter."
+		}
+		return "Retry is unavailable in this terminal session."
 	case app.PaymentStatusExpired:
-		return "Retry can create a fresh checkout attempt, but the terminal action is not wired yet."
+		if m.retryPaymentAvailable() {
+			return "Press p to create a fresh checkout link for this letter."
+		}
+		return "Retry is unavailable in this terminal session."
 	default:
 		if m.shortCheckoutURL() != "" {
 			return "Open the short checkout link, then press r here to refresh."
@@ -1246,6 +1286,9 @@ func (m *Model) orderDetailText() string {
 	if payment.ShortCheckoutURL != "" {
 		lines = append(lines, "", "Checkout:", m.checkoutLinkLine(payment.ShortCheckoutURL))
 	}
+	if payment.Retryable {
+		lines = append(lines, m.kv("Retry", "enter open, then p retry"))
+	}
 	if payment.PaymentIntent.ID != "" {
 		lines = append(lines, "", m.kv("Order", string(payment.PaymentIntent.ID)))
 	}
@@ -1268,6 +1311,8 @@ func (m *Model) paymentStatusLabel(payment app.PaymentStatusView) string {
 		return "failed"
 	case app.PaymentStatusCanceled:
 		return "canceled"
+	case app.PaymentStatusExpired:
+		return "expired"
 	default:
 		return "waiting"
 	}
@@ -1803,6 +1848,35 @@ func (m *Model) copyCheckoutLinkCmd() tea.Cmd {
 	return tea.Tick(250*time.Millisecond, func(time.Time) tea.Msg {
 		return clearTerminalSequenceMsg{}
 	})
+}
+
+func (m *Model) retryPaymentAvailable() bool {
+	if m.userID == "" || m.checkoutService == nil || m.currentStoredPaymentID() == "" {
+		return false
+	}
+	if m.paymentStatus.Retryable {
+		return true
+	}
+	switch m.checkoutReview.StoredPaymentIntent.Status {
+	case domain.PaymentIntentFailed, domain.PaymentIntentCanceled:
+		return true
+	default:
+		return false
+	}
+}
+
+func (m *Model) retryPaymentCmd() tea.Cmd {
+	if !m.retryPaymentAvailable() {
+		m.checkoutStatus = "retry checkout unavailable"
+		return nil
+	}
+	userID := m.userID
+	paymentIntentID := m.currentStoredPaymentID()
+	checkoutService := m.checkoutService
+	return func() tea.Msg {
+		review, err := checkoutService.RetryPaymentIntentForUser(context.Background(), userID, paymentIntentID)
+		return paymentRetryCreatedMsg{review: review, err: err}
+	}
 }
 
 func (m *Model) resumeLatestOpenPayment() bool {

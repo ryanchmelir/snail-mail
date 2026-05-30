@@ -489,7 +489,8 @@ Slice F: retry attempt semantics.
   letter/artifact.
 - Retry failed, canceled, and checkout-link-expired attempts.
 - Expire the old checkout link before exposing the new one.
-- Keep the terminal retry shortcut/UI for a TUI-owned slice.
+- Expose terminal retry through app-layer retry only; the TUI calls
+  `CheckoutService.RetryPaymentIntentForUser` and never creates provider URLs.
 
 Slice G: account companion.
 
