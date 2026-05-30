@@ -113,6 +113,66 @@ func TestCheckoutServicePersistsPaymentIntentIdempotently(t *testing.T) {
 	}
 }
 
+func TestCheckoutServiceRequiresApprovedRecipientAddress(t *testing.T) {
+	store := memory.NewStore()
+	service := NewPersistentCheckoutService(store, DefaultPricingPolicy(), NewFakePaymentProvider())
+	validationService := NewAddressValidationService(store, nil)
+	service.WithAddressValidationService(validationService)
+	ctx := context.Background()
+
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	input := DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 Deliverable St\nArlington, VA 22201",
+		Body:     "Hello from a gated checkout.",
+	}
+
+	_, err = service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", input)
+	assertAddressGateError(t, err, AddressValidationGateMissing)
+
+	validation, err := validationService.ValidateRecipientAddress(ctx, user.ID, input.ToName, domain.NewAddress(input.Address), "US")
+	if err != nil {
+		t.Fatalf("validate recipient: %v", err)
+	}
+	_, err = service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", input)
+	assertAddressGateError(t, err, AddressValidationGateUnapproved)
+
+	validation, err = validationService.ApproveAddressValidation(ctx, validation.ID)
+	if err != nil {
+		t.Fatalf("approve recipient: %v", err)
+	}
+	review, err := service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", input)
+	if err != nil {
+		t.Fatalf("create checkout after approval: %v", err)
+	}
+	if !review.RecipientAddressValidation.Ready || review.RecipientAddressValidation.ValidationID != validation.ID {
+		t.Fatalf("recipient validation view = %#v", review.RecipientAddressValidation)
+	}
+	letter, err := store.GetLetter(ctx, review.StoredPaymentIntent.LetterID)
+	if err != nil {
+		t.Fatalf("get checkout letter: %v", err)
+	}
+	if letter.RecipientAddressValidationID != validation.ID {
+		t.Fatalf("letter recipient validation id = %s, want %s", letter.RecipientAddressValidationID, validation.ID)
+	}
+	order, err := store.GetMailOrderByArtifact(ctx, user.ID, review.StoredPaymentIntent.LetterID, review.StoredPaymentIntent.ArtifactID)
+	if err != nil {
+		t.Fatalf("get checkout order: %v", err)
+	}
+	if order.RecipientAddressValidationID != validation.ID {
+		t.Fatalf("order recipient validation id = %s, want %s", order.RecipientAddressValidationID, validation.ID)
+	}
+
+	staleInput := input
+	staleInput.Address = "124 Deliverable St\nArlington, VA 22201"
+	_, err = service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key-2", staleInput)
+	assertAddressGateError(t, err, AddressValidationGateStale)
+}
+
 func TestCheckoutServiceAddsShortCheckoutPresentation(t *testing.T) {
 	store := memory.NewStore()
 	links := NewCheckoutLinkService(store, CheckoutLinkConfig{

@@ -13,10 +13,9 @@ Known blockers:
 
 - Lob test-mode fulfillment verification has passed against Lob's real test
   API, but test mode proves request shape only.
-- Address validation foundation exists with a fake provider, but the Lob
-  address verification adapter is still a future slice.
-- Product gating is not wired: payment and fulfillment are not yet blocked on
-  approved validation snapshots for both recipient and return addresses.
+- Address validation foundation, Lob verification, and app-layer gates exist,
+  but the TUI correction/approval flow and live-send operator run need final
+  verification on the exact release commit.
 - Alert delivery is structured logs only; routed alerts need either a real sink
   or an explicit written operational exception.
 - Principal/product approval for live mail has not been granted.
@@ -38,20 +37,23 @@ checked off.
 
 ### Address Validation And Correction
 
-- [ ] Lob Address Verification adapter is implemented behind
+- [x] Lob Address Verification adapter is implemented behind
   `internal/address`, not inside the TUI or fulfillment adapter.
-- [ ] Unknown provider statuses and provider failures fail closed as
+- [x] Unknown provider statuses and provider failures fail closed as
   `provider_unavailable`.
-- [ ] Recipient address validation is required before payment.
-- [ ] Return address validation is required before fulfillment.
+- [x] Recipient address validation is required before payment.
+- [x] Return address validation is required before fulfillment.
 - [ ] Corrected or ambiguous addresses require explicit user/operator approval
   of the normalized address.
-- [ ] The approved validation snapshot IDs are persisted on the order/letter
-  boundary used by fulfillment.
-- [ ] Fulfillment refuses to submit when recipient or return validation is
+- [x] The approved recipient validation snapshot ID is persisted on the
+  order/letter boundary used by fulfillment.
+- [x] Fulfillment refuses to submit when recipient or return validation is
   missing, stale, unapproved, undeliverable, or provider-unavailable.
-- [ ] Tests prove fulfillment cannot submit with missing/stale validation
+- [x] Tests prove fulfillment cannot submit with missing/stale validation
   snapshots.
+- [ ] A first-class return-address account model persists the approved return
+  validation ID instead of matching only against configured return-address
+  input at submit time.
 
 ### Payment And Artifact Integrity
 

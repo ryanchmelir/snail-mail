@@ -36,15 +36,16 @@ const (
 type LetterID string
 
 type Letter struct {
-	ID        LetterID
-	UserID    UserID
-	State     LetterState
-	FromName  string
-	ToName    string
-	ToAddress Address
-	Body      string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID                           LetterID
+	UserID                       UserID
+	State                        LetterState
+	FromName                     string
+	ToName                       string
+	ToAddress                    Address
+	Body                         string
+	RecipientAddressValidationID AddressValidationID
+	CreatedAt                    time.Time
+	UpdatedAt                    time.Time
 }
 
 func NewLetterDraft(fromName, toName string, toAddress Address, body string) Letter {

@@ -299,12 +299,21 @@ func Run(t *testing.T, factory Factory) {
 
 		letter := domain.NewLetterDraft("Ada", "Grace", domain.NewAddress("123 Main St"), "Hello")
 		letter.UserID = user.ID
+		recipientValidation := createStoreTestAddressValidation(t, ctx, store, user.ID, domain.AddressValidationPurposeRecipient, letter.ToName, letter.ToAddress)
+		letter.RecipientAddressValidationID = recipientValidation.ID
 		letter, err = store.SaveLetter(ctx, letter)
 		if err != nil {
 			t.Fatalf("save letter: %v", err)
 		}
 		if letter.ID == "" {
 			t.Fatal("letter id should be assigned")
+		}
+		gotLetter, err := store.GetLetter(ctx, letter.ID)
+		if err != nil {
+			t.Fatalf("get letter: %v", err)
+		}
+		if gotLetter.RecipientAddressValidationID != recipientValidation.ID {
+			t.Fatalf("letter recipient validation id = %s, want %s", gotLetter.RecipientAddressValidationID, recipientValidation.ID)
 		}
 
 		event, err := store.AppendMailEvent(ctx, domain.NewLetterStateEvent(letter, domain.StateDraft, domain.StateValidatingAddress, "address validation started"))
@@ -683,6 +692,8 @@ func Run(t *testing.T, factory Factory) {
 
 		letter := domain.NewLetterDraft("Ada", "Grace", domain.NewAddress("123 Main St"), "Hello from order attempts")
 		letter.UserID = user.ID
+		recipientValidation := createStoreTestAddressValidation(t, ctx, store, user.ID, domain.AddressValidationPurposeRecipient, letter.ToName, letter.ToAddress)
+		letter.RecipientAddressValidationID = recipientValidation.ID
 		letter, err = store.SaveLetter(ctx, letter)
 		if err != nil {
 			t.Fatalf("save letter: %v", err)
@@ -709,6 +720,7 @@ func Run(t *testing.T, factory Factory) {
 		order.ReceiptEmail = "ada@example.test"
 		order.ReturnName = "Ada"
 		order.ReturnAddress = domain.NewAddress("1 Return Way\nArlington, VA 22201")
+		order.RecipientAddressValidationID = recipientValidation.ID
 
 		order, err = store.CreateMailOrder(ctx, order)
 		if err != nil {
@@ -727,6 +739,9 @@ func Run(t *testing.T, factory Factory) {
 		}
 		if gotOrder.ReceiptEmail != "ada@example.test" || gotOrder.ReturnAddress.String() != "1 Return Way\nArlington, VA 22201" {
 			t.Fatalf("mail order snapshots = receipt %q return %q", gotOrder.ReceiptEmail, gotOrder.ReturnAddress.String())
+		}
+		if gotOrder.RecipientAddressValidationID != recipientValidation.ID {
+			t.Fatalf("mail order recipient validation id = %s, want %s", gotOrder.RecipientAddressValidationID, recipientValidation.ID)
 		}
 		gotOrder, err = store.GetMailOrderByIdempotencyKey(ctx, user.ID, order.IdempotencyKey)
 		if err != nil {
@@ -1156,4 +1171,22 @@ func Run(t *testing.T, factory Factory) {
 			t.Fatalf("error = %v, want ErrConflict", err)
 		}
 	})
+}
+
+func createStoreTestAddressValidation(t *testing.T, ctx context.Context, store storage.Store, userID domain.UserID, purpose domain.AddressValidationPurpose, name string, address domain.Address) domain.AddressValidation {
+	t.Helper()
+	validation := domain.NewAddressValidation(userID, purpose, name, address)
+	validation.NormalizedName = name
+	validation.NormalizedAddress = address
+	validation.Country = "US"
+	validation.Status = domain.AddressValidationDeliverable
+	validation.CorrectionRequired = domain.AddressCorrectionNone
+	validation.Provider = "fake"
+	validation.ProviderRawStatus = "deliverable"
+	validation.Deliverability = "deliverable"
+	created, err := store.CreateAddressValidation(ctx, validation)
+	if err != nil {
+		t.Fatalf("create address validation: %v", err)
+	}
+	return created
 }

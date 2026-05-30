@@ -26,7 +26,7 @@ const (
 	addressValidationSelectColumns     = "id, user_id, purpose, input_name, input_address_lines, normalized_name, normalized_address_lines, country, status, deliverability, correction_required, approved, provider, provider_reference_id, provider_raw_status, confidence_score, created_at, updated_at, approved_at"
 	fulfillmentSubmissionSelectColumns = "id, user_id, letter_id, rendered_artifact_id, payment_intent_id, idempotency_key, provider, provider_submission_id, status, failure_code, failure_message, attempt_count, created_at, updated_at, last_attempt_at, next_attempt_at, lease_owner, lease_expires_at, submitted_at, accepted_at, mailed_at, cancelled_at"
 	fulfillmentSubmissionReturnColumns = "f.id, f.user_id, f.letter_id, f.rendered_artifact_id, f.payment_intent_id, f.idempotency_key, f.provider, f.provider_submission_id, f.status, f.failure_code, f.failure_message, f.attempt_count, f.created_at, f.updated_at, f.last_attempt_at, f.next_attempt_at, f.lease_owner, f.lease_expires_at, f.submitted_at, f.accepted_at, f.mailed_at, f.cancelled_at"
-	mailOrderSelectColumns             = "id, user_id, letter_id, rendered_artifact_id, idempotency_key, status, currency, amount_cents, artifact_hash, page_count, receipt_email, return_name, return_address_lines, current_attempt_id, paid_attempt_id, created_at, updated_at, paid_at, cancelled_at, refunded_at"
+	mailOrderSelectColumns             = "id, user_id, letter_id, rendered_artifact_id, idempotency_key, status, currency, amount_cents, artifact_hash, page_count, receipt_email, return_name, return_address_lines, recipient_address_validation_id, current_attempt_id, paid_attempt_id, created_at, updated_at, paid_at, cancelled_at, refunded_at"
 	paymentAttemptSelectColumns        = "id, order_id, user_id, attempt_number, retry_of_attempt_id, superseded_by_attempt_id, idempotency_key, provider, provider_intent_id, provider_checkout_session_id, provider_payment_intent_id, checkout_url, status, currency, amount_cents, provider_status, failure_code, failure_message, expires_at, created_at, updated_at, processing_at, paid_at, failed_at, cancelled_at, expired_at, superseded_at"
 )
 
@@ -631,16 +631,17 @@ func (s *Store) SaveLetter(ctx context.Context, letter domain.Letter) (domain.Le
 	}
 
 	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO letters (id, user_id, state, from_name, to_name, to_address_lines, body, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9)
+		INSERT INTO letters (id, user_id, state, from_name, to_name, to_address_lines, body, recipient_address_validation_id, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10)
 		ON CONFLICT (id) DO UPDATE SET
 			state = EXCLUDED.state,
 			from_name = EXCLUDED.from_name,
 			to_name = EXCLUDED.to_name,
 			to_address_lines = EXCLUDED.to_address_lines,
 			body = EXCLUDED.body,
+			recipient_address_validation_id = EXCLUDED.recipient_address_validation_id,
 			updated_at = EXCLUDED.updated_at
-	`, letter.ID, letter.UserID, letter.State, letter.FromName, letter.ToName, addressLines, letter.Body, letter.CreatedAt, letter.UpdatedAt)
+	`, letter.ID, letter.UserID, letter.State, letter.FromName, letter.ToName, addressLines, letter.Body, nullableString(letter.RecipientAddressValidationID), letter.CreatedAt, letter.UpdatedAt)
 	if err != nil {
 		if isConstraintError(err) {
 			return domain.Letter{}, storage.ErrNotFound
@@ -652,13 +653,14 @@ func (s *Store) SaveLetter(ctx context.Context, letter domain.Letter) (domain.Le
 
 func (s *Store) GetLetter(ctx context.Context, id domain.LetterID) (domain.Letter, error) {
 	var (
-		letter       domain.Letter
-		state        string
-		addressLines []byte
+		letter                domain.Letter
+		state                 string
+		addressLines          []byte
+		recipientValidationID sql.NullString
 	)
 
 	err := s.db.QueryRowContext(ctx, `
-		SELECT id, user_id, state, from_name, to_name, to_address_lines, body, created_at, updated_at
+		SELECT id, user_id, state, from_name, to_name, to_address_lines, body, recipient_address_validation_id, created_at, updated_at
 		FROM letters
 		WHERE id = $1
 	`, id).Scan(
@@ -669,6 +671,7 @@ func (s *Store) GetLetter(ctx context.Context, id domain.LetterID) (domain.Lette
 		&letter.ToName,
 		&addressLines,
 		&letter.Body,
+		&recipientValidationID,
 		&letter.CreatedAt,
 		&letter.UpdatedAt,
 	)
@@ -685,6 +688,7 @@ func (s *Store) GetLetter(ctx context.Context, id domain.LetterID) (domain.Lette
 	}
 	letter.State = domain.LetterState(state)
 	letter.ToAddress = address
+	letter.RecipientAddressValidationID = domain.AddressValidationID(recipientValidationID.String)
 	return letter, nil
 }
 
@@ -1213,9 +1217,9 @@ func (s *Store) CreateMailOrder(ctx context.Context, order domain.MailOrder) (do
 	}
 
 	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO mail_orders (id, user_id, letter_id, rendered_artifact_id, idempotency_key, status, currency, amount_cents, artifact_hash, page_count, receipt_email, return_name, return_address_lines, current_attempt_id, paid_attempt_id, created_at, updated_at, paid_at, cancelled_at, refunded_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
-	`, order.ID, order.UserID, order.LetterID, order.ArtifactID, order.IdempotencyKey, order.Status, order.Currency, order.AmountCents, order.ArtifactHash, order.PageCount, order.ReceiptEmail, order.ReturnName, addressJSON, nullableString(order.CurrentAttemptID), nullableString(order.PaidAttemptID), order.CreatedAt, order.UpdatedAt, nullableTime(order.PaidAt), nullableTime(order.CancelledAt), nullableTime(order.RefundedAt))
+		INSERT INTO mail_orders (id, user_id, letter_id, rendered_artifact_id, idempotency_key, status, currency, amount_cents, artifact_hash, page_count, receipt_email, return_name, return_address_lines, recipient_address_validation_id, current_attempt_id, paid_attempt_id, created_at, updated_at, paid_at, cancelled_at, refunded_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+	`, order.ID, order.UserID, order.LetterID, order.ArtifactID, order.IdempotencyKey, order.Status, order.Currency, order.AmountCents, order.ArtifactHash, order.PageCount, order.ReceiptEmail, order.ReturnName, addressJSON, nullableString(order.RecipientAddressValidationID), nullableString(order.CurrentAttemptID), nullableString(order.PaidAttemptID), order.CreatedAt, order.UpdatedAt, nullableTime(order.PaidAt), nullableTime(order.CancelledAt), nullableTime(order.RefundedAt))
 	if err != nil {
 		if isConstraintError(err) {
 			return domain.MailOrder{}, storage.ErrConflict
@@ -2303,6 +2307,7 @@ func normalizeMailOrder(order *domain.MailOrder) {
 	order.ArtifactHash = strings.TrimSpace(order.ArtifactHash)
 	order.ReceiptEmail = strings.TrimSpace(order.ReceiptEmail)
 	order.ReturnName = strings.TrimSpace(order.ReturnName)
+	order.RecipientAddressValidationID = domain.AddressValidationID(strings.TrimSpace(string(order.RecipientAddressValidationID)))
 }
 
 func normalizePaymentAttempt(attempt *domain.PaymentAttempt) {
@@ -2406,13 +2411,14 @@ func (s *Store) getMailOrder(ctx context.Context, query string, args ...any) (do
 
 func scanMailOrder(scanner rowScanner) (domain.MailOrder, error) {
 	var (
-		order       domain.MailOrder
-		addressJSON []byte
-		current     sql.NullString
-		paidAttempt sql.NullString
-		paidAt      sql.NullTime
-		cancelledAt sql.NullTime
-		refundedAt  sql.NullTime
+		order                 domain.MailOrder
+		addressJSON           []byte
+		recipientValidationID sql.NullString
+		current               sql.NullString
+		paidAttempt           sql.NullString
+		paidAt                sql.NullTime
+		cancelledAt           sql.NullTime
+		refundedAt            sql.NullTime
 	)
 	err := scanner.Scan(
 		&order.ID,
@@ -2428,6 +2434,7 @@ func scanMailOrder(scanner rowScanner) (domain.MailOrder, error) {
 		&order.ReceiptEmail,
 		&order.ReturnName,
 		&addressJSON,
+		&recipientValidationID,
 		&current,
 		&paidAttempt,
 		&order.CreatedAt,
@@ -2444,6 +2451,7 @@ func scanMailOrder(scanner rowScanner) (domain.MailOrder, error) {
 		return domain.MailOrder{}, err
 	}
 	order.ReturnAddress = address
+	order.RecipientAddressValidationID = domain.AddressValidationID(recipientValidationID.String)
 	order.CurrentAttemptID = domain.PaymentAttemptID(current.String)
 	order.PaidAttemptID = domain.PaymentAttemptID(paidAttempt.String)
 	if paidAt.Valid {

@@ -54,6 +54,10 @@ type FulfillmentSubmitConfigValidator interface {
 	ValidateSubmitConfig() error
 }
 
+type FulfillmentReturnAddressProvider interface {
+	ReturnAddressForValidation() (name string, address domain.Address, country string, ok bool)
+}
+
 type Header interface {
 	Get(key string) string
 }
@@ -117,15 +121,43 @@ type FulfillmentProviderInspection struct {
 }
 
 type FulfillmentService struct {
-	store    storage.Store
-	provider FulfillmentProvider
+	store             storage.Store
+	provider          FulfillmentProvider
+	addressValidation *AddressValidationService
+	returnAddress     fulfillmentReturnAddress
+}
+
+type fulfillmentReturnAddress struct {
+	name    string
+	address domain.Address
+	country string
 }
 
 func NewFulfillmentService(store storage.Store, provider FulfillmentProvider) *FulfillmentService {
 	if provider == nil {
 		provider = NewFakeFulfillmentProvider()
 	}
-	return &FulfillmentService{store: store, provider: provider}
+	service := &FulfillmentService{store: store, provider: provider}
+	if source, ok := provider.(FulfillmentReturnAddressProvider); ok {
+		if name, address, country, sourceOK := source.ReturnAddressForValidation(); sourceOK {
+			service.WithReturnAddressForValidation(name, address, country)
+		}
+	}
+	return service
+}
+
+func (s *FulfillmentService) WithAddressValidationService(validation *AddressValidationService) *FulfillmentService {
+	s.addressValidation = validation
+	return s
+}
+
+func (s *FulfillmentService) WithReturnAddressForValidation(name string, address domain.Address, country string) *FulfillmentService {
+	s.returnAddress = fulfillmentReturnAddress{
+		name:    strings.TrimSpace(name),
+		address: address,
+		country: normalizeValidationCountry(country),
+	}
+	return s
 }
 
 func (s *FulfillmentService) QueuePaidLetter(ctx context.Context, letterID domain.LetterID) (domain.FulfillmentSubmission, error) {
@@ -140,6 +172,10 @@ func (s *FulfillmentService) QueuePaidLetter(ctx context.Context, letterID domai
 	if letter.State != domain.StatePaymentAuthorized && letter.State != domain.StateQueued {
 		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
 	}
+	recipientValidation, err := s.requireRecipientAddressValidation(ctx, letter)
+	if err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
 
 	intent, err := s.latestPaidPaymentIntent(ctx, letter)
 	if err != nil {
@@ -151,6 +187,10 @@ func (s *FulfillmentService) QueuePaidLetter(ctx context.Context, letterID domai
 	}
 	if artifact.UserID != letter.UserID || artifact.LetterID != letter.ID || artifact.ContentHash != intent.ArtifactHash {
 		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+	letter, err = s.persistLetterRecipientAddressValidation(ctx, letter, recipientValidation)
+	if err != nil {
+		return domain.FulfillmentSubmission{}, err
 	}
 
 	idempotencyKey := DefaultFulfillmentIdempotencyKey(letter.UserID, letter.ID, artifact.ID, intent.ID)
@@ -209,15 +249,26 @@ func (s *FulfillmentService) SubmitQueuedLetter(ctx context.Context, submissionI
 	if submission.Provider != s.provider.ProviderName() {
 		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
 	}
-	if validator, ok := s.provider.(FulfillmentSubmitConfigValidator); ok {
-		if err := validator.ValidateSubmitConfig(); err != nil {
-			return submission, err
-		}
-	}
 
 	letter, err := s.store.GetLetter(ctx, submission.LetterID)
 	if err != nil {
 		return domain.FulfillmentSubmission{}, err
+	}
+	recipientValidation, err := s.requireRecipientAddressValidation(ctx, letter)
+	if err != nil {
+		return submission, err
+	}
+	if _, err := s.requireReturnAddressValidation(ctx, letter.UserID); err != nil {
+		return submission, err
+	}
+	letter, err = s.persistLetterRecipientAddressValidation(ctx, letter, recipientValidation)
+	if err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	if validator, ok := s.provider.(FulfillmentSubmitConfigValidator); ok {
+		if err := validator.ValidateSubmitConfig(); err != nil {
+			return submission, err
+		}
 	}
 	if letter.State == domain.StatePaymentAuthorized {
 		letter, err = s.advanceLetter(ctx, letter, domain.StateQueued, "fulfillment queued")
@@ -488,6 +539,54 @@ func (s *FulfillmentService) InspectProviderSubmission(ctx context.Context, subm
 		inspection.CheckedAt = fulfillmentInspectionTime(nil)
 	}
 	return inspection, nil
+}
+
+func (s *FulfillmentService) requireRecipientAddressValidation(ctx context.Context, letter domain.Letter) (AddressValidationGateView, error) {
+	if s.addressValidation == nil {
+		return AddressValidationGateView{}, nil
+	}
+	return s.addressValidation.CheckAndRequireApprovedAddress(ctx, AddressValidationInput{
+		UserID:  letter.UserID,
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    letter.ToName,
+		Address: letter.ToAddress,
+		Country: "US",
+	})
+}
+
+func (s *FulfillmentService) requireReturnAddressValidation(ctx context.Context, userID domain.UserID) (AddressValidationGateView, error) {
+	if s.addressValidation == nil {
+		return AddressValidationGateView{}, nil
+	}
+	if userID == "" {
+		return AddressValidationGateView{}, storage.ErrInvalidArgument
+	}
+	if strings.TrimSpace(s.returnAddress.name) == "" || s.returnAddress.address.Empty() {
+		view := AddressValidationGateView{
+			Purpose: domain.AddressValidationPurposeReturn,
+			Country: normalizeValidationCountry(s.returnAddress.country),
+			Reason:  AddressValidationGateMissing,
+		}
+		return view, AddressValidationGateError{
+			Purpose: view.Purpose,
+			Reason:  view.Reason,
+		}
+	}
+	return s.addressValidation.CheckAndRequireApprovedAddress(ctx, AddressValidationInput{
+		UserID:  userID,
+		Purpose: domain.AddressValidationPurposeReturn,
+		Name:    s.returnAddress.name,
+		Address: s.returnAddress.address,
+		Country: s.returnAddress.country,
+	})
+}
+
+func (s *FulfillmentService) persistLetterRecipientAddressValidation(ctx context.Context, letter domain.Letter, view AddressValidationGateView) (domain.Letter, error) {
+	if view.ValidationID == "" || letter.RecipientAddressValidationID == view.ValidationID {
+		return letter, nil
+	}
+	letter.RecipientAddressValidationID = view.ValidationID
+	return s.store.SaveLetter(ctx, letter)
 }
 
 func (s *FulfillmentService) latestPaidPaymentIntent(ctx context.Context, letter domain.Letter) (domain.PaymentIntent, error) {

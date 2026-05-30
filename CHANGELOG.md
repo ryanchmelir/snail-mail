@@ -255,6 +255,17 @@
   including Basic Auth, `/v1/us_verifications` request construction,
   deliverability mapping, unknown-status fail-closed handling, redacted API
   errors, and local fake-HTTP tests.
+- Added app-layer address validation gate read models and errors for missing,
+  stale, unapproved, undeliverable, and provider-unavailable snapshots without
+  including full addresses in errors.
+- Added checkout and checkout-coordinator gates so provider payment creation
+  requires an approved recipient validation snapshot, with the approved
+  recipient validation ID persisted on letters and copied into mail orders.
+- Added fulfillment gates so queueing requires an approved recipient snapshot
+  and provider submission rechecks recipient plus configured return-address
+  approval before submitting or mutating letter state.
+- Added `migrations/0017_address_validation_gate_refs.sql` for durable
+  recipient validation references on `letters` and `mail_orders`.
 - Added checkout/webhook dual-write for new `MailOrder` and `PaymentAttempt`
   records while keeping legacy `payment_intents` as the active TUI/API read
   model.

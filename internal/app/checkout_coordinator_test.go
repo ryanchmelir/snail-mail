@@ -208,6 +208,66 @@ func TestCheckoutServiceWithCoordinatorDelegatesToCoordinator(t *testing.T) {
 	}
 }
 
+func TestCheckoutServiceWithCoordinatorRequiresApprovedRecipientAddress(t *testing.T) {
+	store := memory.NewStore()
+	ctx := context.Background()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	links := NewCheckoutLinkService(store, CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			return "service-coordinator-gated-nonce", nil
+		},
+	})
+	provider := &coordinatorProvider{id: "cs_test_service_gate", failIfCalled: true}
+	validationService := NewAddressValidationService(store, nil)
+	service := NewPersistentCheckoutService(store, DefaultPricingPolicy(), provider).
+		WithAddressValidationService(validationService).
+		WithCheckoutCoordinator(NewCheckoutCoordinator(store, DefaultPricingPolicy(), provider, links, PaymentProviderStripe))
+	input := DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 Deliverable St\nArlington, VA 22201",
+		Body:     "The coordinator should respect address approval before provider checkout.",
+	}
+
+	_, err = service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", input)
+	assertAddressGateError(t, err, AddressValidationGateMissing)
+	if provider.calls != 0 {
+		t.Fatalf("provider calls before approval = %d, want 0", provider.calls)
+	}
+
+	validation, err := validationService.ValidateRecipientAddress(ctx, user.ID, input.ToName, domain.NewAddress(input.Address), "US")
+	if err != nil {
+		t.Fatalf("validate recipient: %v", err)
+	}
+	validation, err = validationService.ApproveAddressValidation(ctx, validation.ID)
+	if err != nil {
+		t.Fatalf("approve recipient: %v", err)
+	}
+	provider.failIfCalled = false
+	review, err := service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", input)
+	if err != nil {
+		t.Fatalf("start checkout after approval: %v", err)
+	}
+	if provider.calls != 1 {
+		t.Fatalf("provider calls after approval = %d, want 1", provider.calls)
+	}
+	if !review.RecipientAddressValidation.Ready || review.RecipientAddressValidation.ValidationID != validation.ID {
+		t.Fatalf("recipient validation view = %#v", review.RecipientAddressValidation)
+	}
+	letter, err := store.GetLetter(ctx, review.StoredPaymentIntent.LetterID)
+	if err != nil {
+		t.Fatalf("get checkout letter: %v", err)
+	}
+	if letter.RecipientAddressValidationID != validation.ID {
+		t.Fatalf("letter recipient validation id = %s, want %s", letter.RecipientAddressValidationID, validation.ID)
+	}
+}
+
 func TestCheckoutServiceRetryCreatesNewAttemptForCanceledPayment(t *testing.T) {
 	store := memory.NewStore()
 	ctx := context.Background()

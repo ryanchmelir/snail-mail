@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	validationprovider "github.com/ryanchmelir/snail-mail/internal/address"
@@ -132,6 +133,148 @@ func TestAddressValidationApprovalFailsClosed(t *testing.T) {
 	}
 }
 
+func TestAddressValidationApprovalGate(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	service := NewAddressValidationService(store, nil)
+
+	deliverableAddress := domain.NewAddress("123 Deliverable St\nArlington, VA 22201")
+	input := AddressValidationInput{
+		UserID:  user.ID,
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    "Grace Hopper",
+		Address: deliverableAddress,
+		Country: "US",
+	}
+
+	view, err := service.CheckApprovedAddress(ctx, input)
+	if err != nil {
+		t.Fatalf("check missing approval: %v", err)
+	}
+	if view.Ready || view.Reason != AddressValidationGateMissing {
+		t.Fatalf("missing view = %#v", view)
+	}
+	_, err = service.RequireApprovedAddress(ctx, input)
+	assertAddressGateError(t, err, AddressValidationGateMissing)
+
+	validation, err := service.ValidateRecipientAddress(ctx, user.ID, input.Name, input.Address, input.Country)
+	if err != nil {
+		t.Fatalf("validate deliverable: %v", err)
+	}
+	view, err = service.CheckApprovedAddress(ctx, input)
+	if err != nil {
+		t.Fatalf("check unapproved deliverable: %v", err)
+	}
+	if view.Ready || view.Reason != AddressValidationGateUnapproved || view.ValidationID != validation.ID {
+		t.Fatalf("unapproved view = %#v", view)
+	}
+
+	approved, err := service.ApproveAddressValidation(ctx, validation.ID)
+	if err != nil {
+		t.Fatalf("approve deliverable: %v", err)
+	}
+	view, err = service.CheckApprovedAddress(ctx, input)
+	if err != nil {
+		t.Fatalf("check approved deliverable: %v", err)
+	}
+	if !view.Ready || view.Reason != AddressValidationGateOK || view.ValidationID != approved.ID || view.Status != domain.AddressValidationDeliverable {
+		t.Fatalf("approved view = %#v", view)
+	}
+
+	staleInput := input
+	staleInput.Address = domain.NewAddress("124 Deliverable St\nArlington, VA 22201")
+	view, err = service.CheckApprovedAddress(ctx, staleInput)
+	if err != nil {
+		t.Fatalf("check stale approval: %v", err)
+	}
+	if view.Ready || view.Reason != AddressValidationGateStale {
+		t.Fatalf("stale view = %#v", view)
+	}
+	_, err = service.RequireApprovedAddress(ctx, staleInput)
+	assertAddressGateError(t, err, AddressValidationGateStale)
+
+	correctedAddress := domain.NewAddress("123 Needs-Correction St\nArlington, VA 22201")
+	corrected, err := service.ValidateRecipientAddress(ctx, user.ID, input.Name, correctedAddress, input.Country)
+	if err != nil {
+		t.Fatalf("validate corrected: %v", err)
+	}
+	corrected, err = service.ApproveAddressValidation(ctx, corrected.ID)
+	if err != nil {
+		t.Fatalf("approve corrected: %v", err)
+	}
+	view, err = service.CheckApprovedAddress(ctx, AddressValidationInput{
+		UserID:  user.ID,
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    input.Name,
+		Address: correctedAddress,
+		Country: input.Country,
+	})
+	if err != nil {
+		t.Fatalf("check approved correction: %v", err)
+	}
+	if !view.Ready || view.Reason != AddressValidationGateOK || view.Status != domain.AddressValidationNeedsCorrection || view.CorrectionRequired != domain.AddressCorrectionStandardized {
+		t.Fatalf("corrected view = %#v", view)
+	}
+
+	for _, tt := range []struct {
+		name    string
+		address domain.Address
+		reason  AddressValidationGateReason
+		status  domain.AddressValidationStatus
+	}{
+		{
+			name:    "undeliverable",
+			address: domain.NewAddress("123 Undeliverable St\nArlington, VA 22201"),
+			reason:  AddressValidationGateUndeliverable,
+			status:  domain.AddressValidationUndeliverable,
+		},
+		{
+			name:    "provider error",
+			address: domain.NewAddress("123 Provider-Error St\nArlington, VA 22201"),
+			reason:  AddressValidationGateProviderUnavailable,
+			status:  domain.AddressValidationProviderUnavailable,
+		},
+		{
+			name:    "unknown status",
+			address: domain.NewAddress("123 Unknown-Status St\nArlington, VA 22201"),
+			reason:  AddressValidationGateProviderUnavailable,
+			status:  domain.AddressValidationProviderUnavailable,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			validation, err := service.ValidateRecipientAddress(ctx, user.ID, input.Name, tt.address, input.Country)
+			if err != nil {
+				t.Fatalf("validate %s: %v", tt.name, err)
+			}
+			view, err := service.CheckApprovedAddress(ctx, AddressValidationInput{
+				UserID:  user.ID,
+				Purpose: domain.AddressValidationPurposeRecipient,
+				Name:    input.Name,
+				Address: tt.address,
+				Country: input.Country,
+			})
+			if err != nil {
+				t.Fatalf("check %s: %v", tt.name, err)
+			}
+			if view.Ready || view.Reason != tt.reason || view.Status != tt.status || view.ValidationID != validation.ID {
+				t.Fatalf("%s view = %#v", tt.name, view)
+			}
+			_, err = service.RequireApprovedAddress(ctx, AddressValidationInput{
+				UserID:  user.ID,
+				Purpose: domain.AddressValidationPurposeRecipient,
+				Name:    input.Name,
+				Address: tt.address,
+				Country: input.Country,
+			})
+			assertAddressGateError(t, err, tt.reason)
+		})
+	}
+}
+
 func TestAddressValidationServiceProviderErrorOverridesDeliverableResult(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
@@ -147,6 +290,23 @@ func TestAddressValidationServiceProviderErrorOverridesDeliverableResult(t *test
 	}
 	if validation.Status != domain.AddressValidationProviderUnavailable {
 		t.Fatalf("status = %s, want provider_unavailable", validation.Status)
+	}
+}
+
+func assertAddressGateError(t *testing.T, err error, reason AddressValidationGateReason) {
+	t.Helper()
+	if !errors.Is(err, ErrAddressValidationBlocked) {
+		t.Fatalf("error = %v, want ErrAddressValidationBlocked", err)
+	}
+	var gateErr AddressValidationGateError
+	if !errors.As(err, &gateErr) {
+		t.Fatalf("error = %T, want AddressValidationGateError", err)
+	}
+	if gateErr.Reason != reason {
+		t.Fatalf("gate reason = %s, want %s", gateErr.Reason, reason)
+	}
+	if strings.Contains(err.Error(), "123 ") || strings.Contains(err.Error(), "Arlington") {
+		t.Fatalf("gate error leaks address: %q", err.Error())
 	}
 }
 

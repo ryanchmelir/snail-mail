@@ -229,6 +229,36 @@ Acceptance:
   missing or stale.
 - Support/admin can answer which address the user approved.
 
+### A3 Implementation Notes
+
+The app layer now exposes an address-validation gate read model with a local
+reason vocabulary: `ok`, `missing`, `stale`, `unapproved`, `undeliverable`, and
+`provider_unavailable`. Checkout and fulfillment paths call
+`app.AddressValidationService` instead of provider adapters or provider-shaped
+responses.
+
+Checkout refuses to create provider payment attempts unless the current
+recipient name/address/country exactly matches the latest approved durable
+snapshot for that user and purpose. Approved `deliverable` and
+`needs_correction` snapshots pass; unapproved corrections, undeliverable
+results, provider failures, unknown statuses, missing snapshots, and stale
+snapshots all fail closed.
+
+Fulfillment queues require an approved recipient snapshot before creating or
+returning a pending submission. Fulfillment submission rechecks the recipient
+and also requires the configured return address to have an approved return
+snapshot before provider submission or letter state mutation.
+
+Recipient validation IDs are persisted on `letters` and copied into
+`mail_orders` so payment and fulfillment can audit the approved recipient
+version. Return-address approval is enforced by matching the configured return
+name/address against durable return snapshots; a first-class return-address
+account model can later persist that return validation ID directly.
+
+Gate errors include purpose, reason, status, and validation ID only. They do
+not include full addresses. The gate view carries entered and normalized
+addresses for downstream correction UI.
+
 ## Non-Goals
 
 - International address validation in the first slice.

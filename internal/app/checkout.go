@@ -20,11 +20,12 @@ type SendReview struct {
 
 type CheckoutReview struct {
 	SendReview
-	Letter              domain.Letter
-	Artifact            domain.RenderedArtifact
-	PaymentIntent       PaymentIntent
-	StoredPaymentIntent domain.PaymentIntent
-	Presentation        CheckoutPresentation
+	Letter                     domain.Letter
+	Artifact                   domain.RenderedArtifact
+	PaymentIntent              PaymentIntent
+	StoredPaymentIntent        domain.PaymentIntent
+	Presentation               CheckoutPresentation
+	RecipientAddressValidation AddressValidationGateView
 }
 
 func BuildSendReview(input DraftInput, pricing PricingPolicy) SendReview {
@@ -36,12 +37,13 @@ func BuildSendReview(input DraftInput, pricing PricingPolicy) SendReview {
 }
 
 type CheckoutService struct {
-	pricing     PricingPolicy
-	payments    PaymentProvider
-	store       storage.Store
-	renderer    *RenderService
-	links       *CheckoutLinkService
-	coordinator *CheckoutCoordinator
+	pricing           PricingPolicy
+	payments          PaymentProvider
+	store             storage.Store
+	renderer          *RenderService
+	links             *CheckoutLinkService
+	coordinator       *CheckoutCoordinator
+	addressValidation *AddressValidationService
 }
 
 func NewCheckoutService(pricing PricingPolicy, payments PaymentProvider) *CheckoutService {
@@ -73,6 +75,17 @@ func (s *CheckoutService) WithCheckoutLinkService(links *CheckoutLinkService) *C
 
 func (s *CheckoutService) WithCheckoutCoordinator(coordinator *CheckoutCoordinator) *CheckoutService {
 	s.coordinator = coordinator
+	if s.coordinator != nil && s.addressValidation != nil {
+		s.coordinator.WithAddressValidationService(s.addressValidation)
+	}
+	return s
+}
+
+func (s *CheckoutService) WithAddressValidationService(validation *AddressValidationService) *CheckoutService {
+	s.addressValidation = validation
+	if s.coordinator != nil {
+		s.coordinator.WithAddressValidationService(validation)
+	}
 	return s
 }
 
@@ -113,6 +126,10 @@ func (s *CheckoutService) CreatePaymentIntentForUser(ctx context.Context, userID
 	if !review.Preview.Complete() {
 		return CheckoutReview{}, ErrIncompleteDraft
 	}
+	recipientValidation, err := s.requireRecipientAddressValidation(ctx, userID, review.Preview.Letter)
+	if err != nil {
+		return CheckoutReview{}, err
+	}
 
 	idempotencyKey = strings.TrimSpace(idempotencyKey)
 	if idempotencyKey == "" {
@@ -128,6 +145,7 @@ func (s *CheckoutService) CreatePaymentIntentForUser(ctx context.Context, userID
 			return CheckoutReview{}, err
 		}
 		checkoutReview := checkoutReviewFromStored(review, existing)
+		checkoutReview.RecipientAddressValidation = recipientValidation
 		s.attachCheckoutPresentation(ctx, &checkoutReview, existing, time.Time{})
 		return checkoutReview, nil
 	}
@@ -138,6 +156,7 @@ func (s *CheckoutService) CreatePaymentIntentForUser(ctx context.Context, userID
 	letter := review.Preview.Letter
 	letter.UserID = userID
 	letter.State = domain.StatePaymentRequired
+	letter.RecipientAddressValidationID = recipientValidation.ValidationID
 	letter, err = s.store.SaveLetter(ctx, letter)
 	if err != nil {
 		return CheckoutReview{}, err
@@ -180,6 +199,7 @@ func (s *CheckoutService) CreatePaymentIntentForUser(ctx context.Context, userID
 					return CheckoutReview{}, err
 				}
 				checkoutReview := checkoutReviewFromStored(review, existing)
+				checkoutReview.RecipientAddressValidation = recipientValidation
 				s.attachCheckoutPresentation(ctx, &checkoutReview, existing, time.Time{})
 				return checkoutReview, nil
 			}
@@ -191,11 +211,12 @@ func (s *CheckoutService) CreatePaymentIntentForUser(ctx context.Context, userID
 	}
 
 	checkoutReview := CheckoutReview{
-		SendReview:          review,
-		Letter:              letter,
-		Artifact:            artifact,
-		PaymentIntent:       providerIntent,
-		StoredPaymentIntent: stored,
+		SendReview:                 review,
+		Letter:                     letter,
+		Artifact:                   artifact,
+		PaymentIntent:              providerIntent,
+		StoredPaymentIntent:        stored,
+		RecipientAddressValidation: recipientValidation,
 	}
 	s.attachCheckoutPresentation(ctx, &checkoutReview, stored, providerIntent.CheckoutExpiresAt)
 	return checkoutReview, nil
@@ -240,4 +261,17 @@ func (s *CheckoutService) attachCheckoutPresentation(ctx context.Context, review
 		}
 	}
 	review.Presentation = presentation
+}
+
+func (s *CheckoutService) requireRecipientAddressValidation(ctx context.Context, userID domain.UserID, letter domain.Letter) (AddressValidationGateView, error) {
+	if s.addressValidation == nil {
+		return AddressValidationGateView{}, nil
+	}
+	return s.addressValidation.CheckAndRequireApprovedAddress(ctx, AddressValidationInput{
+		UserID:  userID,
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    letter.ToName,
+		Address: letter.ToAddress,
+		Country: "US",
+	})
 }
