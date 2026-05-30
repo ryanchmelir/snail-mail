@@ -397,6 +397,9 @@
 - Documented the real staging backfill dry-run blocker: this session had no
   staging database target or backup/snapshot ID available, so no staging
   command was run.
+- Preserved the real Fly staging order/attempt backfill dry-run report for
+  `snailmail-staging`; both limited and full dry-runs scanned zero rows and
+  reported zero issues, with no `--apply` or read-model flip.
 - Added TUI payment status refresh/polling after checkout creation, including
   paid, processing, failed, canceled, and waiting copy.
 - Added TUI resume behavior for the latest open hosted Checkout when a known
