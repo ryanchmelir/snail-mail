@@ -28,10 +28,12 @@ An SSH-only terminal UI that turns keystrokes into **real USPS mail**.
   adapter, `POST /webhooks/lob`, and a gated worker entrypoint
 - First-party checkout links at `/pay/{token}`, including token-specific
   Stripe success/cancel return URLs for coordinated checkout
+- Terminal retry controls for failed, canceled, or expired checkout attempts,
+  backed by the app-layer retry model
 - Backend payment completion is wired through Stripe webhooks, and fulfillment
   can be queued/submitted through app services. The TUI final-send path is not
   fully wired yet; receipt email, return address UI, address validation, and
-  terminal retry controls are still product gaps.
+  full receipt/order views are still product gaps.
 
 ## Run locally
 
@@ -63,8 +65,10 @@ shows the first-party short checkout link by default. Coordinated Stripe
 checkout uses token-specific `/pay/{token}/success` and `/pay/{token}/cancel`
 return URLs. Press `y` to request an OSC 52 clipboard copy, `R` to reveal the
 raw provider fallback only if needed, and `r` to refresh payment/mail status.
-If you reconnect and do not have a complete draft in progress, `c` resumes the
-latest open hosted Checkout for your SSH identity.
+When a checkout fails, is canceled, or expires, press `p` from the checkout
+screen to create a fresh checkout link for the same letter. If you reconnect
+and do not have a complete draft in progress, `c` resumes the latest open
+hosted Checkout for your SSH identity.
 
 Local secrets can live in `.env.local`. The runtime loads `.env.local` before
 `.env`, and neither file should be committed.
@@ -171,7 +175,6 @@ The server stores an SSH host key at `.ssh/snailmail_ed25519` (created by Wish o
 
 - Fulfillment provider reconciliation command/admin surface for
   `submission_unknown`
-- Terminal retry controls for failed, canceled, or expired checkout attempts
 - Save recipients from compose into contacts and add full receipt/order views
 - Fulfillment queue/submission commands surfaced through app services
 - Address validation and correction before fulfillment

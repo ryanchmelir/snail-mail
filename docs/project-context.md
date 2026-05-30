@@ -317,6 +317,10 @@ Slice 7B: checkout orchestration.
   retry attempt later fails, retry the newer attempt.
 - Payment status now treats expired checkout links as retryable instead of
   refreshable.
+- Wired terminal-facing retry controls to `CheckoutService.RetryPaymentIntentForUser`.
+  From the checkout screen, `p` creates a fresh first-party checkout link for a
+  failed, canceled, or expired attempt while preserving the same letter/artifact
+  boundary.
 
 ## UI/Backend Gaps
 
@@ -331,7 +335,7 @@ false promises:
   return-address domain model, storage, or account setting yet.
 - Account mail history: the account tab now lists payment-backed letter history
   and a selected order detail, but there is no full receipt view, provider
-  tracking timeline, or resend/retry action yet.
+  tracking timeline, or resend action yet.
 - Saved addresses: the account tab summarizes contacts and recipient compose can
   select a saved contact. Saving a recipient from the compose flow is not wired
   yet.
@@ -340,9 +344,10 @@ false promises:
   persisted validation result.
 - Checkout/cart count: the `c checkout [1]` label reads like a cart. Backend
   supports one active letter/payment intent, not a multi-item cart.
-- Payment retry: the app layer can create fresh retry attempts for failed,
-  canceled, or expired checkout attempts, but the terminal retry action and
-  account-history retry affordance are not wired yet.
+- Payment retry: the app layer and checkout screen can create fresh retry
+  attempts for failed, canceled, or expired checkout attempts. Retry history is
+  still payment-row based; a dedicated attempt/order model can make this clearer
+  before public scale.
 - Checkout URL UX: the TUI now presents first-party short URLs backed by
   token-specific Stripe return URLs, uses optional OSC 52 copy and OSC 8
   hyperlink enhancements, and keeps raw provider URLs behind an explicit
@@ -381,13 +386,12 @@ Current downstream role split:
   `submission_unknown` on top of the app recovery boundary, so an operator can
   prove whether provider mail exists before retrying.
 - Keep checkout orchestration focused on the bridge and retry attempt model;
-  terminal retry controls belong in the TUI/UX workstream.
+  account/receipt history can make retry chains easier to read later.
 - Keep extending TUI final-send/status surfaces through app read models only;
   do not add storage or provider calls to the TUI.
 - Add worker loop cadence and observability before always-on deployment.
 - Add address validation/correction before payment or fulfillment.
 - Wire saved-contact selection into compose.
-- Wire terminal retry controls to `CheckoutService.RetryPaymentIntentForUser`.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment
   boundary.
 - Keep Postgres `BYTEA` artifact storage for local/invite beta; revisit
