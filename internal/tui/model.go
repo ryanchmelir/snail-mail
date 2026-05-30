@@ -111,28 +111,29 @@ type Model struct {
 	address      textarea.Model
 	body         textarea.Model
 
-	userID          domain.UserID
-	sessionLabel    string
-	draftID         domain.DraftID
-	draftService    *app.DraftService
-	checkoutService *app.CheckoutService
-	paymentStatuses *app.PaymentStatusService
-	fulfillment     fulfillmentStatusReader
-	contactService  *app.ContactService
-	sendReview      app.SendReview
-	checkoutReview  app.CheckoutReview
-	paymentStatus   app.PaymentStatusView
-	fulfillmentView app.FulfillmentStatusView
-	accountPayments []app.PaymentStatusView
-	accountMail     map[domain.LetterID]app.FulfillmentStatusView
-	accountContacts []domain.Contact
-	accountStatus   string
-	contactStatus   string
-	autosaveStatus  string
-	checkoutStatus  string
-	fulfillStatus   string
-	showRawCheckout bool
-	terminalWrite   string
+	userID             domain.UserID
+	sessionLabel       string
+	draftID            domain.DraftID
+	draftService       *app.DraftService
+	checkoutService    *app.CheckoutService
+	paymentStatuses    *app.PaymentStatusService
+	fulfillment        fulfillmentStatusReader
+	contactService     *app.ContactService
+	sendReview         app.SendReview
+	checkoutReview     app.CheckoutReview
+	paymentStatus      app.PaymentStatusView
+	fulfillmentView    app.FulfillmentStatusView
+	accountPayments    []app.PaymentStatusView
+	accountMail        map[domain.LetterID]app.FulfillmentStatusView
+	accountContacts    []domain.Contact
+	accountStatus      string
+	contactStatus      string
+	autosaveStatus     string
+	checkoutStatus     string
+	fulfillStatus      string
+	showRawCheckout    bool
+	paymentFromAccount bool
+	terminalWrite      string
 }
 
 type Option func(*Model)
@@ -801,7 +802,7 @@ func (m *Model) paymentActions() []tuiAction {
 		)
 	}
 	actions = append(actions,
-		action("esc review", []string{"esc", "shift+tab", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
+		action("esc "+m.paymentBackLabel(), []string{"esc", "shift+tab", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
 			m.back()
 			return nil
 		}),
@@ -818,6 +819,13 @@ func (m *Model) paymentActions() []tuiAction {
 		}),
 	)
 	return actions
+}
+
+func (m *Model) paymentBackLabel() string {
+	if m.paymentFromAccount {
+		return "account"
+	}
+	return "review"
 }
 
 func (m *Model) accountActions() []tuiAction {
@@ -950,6 +958,7 @@ func (m *Model) createPaymentIntentCmd() tea.Cmd {
 	m.checkoutReview = review
 	m.checkoutStatus = ""
 	m.showRawCheckout = false
+	m.paymentFromAccount = false
 	m.applyStoredPayment(review)
 	m.step = stepSent
 	return tea.Batch(m.refreshPaymentStatusCmd(), m.paymentStatusTickCmd())
@@ -2009,6 +2018,7 @@ func (m *Model) openSelectedAccountOrderPayment() bool {
 	if !ok {
 		return false
 	}
+	m.paymentFromAccount = true
 	m.applyPaymentStatus(payment)
 	m.checkoutStatus = ""
 	m.showRawCheckout = false
@@ -2075,6 +2085,7 @@ func (m *Model) runSelectedAccountPaymentAction() tea.Cmd {
 		return nil
 	}
 	if m.paymentRetryAvailable(payment) {
+		m.paymentFromAccount = true
 		m.accountStatus = "Creating a fresh payment link."
 		return m.retryPaymentIntentCmd(payment.PaymentIntent.ID)
 	}
@@ -2818,6 +2829,7 @@ func (m *Model) startFreshDraft() {
 	m.previewPage = 0
 	m.previewScroll = 0
 	m.showRawCheckout = false
+	m.paymentFromAccount = false
 	m.checkoutStatus = ""
 	m.fulfillStatus = ""
 	m.contactStatus = ""
@@ -2831,6 +2843,7 @@ func (m *Model) openCheckout() tea.Cmd {
 		m.returnStep = m.step
 	}
 	m.blurInputs()
+	m.paymentFromAccount = false
 	if m.checkoutReview.PaymentIntent.ID != "" {
 		m.showRawCheckout = false
 		m.step = stepSent
@@ -3105,6 +3118,12 @@ func (m *Model) back() {
 	case stepReview:
 		m.step = stepPreview
 	case stepSent:
+		if m.paymentFromAccount {
+			m.paymentFromAccount = false
+			m.step = stepAccount
+			m.refreshAccount()
+			return
+		}
 		m.step = stepReview
 	case stepAccount:
 		target := m.returnStep

@@ -280,6 +280,9 @@ func TestPaymentFooterOmitsEnterClose(t *testing.T) {
 	if !strings.Contains(view, "q quit") {
 		t.Fatalf("payment footer should keep explicit quit action: %q", view)
 	}
+	if !strings.Contains(view, "esc review") {
+		t.Fatalf("review-origin payment should keep review back action: %q", view)
+	}
 }
 
 func TestViewDoesNotChangeStep(t *testing.T) {
@@ -448,6 +451,14 @@ func TestAccountContinuePaymentResumesOpenHostedPayment(t *testing.T) {
 	}
 	if view := m.View(); !strings.Contains(view, "Waiting for payment") || !strings.Contains(view, created.Presentation.ShortCheckoutURL) || strings.Contains(view, "https://checkout.stripe.test/pay/cs_test_resume") {
 		t.Fatalf("resumed payment view missing payment details: %q", view)
+	}
+	if view := m.View(); !strings.Contains(view, "esc account") || strings.Contains(view, "esc review") {
+		t.Fatalf("account-origin payment should return to account: %q", view)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyEsc))
+	if m.step != stepAccount || m.accountFocus != accountFocusOrders {
+		t.Fatalf("esc from account-origin payment = step %v focus %v, want account orders", m.step, m.accountFocus)
 	}
 }
 
@@ -1081,6 +1092,14 @@ func TestAccountRetryPaymentActionUsesAppBoundary(t *testing.T) {
 	}
 	if !strings.Contains(m.View(), "retry payment ready") {
 		t.Fatalf("retry payment view missing ready status: %q", m.View())
+	}
+	if view := m.View(); !strings.Contains(view, "esc account") || strings.Contains(view, "esc review") {
+		t.Fatalf("account retry payment should return to account: %q", view)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyEsc))
+	if m.step != stepAccount || m.accountFocus != accountFocusOrders {
+		t.Fatalf("esc from account retry payment = step %v focus %v, want account orders", m.step, m.accountFocus)
 	}
 }
 

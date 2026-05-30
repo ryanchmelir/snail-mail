@@ -31,12 +31,16 @@ contacts persist across reconnects.
 2. Expect the footer and detail to show `p continue payment`.
 3. Press `p`.
 4. Expect Checkout to open for that explicit payment action.
-5. Select a failed, canceled, or expired order.
-6. Expect `p retry payment`.
-7. Press `p`.
-8. Expect a fresh first-party payment link and `retry payment ready`.
-9. Select a paid order.
-10. Expect no `p` payment action.
+5. Expect the payment footer to show `esc account`, not `esc review`.
+6. Press `esc`.
+7. Expect to return to Account with recent mail/order focus intact.
+8. Select a failed, canceled, or expired order.
+9. Expect `p retry payment`.
+10. Press `p`.
+11. Expect a fresh first-party payment link and `retry payment ready`.
+12. Expect `esc account`; press `esc` and confirm Account order focus returns.
+13. Select a paid order.
+14. Expect no `p` payment action.
 
 ## Save Recipient
 
