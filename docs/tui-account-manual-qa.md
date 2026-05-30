@@ -34,7 +34,7 @@ contacts persist across reconnects.
 5. Select a failed, canceled, or expired order.
 6. Expect `p retry payment`.
 7. Press `p`.
-8. Expect a fresh first-party checkout link and `retry checkout ready`.
+8. Expect a fresh first-party payment link and `retry payment ready`.
 9. Select a paid order.
 10. Expect no `p` payment action.
 
@@ -50,8 +50,11 @@ contacts persist across reconnects.
 8. Reconnect or start a fresh session with the same SSH identity.
 9. Start Write again and navigate to recipient.
 10. Expect the saved recipient to be visible without recreating it.
-11. Press `enter` on the selected saved recipient.
-12. Expect name and address to populate cleanly.
+11. Press `tab` to focus the saved-recipient picker.
+12. Expect the saved-recipient panel title/row marker and footer to show that
+    the picker is focused.
+13. Press `enter` on the selected saved recipient.
+14. Expect name and address to populate cleanly.
 
 ## Address Book Reuse
 

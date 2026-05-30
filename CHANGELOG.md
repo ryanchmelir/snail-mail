@@ -363,6 +363,10 @@
   `p retry payment`.
 - Changed user-facing TUI checkout copy toward contextual payment language,
   including payment panel labels, retry status, and payment-link wording.
+- Changed recipient compose so saved recipients are visible but only become
+  actionable after the user explicitly tabs into the saved-recipient picker.
+- Changed Write preview/review progression to use `enter`/`ctrl+n`; `ctrl+s`
+  no longer advances to review or creates payment.
 
 ### Fixed
 
@@ -392,6 +396,8 @@
   exposing stale checkout links through the first-party `/pay/{token}` bridge.
 - Prevented Account dashboard, saved-recipient, and paid-order focus from
   showing checkout/payment actions that are not valid for the focused object.
+- Prevented Enter in the recipient name field from unexpectedly applying a
+  saved recipient.
 
 ### Verified
 

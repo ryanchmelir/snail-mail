@@ -43,6 +43,12 @@ const (
 	accountFocusRecipientDetail
 )
 
+const (
+	recipientFieldName = iota
+	recipientFieldAddress
+	recipientFieldSaved
+)
+
 type tuiAction struct {
 	keys    []string
 	label   string
@@ -307,9 +313,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.fromName, cmd = m.fromName.Update(msg)
 		}
 	case stepTo:
-		if m.recipientField == 1 {
+		if m.recipientField == recipientFieldAddress {
 			m.address, cmd = m.address.Update(msg)
-		} else {
+		} else if m.recipientField == recipientFieldName {
 			m.toName, cmd = m.toName.Update(msg)
 		}
 	case stepAddress:
@@ -512,7 +518,7 @@ func (m *Model) currentActions() []tuiAction {
 		actions = append(actions, m.previewActions()...)
 	case stepReview:
 		actions = append(actions,
-			action("ctrl+s confirm", []string{"ctrl+s"}, func(m *Model, _ string) tea.Cmd {
+			action("enter payment", []string{"enter", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
 				return m.createPaymentIntentCmd()
 			}),
 			action("esc preview", []string{"esc", "shift+tab", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
@@ -577,7 +583,7 @@ func (m *Model) saveRecipientAction() tuiAction {
 
 func (m *Model) recipientActions() []tuiAction {
 	actions := []tuiAction{}
-	if m.recipientField == 0 && m.editingContact == "" && len(m.accountContacts) > 0 {
+	if m.recipientField == recipientFieldSaved {
 		actions = append(actions,
 			action("up/down saved", []string{"down", "up"}, func(m *Model, key string) tea.Cmd {
 				if key == "down" {
@@ -591,12 +597,16 @@ func (m *Model) recipientActions() []tuiAction {
 				m.applySelectedContact()
 				return nil
 			}),
-			action("tab custom", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
-				m.next()
+			action("tab address", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+				m.focusRecipientAddress()
+				return nil
+			}),
+			action("shift+tab name", []string{"shift+tab"}, func(m *Model, _ string) tea.Cmd {
+				m.focusRecipientName()
 				return nil
 			}),
 		)
-	} else if m.recipientField == 1 {
+	} else if m.recipientField == recipientFieldAddress {
 		actions = append(actions,
 			action("tab letter", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
 				m.next()
@@ -610,11 +620,24 @@ func (m *Model) recipientActions() []tuiAction {
 				m.next()
 				return nil
 			}),
-			action("tab address", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+		)
+		if m.editingContact == "" && len(m.accountContacts) > 0 {
+			actions = append(actions,
+				action("tab saved", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
+					m.focusSavedRecipients()
+					return nil
+				}),
+				action("ctrl+n address", []string{"ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+					m.next()
+					return nil
+				}),
+			)
+		} else {
+			actions = append(actions, action("tab address", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
 				m.next()
 				return nil
-			}),
-		)
+			}))
+		}
 	}
 	if m.recipientSaveAvailable() {
 		actions = append(actions, m.saveRecipientAction())
@@ -659,7 +682,7 @@ func (m *Model) previewActions() []tuiAction {
 	}
 	if m.draftPreview().Complete() {
 		actions = append(actions,
-			action("ctrl+s review", []string{"ctrl+s"}, func(m *Model, _ string) tea.Cmd {
+			action("enter review", []string{"enter", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
 				m.sendReview = m.buildSendReview()
 				m.checkoutStatus = ""
 				m.returnStep = stepPreview
@@ -897,6 +920,24 @@ func (m *Model) createPaymentIntentCmd() tea.Cmd {
 	return tea.Batch(m.refreshPaymentStatusCmd(), m.paymentStatusTickCmd())
 }
 
+func (m *Model) focusRecipientName() {
+	m.recipientField = recipientFieldName
+	m.address.Blur()
+	m.toName.Focus()
+}
+
+func (m *Model) focusRecipientAddress() {
+	m.recipientField = recipientFieldAddress
+	m.toName.Blur()
+	m.address.Focus()
+}
+
+func (m *Model) focusSavedRecipients() {
+	m.recipientField = recipientFieldSaved
+	m.toName.Blur()
+	m.address.Blur()
+}
+
 func (m *Model) sessionText() string {
 	var parts []string
 	if m.sessionLabel != "" {
@@ -924,21 +965,21 @@ func (m *Model) next() {
 		m.step = stepTo
 		m.senderField = 0
 		m.receiptEmail.Blur()
-		m.recipientField = 0
+		m.recipientField = recipientFieldName
 		m.refreshContacts()
 		m.toName.Focus()
 	case stepTo:
-		if m.recipientField == 0 {
-			m.recipientField = 1
-			m.toName.Blur()
-			m.address.Focus()
+		switch m.recipientField {
+		case recipientFieldName, recipientFieldSaved:
+			m.focusRecipientAddress()
 			return
+		default:
+			m.editingContact = ""
+			m.step = stepBody
+			m.recipientField = recipientFieldName
+			m.address.Blur()
+			m.body.Focus()
 		}
-		m.editingContact = ""
-		m.step = stepBody
-		m.recipientField = 0
-		m.address.Blur()
-		m.body.Focus()
 	case stepAddress:
 		m.step = stepBody
 		m.address.Blur()
@@ -1056,9 +1097,9 @@ func (m *Model) senderView() string {
 func (m *Model) recipientView() string {
 	left := m.panel("recipient", lipgloss.JoinVertical(
 		lipgloss.Left,
-		m.fieldView("name", m.toName.View(), m.recipientField == 0 && m.step != stepAddress),
+		m.fieldView("name", m.toName.View(), m.recipientField == recipientFieldName && m.step != stepAddress),
 		"",
-		m.fieldView("address", m.address.View(), m.recipientField == 1 || m.step == stepAddress),
+		m.fieldView("address", m.address.View(), m.recipientField == recipientFieldAddress || m.step == stepAddress),
 	))
 	right := m.recipientSidePanel()
 	return m.joinPanels(left, right)
@@ -1066,7 +1107,11 @@ func (m *Model) recipientView() string {
 
 func (m *Model) recipientSidePanel() string {
 	if m.userID != "" && m.contactService != nil {
-		return m.panel("saved recipients", m.savedContactListText())
+		title := "saved recipients"
+		if m.recipientField == recipientFieldSaved {
+			title = "› saved recipients"
+		}
+		return m.panel(title, m.savedContactListText())
 	}
 	return m.panel("mail", lipgloss.JoinVertical(
 		lipgloss.Left,
@@ -1079,10 +1124,14 @@ func (m *Model) recipientSidePanel() string {
 func (m *Model) savedContactListText() string {
 	lines := []string{}
 	if len(m.accountContacts) > 0 {
-		lines = append(lines,
-			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("enter apply selected"),
-			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("up/down choose"),
-		)
+		if m.recipientField == recipientFieldSaved {
+			lines = append(lines,
+				m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("enter apply selected"),
+				m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("up/down choose"),
+			)
+		} else {
+			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("tab to choose saved recipient"))
+		}
 	}
 	if m.recipientSaveAvailable() {
 		label := "ctrl+s save current"
@@ -1111,7 +1160,7 @@ func (m *Model) savedContactListText() string {
 		contact := m.accountContacts[i]
 		prefix := "  "
 		style := m.r.NewStyle().Foreground(lipgloss.Color("244"))
-		if i == selected {
+		if i == selected && m.recipientField == recipientFieldSaved {
 			prefix = "› "
 			style = m.r.NewStyle().Bold(true).Foreground(lipgloss.Color("51"))
 		}
@@ -2022,9 +2071,7 @@ func (m *Model) applySelectedContact() {
 	contact := m.accountContacts[m.selectedContactIndex()]
 	m.toName.SetValue(contact.Name)
 	m.address.SetValue(contact.Address.String())
-	m.recipientField = 1
-	m.toName.Blur()
-	m.address.Focus()
+	m.focusRecipientAddress()
 	m.saveDraft()
 	m.contactStatus = "Applied " + contact.Name + "."
 }
@@ -2051,7 +2098,7 @@ func (m *Model) editSelectedContact() {
 	m.toName.SetValue(contact.Name)
 	m.address.SetValue(contact.Address.String())
 	m.editingContact = contact.ID
-	m.recipientField = 0
+	m.recipientField = recipientFieldName
 	m.returnStep = stepAccount
 	m.step = stepTo
 	m.focusForStep()
@@ -2719,7 +2766,7 @@ func (m *Model) startFreshDraft() {
 	m.paymentStatus = app.PaymentStatusView{}
 	m.fulfillmentView = app.FulfillmentStatusView{}
 	m.senderField = 0
-	m.recipientField = 0
+	m.recipientField = recipientFieldName
 	m.previewPage = 0
 	m.previewScroll = 0
 	m.showRawCheckout = false
@@ -2774,9 +2821,9 @@ func (m *Model) focusForStep() {
 			m.fromName.Focus()
 		}
 	case stepTo:
-		if m.recipientField == 1 {
+		if m.recipientField == recipientFieldAddress {
 			m.address.Focus()
-		} else {
+		} else if m.recipientField == recipientFieldName {
 			m.toName.Focus()
 		}
 	case stepAddress:
@@ -2980,10 +3027,8 @@ func renderedLineCount(lines []string) int {
 func (m *Model) back() {
 	switch m.step {
 	case stepTo:
-		if m.recipientField == 1 {
-			m.recipientField = 0
-			m.address.Blur()
-			m.toName.Focus()
+		if m.recipientField == recipientFieldAddress || m.recipientField == recipientFieldSaved {
+			m.focusRecipientName()
 			return
 		}
 		m.step = stepFrom
@@ -2993,11 +3038,11 @@ func (m *Model) back() {
 		m.receiptEmail.Focus()
 	case stepAddress:
 		m.step = stepTo
-		m.recipientField = 1
+		m.recipientField = recipientFieldAddress
 		m.address.Focus()
 	case stepBody:
 		m.step = stepTo
-		m.recipientField = 1
+		m.recipientField = recipientFieldAddress
 		m.body.Blur()
 		m.address.Focus()
 	case stepPreview:
