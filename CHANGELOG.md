@@ -34,6 +34,10 @@
   audit saved-recipient validation reuse, return-address validation posture,
   provider-spending paths, cache/staleness rules, and the preconditions for
   switching address validation from fake to Lob.
+- Added `docs/lob-address-validation-switch-runbook-2026-05-30.md` with the
+  target-environment Lob address-validation switch checklist: exact config and
+  secret names, Postgres contract requirement, usage/cost threshold checks,
+  rollback to fake provider, and saved-recipient/return-address manual QA.
 - Added `docs/address-validation-usage-observability.md` with the operator
   command, cost controls, no-background-validation contract, and Lob test-mode
   deliverability caveat.
