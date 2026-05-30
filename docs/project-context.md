@@ -676,13 +676,19 @@ The current TUI now previews several product surfaces before the backend fully
 supports them. Keep these visible in planning so the UI does not drift into
 false promises:
 
-- Receipt email: the TUI collects a receipt email, but `app.DraftInput`,
-  `domain.Letter`, checkout creation, and Stripe Checkout creation do not store
-  or use it yet.
-- Return address: Account settings now has a first-class saved return address
-  with explicit validation/approval and canonicalization. The sender panel
-  reads that account model. Broader account preferences are still intentionally
-  not available.
+- Sender profile: the TUI now treats sender name, return address, and optional
+  receipt email as the saved sender profile. The profile is backed by the app
+  return-address boundary, can be managed from Account settings, and is promoted
+  directly inside `write / sender` when missing, unchecked, or stale. The saved
+  profile receipt field is separate from the active draft receipt field:
+  Account Settings edits the persistent profile value, while Write uses that
+  value only as a default for a new or refreshed draft.
+- Return address: Account settings still has the permanent return-address
+  management home with explicit validation/approval and canonicalization.
+  Because Lob requires a `from` address for mail submission, Write keeps return
+  address setup visible before payment instead of making users hunt through
+  Account mid-draft. Broader account preferences are still intentionally not
+  available.
 - Account dashboard: the account tab now uses a single-active-focus model. A
   left Account menu selects overview, address book, recent mail, access, and
   settings; the content area renders only the selected section. `enter`/right
@@ -695,9 +701,11 @@ false promises:
   level and editable preferences without implying an invite-only product.
 - Saved recipients: recipient compose can save the current recipient via
   `ContactService.SaveFromDraft`, Account shows the durable address book, and
-  saved recipients can be applied from compose after the user explicitly tabs
-  into the saved-recipient picker, or reused from Account. There is visible list
-  windowing for over-capacity address books. Repeated saves of the same
+  saved recipients can be used from compose only after the user explicitly
+  moves right into the saved-recipient picker, or reused from Account. `tab`
+  stays within the manual recipient fields, and left/esc returns from the
+  picker to the form without applying anything. There is visible list windowing
+  for over-capacity address books. Repeated saves of the same
   normalized recipient are treated as already saved in the TUI. Account can edit
   a selected recipient through `ContactService.SaveContact` with the
   existing contact ID. Delete is intentionally not wired yet because there is no
@@ -714,7 +722,9 @@ false promises:
   Account menu/content model. The first customer-copy polish pass now hides raw
   user, draft, payment, and artifact identifiers from normal TUI surfaces,
   replacing them with short `mail_...` references where a customer-facing
-  reference is useful; a support/debug surface for exact IDs remains future
+  reference is useful. Normal Write welcome copy describes the current
+  `letter` instead of promoting draft/autosave recovery before there is a real
+  resume/discard workflow; a support/debug surface for exact IDs remains future
   work.
 - Navigation/keymap direction: use `docs/tui-navigation-keymap-contract.md` as
   the source of truth before adding more TUI keybindings. The accepted model is
@@ -727,10 +737,16 @@ false promises:
   Sender back navigation, removed `tab` as the letter-body preview command, and
   dropped the noisy payment-screen `enter close` footer action. Account-origin
   payment surfaces now use `esc account` and return to Account instead of
-  Review. The planned Account navigation polish now uses one active Account
+  Review. Recipient compose now keeps `tab` on manual fields and uses
+  right/left for the saved-recipient picker boundary. Sender compose now
+  promotes the saved sender profile/return-address check inside `write /
+  sender` when needed and keeps the Write breadcrumb focused on the current
+  step. The planned Account navigation polish now uses one active Account
   focus at a time: menu selection, address-book list, recent-mail list, or one
   detail view. Account footers stay local and hide repeated global `w write` /
-  `q quit` labels while preserving those shortcuts.
+  `q quit` labels while preserving those shortcuts. Preview, review, and
+  payment footers now follow the same rule for `q quit`: it remains a hidden
+  non-editing shortcut, not local footer copy.
 - Address validation: fake and Lob provider adapters, persisted snapshots,
   app-layer checkout/fulfillment gates, recipient TUI validation/approval,
   approved correction canonicalization, return-address account

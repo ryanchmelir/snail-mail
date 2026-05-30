@@ -28,7 +28,7 @@ const (
 	fulfillmentSubmissionReturnColumns = "f.id, f.user_id, f.letter_id, f.rendered_artifact_id, f.payment_intent_id, f.idempotency_key, f.provider, f.provider_submission_id, f.status, f.failure_code, f.failure_message, f.attempt_count, f.created_at, f.updated_at, f.last_attempt_at, f.next_attempt_at, f.lease_owner, f.lease_expires_at, f.submitted_at, f.accepted_at, f.mailed_at, f.cancelled_at"
 	mailOrderSelectColumns             = "id, user_id, letter_id, rendered_artifact_id, idempotency_key, status, currency, amount_cents, artifact_hash, page_count, receipt_email, return_name, return_address_lines, recipient_address_validation_id, current_attempt_id, paid_attempt_id, created_at, updated_at, paid_at, cancelled_at, refunded_at"
 	paymentAttemptSelectColumns        = "id, order_id, user_id, attempt_number, retry_of_attempt_id, superseded_by_attempt_id, idempotency_key, provider, provider_intent_id, provider_checkout_session_id, provider_payment_intent_id, checkout_url, status, currency, amount_cents, provider_status, failure_code, failure_message, expires_at, created_at, updated_at, processing_at, paid_at, failed_at, cancelled_at, expired_at, superseded_at"
-	returnAddressSelectColumns         = "id, user_id, name, address_lines, country, address_validation_id, created_at, updated_at"
+	returnAddressSelectColumns         = "id, user_id, name, address_lines, country, receipt_email, address_validation_id, created_at, updated_at"
 )
 
 func NewStore(db *sql.DB) *Store {
@@ -537,15 +537,16 @@ func (s *Store) SaveReturnAddress(ctx context.Context, address domain.ReturnAddr
 	address.UpdatedAt = now
 
 	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO return_addresses (id, user_id, name, address_lines, country, address_validation_id, created_at, updated_at)
-		VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8)
+		INSERT INTO return_addresses (id, user_id, name, address_lines, country, receipt_email, address_validation_id, created_at, updated_at)
+		VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9)
 		ON CONFLICT (user_id) DO UPDATE SET
 			name = EXCLUDED.name,
 			address_lines = EXCLUDED.address_lines,
 			country = EXCLUDED.country,
+			receipt_email = EXCLUDED.receipt_email,
 			address_validation_id = EXCLUDED.address_validation_id,
 			updated_at = EXCLUDED.updated_at
-	`, address.ID, address.UserID, address.Name, addressLines, address.Country, nullableString(address.AddressValidationID), address.CreatedAt, address.UpdatedAt)
+	`, address.ID, address.UserID, address.Name, addressLines, address.Country, address.ReceiptEmail, nullableString(address.AddressValidationID), address.CreatedAt, address.UpdatedAt)
 	if err != nil {
 		if isConstraintError(err) {
 			return domain.ReturnAddress{}, storage.ErrConflict
@@ -2520,6 +2521,7 @@ func normalizeContact(contact *domain.Contact) {
 func normalizeReturnAddress(address *domain.ReturnAddress) {
 	address.Name = strings.TrimSpace(address.Name)
 	address.Country = strings.ToUpper(strings.TrimSpace(address.Country))
+	address.ReceiptEmail = strings.TrimSpace(address.ReceiptEmail)
 	address.AddressValidationID = domain.AddressValidationID(strings.TrimSpace(string(address.AddressValidationID)))
 	if address.Country == "" {
 		address.Country = "US"
@@ -2553,6 +2555,7 @@ func scanReturnAddress(scanner rowScanner) (domain.ReturnAddress, error) {
 		&address.Name,
 		&addressLines,
 		&address.Country,
+		&address.ReceiptEmail,
 		&validationID,
 		&address.CreatedAt,
 		&address.UpdatedAt,

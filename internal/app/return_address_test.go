@@ -31,15 +31,19 @@ func TestReturnAddressServiceCanonicalizesApprovedCorrection(t *testing.T) {
 	}
 
 	saved, err := service.SaveReturnAddress(ctx, user.ID, ReturnAddressInput{
-		Name:    "Ada Lovelace",
-		Address: "1 Needs-Correction Way\nNew York, NY 10001",
-		Country: "us",
+		Name:         "Ada Lovelace",
+		Address:      "1 Needs-Correction Way\nNew York, NY 10001",
+		Country:      "us",
+		ReceiptEmail: " ada@example.test ",
 	})
 	if err != nil {
 		t.Fatalf("save return address: %v", err)
 	}
 	if !saved.Configured || saved.Ready || saved.Validation.CanUseForMail || provider.calls != 0 {
 		t.Fatalf("saved view = %#v calls=%d", saved, provider.calls)
+	}
+	if saved.ReturnAddress.ReceiptEmail != "ada@example.test" {
+		t.Fatalf("saved receipt email = %q", saved.ReturnAddress.ReceiptEmail)
 	}
 
 	validated, err := service.ValidateReturnAddressForReview(ctx, user.ID)
@@ -68,6 +72,9 @@ func TestReturnAddressServiceCanonicalizesApprovedCorrection(t *testing.T) {
 	}
 	if approved.ReturnAddress.AddressValidationID != validated.Validation.ValidationID {
 		t.Fatalf("return validation id = %s, want %s", approved.ReturnAddress.AddressValidationID, validated.Validation.ValidationID)
+	}
+	if approved.ReturnAddress.ReceiptEmail != "ada@example.test" {
+		t.Fatalf("approval should preserve receipt email, got %q", approved.ReturnAddress.ReceiptEmail)
 	}
 
 	snapshot, err := store.GetAddressValidation(ctx, validated.Validation.ValidationID)

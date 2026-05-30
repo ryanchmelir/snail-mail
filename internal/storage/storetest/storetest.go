@@ -239,6 +239,7 @@ func Run(t *testing.T, factory Factory) {
 		}
 
 		returnAddress := domain.NewReturnAddress(user.ID, " Ada Lovelace ", domain.NewAddress("1 Return Way\nNew York, NY 10001"), "us")
+		returnAddress.ReceiptEmail = " ada@example.test "
 		returnAddress, err = store.SaveReturnAddress(ctx, returnAddress)
 		if err != nil {
 			t.Fatalf("save return address: %v", err)
@@ -246,7 +247,7 @@ func Run(t *testing.T, factory Factory) {
 		if returnAddress.ID == "" {
 			t.Fatal("return address id should be assigned")
 		}
-		if returnAddress.Name != "Ada Lovelace" || returnAddress.Country != "US" {
+		if returnAddress.Name != "Ada Lovelace" || returnAddress.Country != "US" || returnAddress.ReceiptEmail != "ada@example.test" {
 			t.Fatalf("normalized return address = %#v", returnAddress)
 		}
 		if returnAddress.CreatedAt.IsZero() || returnAddress.UpdatedAt.IsZero() {
@@ -257,12 +258,13 @@ func Run(t *testing.T, factory Factory) {
 		if err != nil {
 			t.Fatalf("get return address: %v", err)
 		}
-		if got.ID != returnAddress.ID || got.Address.String() != "1 Return Way\nNew York, NY 10001" {
+		if got.ID != returnAddress.ID || got.Address.String() != "1 Return Way\nNew York, NY 10001" || got.ReceiptEmail != "ada@example.test" {
 			t.Fatalf("stored return address = %#v", got)
 		}
 
 		validation := createStoreTestAddressValidation(t, ctx, store, user.ID, domain.AddressValidationPurposeReturn, "Ada Lovelace", domain.NewAddress("2 Return Way\nNew York, NY 10002"))
 		updated := domain.NewReturnAddress(user.ID, "Ada Lovelace", domain.NewAddress("2 RETURN WAY\nNEW YORK, NY 10002"), "US")
+		updated.ReceiptEmail = "receipt@example.test"
 		updated.ID = returnAddress.ID
 		updated.AddressValidationID = validation.ID
 		updated, err = store.SaveReturnAddress(ctx, updated)
@@ -277,6 +279,9 @@ func Run(t *testing.T, factory Factory) {
 		}
 		if updated.AddressValidationID != validation.ID {
 			t.Fatalf("validation id = %s, want %s", updated.AddressValidationID, validation.ID)
+		}
+		if updated.ReceiptEmail != "receipt@example.test" {
+			t.Fatalf("updated receipt email = %q", updated.ReceiptEmail)
 		}
 
 		other, err := store.CreateUser(ctx)

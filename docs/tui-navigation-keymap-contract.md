@@ -141,9 +141,9 @@ Allowed key meanings by workflow:
 | Context | `enter` | `tab` | `ctrl+n` | `ctrl+s` |
 | --- | --- | --- | --- | --- |
 | Welcome | Start Write | No-op or next focus if introduced | Start Write | No save action unless a draft exists. |
-| Sender name/email | Advance to next sender field or Recipient after final sender field | Move sender field focus | Move to next step | Save draft only if draft persistence is active. |
-| Recipient name/address | Advance field or continue to body | Move recipient field focus or saved-recipient picker focus | Move to next step | Save/update recipient when complete and identified. |
-| Saved-recipient picker | Apply selected recipient | Move focus out of picker | Move to next step only after applying or leaving picker | No picker save action. |
+| Sender name/profile/email | Advance to next sender field or Recipient after final sender field | Move sender field focus | Move to next step | Save draft or sender profile only when the focused state supports it. |
+| Recipient name/address | Advance field or continue to body | Move between manual recipient fields | Move to next step | Save/update recipient when complete and identified. |
+| Saved-recipient picker | Use selected recipient | Move focus out of picker | Move to next step only after applying or leaving picker | No picker save action. |
 | Letter body | Insert newline | Move focus/toolbar if present | Preview | Save draft. |
 | Preview | Open Review when complete | Move preview controls if present | Open Review when complete | Save draft/artifact only, not review. |
 | Review | Confirm and create/open payment | Move between review actions | Confirm only if explicitly shown | Save draft/artifact only, not payment. |
@@ -162,10 +162,15 @@ The TUI has three focus classes:
 Focus rules:
 
 - On entering Write, focus starts on the first incomplete field.
+- `write / sender` owns sender profile setup. If the saved return address is
+  missing, unchecked, or stale, the return-address field appears in Sender so
+  users can save/check it without leaving the draft. Account Settings remains
+  the permanent management home.
 - On entering Account, focus starts on the Account dashboard.
 - `tab` and `shift+tab` move between fields or sibling sections.
 - `left`/`right` may mirror `shift+tab`/`tab` for section movement on
-  non-editing screens.
+  non-editing screens. Recipient compose is the exception where right enters
+  the visible saved-recipient picker and left returns to the manual form.
 - `up`/`down` move within a focused list or scroll a focused preview. They do
   not silently jump to another panel.
 - Detail views are focused states. `enter` opens detail from a focused list;
@@ -178,9 +183,12 @@ Saved-recipient focus:
   is not actionable until focus intentionally moves into it.
 - The recipient name field starts with field focus. `enter` advances to the
   address field; it does not apply a saved recipient.
+- `tab` and `shift+tab` stay within the manual recipient form. Right arrow
+  enters the saved-recipient picker when contacts exist; left arrow or `esc`
+  returns to the field that opened it.
 - Moving focus into the saved-recipient picker should be visible in the
   breadcrumb, panel title, selection marker, and footer.
-- While the picker has focus, `up`/`down` select recipients and `enter` applies
+- While the picker has focus, `up`/`down` select recipients and `enter` uses
   the selected recipient.
 - While editing an existing saved recipient, picker actions are disabled unless
   the user leaves edit focus and intentionally focuses the picker again.
@@ -202,20 +210,23 @@ Rules:
   address-book edit actions.
 - Prefer honest disabled/empty state copy in the body over disabled commands in
   the footer.
+- Hard-global shortcuts can stay available without being repeated everywhere.
+  Keep `q quit` visible on the welcome/start surface, but keep preview, review,
+  payment, Account, and editing footers local to the focused object.
 
 Recommended footer order:
 
 ```text
-movement/context -> primary action -> secondary actions -> esc/back -> q quit
+movement/context -> primary action -> secondary actions -> esc/back
 ```
 
 Examples:
 
 ```text
-tab sections | enter details | esc back | w write | q quit
-up/down recipients | enter details | u use | e edit | esc back | q quit
-up/down orders | enter details | p retry payment | esc back | q quit
-y copy | r refresh | R raw link | esc review | q quit
+tab sections | enter details | esc back
+up/down recipients | enter details | u use | e edit | esc back
+up/down orders | enter details | p retry payment | esc back
+y copy | r refresh | R raw link | esc review
 ```
 
 ## Account Product Model

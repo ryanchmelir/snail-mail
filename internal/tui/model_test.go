@@ -278,11 +278,56 @@ func TestPaymentFooterOmitsEnterClose(t *testing.T) {
 	if strings.Contains(view, "enter close") {
 		t.Fatalf("payment footer should not advertise enter close: %q", view)
 	}
-	if !strings.Contains(view, "q quit") {
-		t.Fatalf("payment footer should keep explicit quit action: %q", view)
+	if strings.Contains(view, "q quit") {
+		t.Fatalf("payment footer should keep global quit hidden: %q", view)
 	}
 	if !strings.Contains(view, "esc review") {
 		t.Fatalf("review-origin payment should keep review back action: %q", view)
+	}
+}
+
+func TestGlobalQuitIsHiddenFromLocalFooters(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(*Model)
+	}{
+		{
+			name: "preview",
+			setup: func(m *Model) {
+				m.step = stepPreview
+				fillCompleteDraft(m)
+			},
+		},
+		{
+			name: "review",
+			setup: func(m *Model) {
+				m.step = stepReview
+				fillCompleteDraft(m)
+				m.sendReview = m.buildSendReview()
+			},
+		},
+		{
+			name: "payment",
+			setup: func(m *Model) {
+				m.step = stepSent
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newTestModel()
+			tt.setup(m)
+
+			status := m.statusText()
+			if strings.Contains(status, "q quit") {
+				t.Fatalf("%s footer should keep global quit hidden: %q", tt.name, status)
+			}
+			cmd := updateForTest(t, m, runeKey('q'))
+			if !isQuitCmd(cmd) {
+				t.Fatalf("%s should still support q as hidden global quit", tt.name)
+			}
+		})
 	}
 }
 
@@ -490,7 +535,7 @@ func TestAccountReturnAddressValidationCanonicalizesAccount(t *testing.T) {
 	}
 	m.returnName.SetValue("Ada Lovelace")
 	m.returnAddr.SetValue("1 Needs-Correction Way\nNew York, NY 10001")
-	if view := m.View(); !strings.Contains(view, "ctrl+s save") || !strings.Contains(view, "ctrl+v check") {
+	if view := m.View(); !strings.Contains(view, "ctrl+s save profile") || !strings.Contains(view, "ctrl+v check address") {
 		t.Fatalf("return address editor missing save/check actions: %q", view)
 	}
 
@@ -568,6 +613,291 @@ func TestAccountReturnAddressPassiveReviewDoesNotCallProvider(t *testing.T) {
 	}
 	if got := m.returnName.Value(); !strings.HasSuffix(got, "v") {
 		t.Fatalf("typing v should edit the focused return name, got %q", got)
+	}
+}
+
+func TestWriteWelcomeShowsSenderProfileInsteadOfAccountStatus(t *testing.T) {
+	m := newTestModel()
+
+	view := m.View()
+	if !strings.Contains(view, "sender profile") || !strings.Contains(view, "return address") {
+		t.Fatalf("welcome should show sender profile summary: %q", view)
+	}
+	if !strings.Contains(view, "letter") || strings.Contains(view, "draft") || strings.Contains(view, "autosave") {
+		t.Fatalf("welcome should use customer letter copy and keep draft recovery quiet: %q", view)
+	}
+	for _, leak := range []string{"saved recipients", "recent mail", "identity:"} {
+		if strings.Contains(view, leak) {
+			t.Fatalf("welcome should not show account status %q: %q", leak, view)
+		}
+	}
+	if !strings.Contains(view, "write") || strings.Contains(view, "write / sender / recipient") {
+		t.Fatalf("welcome breadcrumb should not render future write steps: %q", view)
+	}
+}
+
+func TestWriteSenderPromotesMissingReturnAddressProfile(t *testing.T) {
+	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	addressValidation := app.NewAddressValidationService(store, provider)
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithReturnAddressService(app.NewReturnAddressService(store, addressValidation)),
+	)
+
+	m.next()
+	if m.step != stepFrom || m.senderField != senderFieldName {
+		t.Fatalf("start write = step %v sender field %d", m.step, m.senderField)
+	}
+	view := m.View()
+	if !strings.Contains(view, "write / sender") || strings.Contains(view, "write / sender / recipient") {
+		t.Fatalf("sender breadcrumb should show only current step: %q", view)
+	}
+	if !strings.Contains(view, "enter/tab return address") || !strings.Contains(view, "return address not") {
+		t.Fatalf("missing return address should be promoted in sender: %q", view)
+	}
+
+	m.fromName.SetValue("Ada Lovelace")
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.senderField != senderFieldReturnAddress {
+		t.Fatalf("tab from sender name should focus return address, got %d", m.senderField)
+	}
+	m.returnAddr.SetValue("1 Return Way\nNew York, NY 10001")
+	m.returnReceiptEmail.SetValue("ada@example.test")
+
+	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyCtrlS))))
+	if provider.calls != 0 {
+		t.Fatalf("saving sender profile should not call provider, calls=%d", provider.calls)
+	}
+	saved, err := store.GetReturnAddress(context.Background(), user.ID)
+	if err != nil {
+		t.Fatalf("get return address: %v", err)
+	}
+	if saved.Name != "Ada Lovelace" || saved.ReceiptEmail != "ada@example.test" || saved.Address.String() != "1 Return Way\nNew York, NY 10001" {
+		t.Fatalf("saved sender profile = %#v", saved)
+	}
+
+	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyCtrlV))))
+	if provider.calls != 1 {
+		t.Fatalf("checking sender profile should call provider once, calls=%d", provider.calls)
+	}
+	if view := m.View(); !strings.Contains(view, "ctrl+y use address") {
+		t.Fatalf("checked sender profile should expose use action: %q", view)
+	}
+	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyCtrlY))))
+	if !m.returnAddressView.Ready {
+		t.Fatal("approved sender profile should be ready")
+	}
+	approved, err := store.GetReturnAddress(context.Background(), user.ID)
+	if err != nil {
+		t.Fatalf("get approved return address: %v", err)
+	}
+	if approved.ReceiptEmail != "ada@example.test" {
+		t.Fatalf("approval should preserve receipt email, got %q", approved.ReceiptEmail)
+	}
+}
+
+func TestWriteSenderUsesReadySenderProfileDefaults(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	addressValidation := app.NewAddressValidationService(store, addressvalidation.NewFakeProvider())
+	returnAddresses := app.NewReturnAddressService(store, addressValidation)
+	if _, err := returnAddresses.SaveReturnAddress(context.Background(), user.ID, app.ReturnAddressInput{
+		Name:         "Ada Lovelace",
+		Address:      "1 Return Way\nNew York, NY 10001",
+		Country:      "US",
+		ReceiptEmail: "ada@example.test",
+	}); err != nil {
+		t.Fatalf("save return address: %v", err)
+	}
+	checked, err := returnAddresses.ValidateReturnAddressForReview(context.Background(), user.ID)
+	if err != nil {
+		t.Fatalf("check return address: %v", err)
+	}
+	if _, err := returnAddresses.ApproveReturnAddressValidationForReview(context.Background(), user.ID, checked.Validation.ValidationID); err != nil {
+		t.Fatalf("approve return address: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithReturnAddressService(returnAddresses),
+	)
+	m.next()
+	if got := m.fromName.Value(); got != "Ada Lovelace" {
+		t.Fatalf("sender name default = %q", got)
+	}
+	if got := m.receiptEmail.Value(); got != "ada@example.test" {
+		t.Fatalf("receipt email default = %q", got)
+	}
+	if !m.returnAddressView.Ready {
+		t.Fatal("return address should be ready")
+	}
+	if view := m.View(); strings.Contains(view, "enter/tab return address") || strings.Contains(view, "ctrl+v check address") {
+		t.Fatalf("ready sender profile should not force return-address setup: %q", view)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.senderField != senderFieldReceipt {
+		t.Fatalf("tab from sender name should skip ready return address and focus receipt, got %d", m.senderField)
+	}
+}
+
+func TestAccountSettingsShowsProfileReceiptNotDraftReceipt(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	returnAddresses := app.NewReturnAddressService(store, nil)
+	if _, err := returnAddresses.SaveReturnAddress(context.Background(), user.ID, app.ReturnAddressInput{
+		Name:         "Ada Lovelace",
+		Address:      "1 Return Way\nNew York, NY 10001",
+		Country:      "US",
+		ReceiptEmail: "profile@example.test",
+	}); err != nil {
+		t.Fatalf("save return address: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithReturnAddressService(returnAddresses),
+	)
+	fillCompleteDraft(m)
+	m.receiptEmail.SetValue("draft-only@example.test")
+	m.step = stepPreview
+
+	focusAccountMenuSection(t, m, accountSectionSettings)
+	view := m.View()
+	if !strings.Contains(view, "profile@example.test") || strings.Contains(view, "draft-only@example.test") {
+		t.Fatalf("account settings summary should show profile receipt, not draft receipt: %q", view)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyEnter))
+	if m.returnReceiptEmail.Value() != "profile@example.test" {
+		t.Fatalf("settings receipt field = %q, want saved profile", m.returnReceiptEmail.Value())
+	}
+	if m.receiptEmail.Value() != "draft-only@example.test" {
+		t.Fatalf("opening settings should not mutate draft receipt, got %q", m.receiptEmail.Value())
+	}
+	if view := m.View(); !strings.Contains(view, "profile@example.test") || strings.Contains(view, "draft-only@example.test") {
+		t.Fatalf("account settings editor should show profile receipt, not draft receipt: %q", view)
+	}
+}
+
+func TestSavingAccountSettingsDoesNotPersistDraftReceipt(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	returnAddresses := app.NewReturnAddressService(store, nil)
+	if _, err := returnAddresses.SaveReturnAddress(context.Background(), user.ID, app.ReturnAddressInput{
+		Name:         "Ada Lovelace",
+		Address:      "1 Return Way\nNew York, NY 10001",
+		Country:      "US",
+		ReceiptEmail: "profile@example.test",
+	}); err != nil {
+		t.Fatalf("save return address: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithReturnAddressService(returnAddresses),
+	)
+	fillCompleteDraft(m)
+	m.receiptEmail.SetValue("draft-only@example.test")
+	m.step = stepPreview
+	openAccountMenuSection(t, m, accountSectionSettings)
+
+	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyCtrlS))))
+	saved, err := store.GetReturnAddress(context.Background(), user.ID)
+	if err != nil {
+		t.Fatalf("get return address: %v", err)
+	}
+	if saved.ReceiptEmail != "profile@example.test" {
+		t.Fatalf("account settings saved draft receipt into profile, got %q", saved.ReceiptEmail)
+	}
+	if m.receiptEmail.Value() != "draft-only@example.test" {
+		t.Fatalf("settings save should not mutate draft receipt, got %q", m.receiptEmail.Value())
+	}
+}
+
+func TestEditingProfileReceiptDoesNotMutateActiveDraftReceipt(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	returnAddresses := app.NewReturnAddressService(store, nil)
+	if _, err := returnAddresses.SaveReturnAddress(context.Background(), user.ID, app.ReturnAddressInput{
+		Name:         "Ada Lovelace",
+		Address:      "1 Return Way\nNew York, NY 10001",
+		Country:      "US",
+		ReceiptEmail: "profile@example.test",
+	}); err != nil {
+		t.Fatalf("save return address: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithReturnAddressService(returnAddresses),
+	)
+	fillCompleteDraft(m)
+	m.receiptEmail.SetValue("draft-only@example.test")
+	m.step = stepPreview
+	openAccountMenuSection(t, m, accountSectionSettings)
+
+	m.focusReturnAddressReceipt()
+	m.returnReceiptEmail.SetValue("new-profile@example.test")
+	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyCtrlS))))
+
+	if m.receiptEmail.Value() != "draft-only@example.test" {
+		t.Fatalf("editing profile receipt should not mutate draft receipt, got %q", m.receiptEmail.Value())
+	}
+	saved, err := store.GetReturnAddress(context.Background(), user.ID)
+	if err != nil {
+		t.Fatalf("get return address: %v", err)
+	}
+	if saved.ReceiptEmail != "new-profile@example.test" {
+		t.Fatalf("profile receipt was not saved, got %q", saved.ReceiptEmail)
+	}
+}
+
+func TestPreviewRequiresSenderProfileBeforePayment(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	addressValidation := app.NewAddressValidationService(store, addressvalidation.NewFakeProvider())
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithReturnAddressService(app.NewReturnAddressService(store, addressValidation)),
+	)
+	fillCompleteDraft(m)
+	m.step = stepPreview
+	m.refreshReturnAddress()
+
+	view := m.View()
+	if !strings.Contains(view, "enter sender profile") || !strings.Contains(view, "esc edit") || strings.Contains(view, "enter review") {
+		t.Fatalf("preview should route missing sender profile before payment while keeping edit escape: %q", view)
+	}
+	updateForTest(t, m, controlKey(tea.KeyEnter))
+	if m.step != stepFrom || m.senderField != senderFieldReturnAddress {
+		t.Fatalf("enter from preview should focus sender return address, step=%v sender=%d", m.step, m.senderField)
 	}
 }
 
@@ -1159,9 +1489,9 @@ func TestComposeCanSaveRecipientAndReuseInNewSession(t *testing.T) {
 		t.Fatalf("new session recipient compose should show saved recipient: %q", view)
 	}
 
-	updateForTest(t, nextSession, controlKey(tea.KeyTab))
+	updateForTest(t, nextSession, controlKey(tea.KeyRight))
 	if nextSession.recipientField != recipientFieldSaved {
-		t.Fatalf("tab should focus saved-recipient picker, got %d", nextSession.recipientField)
+		t.Fatalf("right should focus saved-recipient picker, got %d", nextSession.recipientField)
 	}
 	updateForTest(t, nextSession, controlKey(tea.KeyEnter))
 	if got := nextSession.toName.Value(); got != "Anne Chmelir" {
@@ -1198,9 +1528,9 @@ func TestSavedRecipientPickerWindowsSelectedContact(t *testing.T) {
 	m.toName.Focus()
 	m.refreshContacts()
 
-	updateForTest(t, m, controlKey(tea.KeyTab))
+	updateForTest(t, m, controlKey(tea.KeyRight))
 	if m.recipientField != recipientFieldSaved {
-		t.Fatalf("tab should focus saved-recipient picker, got %d", m.recipientField)
+		t.Fatalf("right should focus saved-recipient picker, got %d", m.recipientField)
 	}
 	for range 5 {
 		updateForTest(t, m, controlKey(tea.KeyDown))
@@ -1642,7 +1972,7 @@ func TestRecipientCanSelectSavedAddressDuringCompose(t *testing.T) {
 	if view := m.View(); !strings.Contains(view, "saved recipients") || !strings.Contains(view, "Grace Hopper") {
 		t.Fatalf("recipient view missing saved contacts: %q", view)
 	}
-	if view := m.View(); !strings.Contains(view, "tab saved") || !strings.Contains(view, "tab to choose saved recipient") || strings.Contains(view, "enter apply selected") || strings.Contains(view, "› Grace Hopper") {
+	if view := m.View(); !strings.Contains(view, "right saved") || !strings.Contains(view, "right to choose saved recipient") || strings.Contains(view, "enter use recipient") || strings.Contains(view, "› Grace Hopper") {
 		t.Fatalf("recipient view should show saved contacts without making them actionable: %q", view)
 	}
 
@@ -1655,9 +1985,22 @@ func TestRecipientCanSelectSavedAddressDuringCompose(t *testing.T) {
 	}
 	m.focusRecipientName()
 	updateForTest(t, m, controlKey(tea.KeyTab))
-	if view := m.View(); !strings.Contains(view, "› saved recipients") || !strings.Contains(view, "enter apply selected") || !strings.Contains(view, "› Grace Hopper") {
-		t.Fatalf("focused saved-recipient picker should expose apply action: %q", view)
+	if m.recipientField != recipientFieldAddress {
+		t.Fatalf("tab from name field should focus address, got %d", m.recipientField)
 	}
+	updateForTest(t, m, controlKey(tea.KeyShiftTab))
+	if m.recipientField != recipientFieldName {
+		t.Fatalf("shift+tab from address should focus name, got %d", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	if view := m.View(); !strings.Contains(view, "› saved recipients") || !strings.Contains(view, "enter use recipient") || !strings.Contains(view, "› Grace Hopper") {
+		t.Fatalf("focused saved-recipient picker should expose use action: %q", view)
+	}
+	updateForTest(t, m, controlKey(tea.KeyLeft))
+	if m.recipientField != recipientFieldName {
+		t.Fatalf("left from picker should return to previous field, got %d", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyRight))
 	updateForTest(t, m, controlKey(tea.KeyEnter))
 	if got := m.toName.Value(); got != "Grace Hopper" {
 		t.Fatalf("selected contact name = %q, want Grace Hopper", got)
@@ -1699,16 +2042,53 @@ func TestSavedAddressRequiresPickerFocusBeforeEnterApplies(t *testing.T) {
 		t.Fatalf("enter from name should preserve typed value, got %q", got)
 	}
 	if got := m.address.Value(); strings.Contains(got, "123 Main St") {
-		t.Fatalf("enter from name should not apply selected saved address, got %q", got)
+		t.Fatalf("enter from name should not use selected saved address, got %q", got)
 	}
-	m.focusRecipientName()
+	if m.recipientField != recipientFieldAddress {
+		t.Fatalf("enter from name should focus address, got %d", m.recipientField)
+	}
 	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.recipientField != recipientFieldName {
+		t.Fatalf("tab from address should return to name, got %d", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyCtrlN))
+	if m.recipientField != recipientFieldAddress {
+		t.Fatalf("ctrl+n from name should focus address, got %d", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyShiftTab))
+	if m.recipientField != recipientFieldName {
+		t.Fatalf("shift+tab from address should focus name, got %d", m.recipientField)
+	}
+
+	m.focusRecipientName()
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	if m.recipientField != recipientFieldSaved {
+		t.Fatalf("right from name should focus saved-recipient picker, got %d", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyLeft))
+	if m.recipientField != recipientFieldName {
+		t.Fatalf("left from picker should return to name, got %d", m.recipientField)
+	}
+	m.focusRecipientAddress()
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	if m.recipientField != recipientFieldSaved {
+		t.Fatalf("right from address should focus saved-recipient picker, got %d", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyShiftTab))
+	if m.recipientField != recipientFieldAddress {
+		t.Fatalf("shift+tab from picker should return to address, got %d", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyRight))
 	updateForTest(t, m, controlKey(tea.KeyEnter))
 	if got := m.toName.Value(); got != "Grace Hopper" {
-		t.Fatalf("enter from picker should apply selected saved contact, got name %q", got)
+		t.Fatalf("enter from picker should use selected saved contact, got name %q", got)
 	}
 	if got := m.address.Value(); !strings.Contains(got, "123 Main St") {
-		t.Fatalf("enter from picker should apply selected saved address, got %q", got)
+		t.Fatalf("enter from picker should use selected saved address, got %q", got)
+	}
+	updateForTest(t, m, controlKey(tea.KeyCtrlN))
+	if m.step != stepBody {
+		t.Fatalf("ctrl+n from address should continue to letter body, got %v", m.step)
 	}
 }
 
@@ -2267,6 +2647,9 @@ func TestAutosavesDraftWhileEditing(t *testing.T) {
 	}
 	if m.autosaveStatus != "saved" {
 		t.Fatalf("autosave status = %q", m.autosaveStatus)
+	}
+	if status := m.statusText(); !strings.Contains(status, "ctrl+s save") || strings.Contains(status, "save draft") || strings.Contains(status, "draft_") {
+		t.Fatalf("editing footer should keep save copy customer-facing: %q", status)
 	}
 
 	draft, err := store.GetDraft(context.Background(), m.draftID)

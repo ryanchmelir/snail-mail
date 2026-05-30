@@ -46,6 +46,17 @@
 - Changed fulfillment alert routing docs from "sink not implemented" to
   "webhook sink implemented; target verification or explicit log-only exception
   still required."
+- Updated recipient compose navigation so saved recipients are entered with
+  explicit right-arrow focus, `tab` stays on manual fields, and focused picker
+  copy uses `enter use recipient`.
+- Promoted sender profile setup into `write / sender`, persisted optional
+  receipt email with the saved return address, and shortened Write breadcrumbs
+  so future steps no longer appear current.
+- Split saved sender-profile receipt email from active draft receipt email so
+  Account Settings cannot accidentally persist one-off draft receipt values.
+- Quieted normal Write/customer copy so the welcome surface describes the
+  current `letter` instead of exposing draft/autosave language, and local
+  preview/review/payment footers no longer repeat the global quit shortcut.
 
 ## 2026-05-29
 

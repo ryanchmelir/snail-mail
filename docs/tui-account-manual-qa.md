@@ -78,11 +78,14 @@ contacts persist across reconnects.
 8. Reconnect or start a fresh session with the same SSH identity.
 9. Start Write again and navigate to recipient.
 10. Expect the saved recipient to be visible without recreating it.
-11. Press `tab` to focus the saved-recipient picker.
+11. Press right arrow to focus the saved-recipient picker.
 12. Expect the saved-recipient panel title/row marker and footer to show that
     the picker is focused.
 13. Press `enter` on the selected saved recipient.
 14. Expect name and address to populate cleanly.
+15. Repeat with focus on the recipient address field: right arrow should enter
+    the saved-recipient picker, and left arrow or `esc` should return to the
+    address field without applying a recipient.
 
 ## Address Book Reuse
 
@@ -132,8 +135,8 @@ contract yet. The required backend contract is:
 ## Over-Capacity Lists
 
 1. Save at least six recipients for the same SSH account.
-2. In Write recipient compose, use down arrow until the sixth saved recipient is
-   selected.
+2. In Write recipient compose, press right arrow to focus saved recipients, then
+   use down arrow until the sixth saved recipient is selected.
 3. Expect the selected recipient to remain visible, with an `↑` cue for earlier
    rows.
 4. Press `a`, select `address book` in the Account menu, and press `enter` or
@@ -151,40 +154,84 @@ contract yet. The required backend contract is:
 ## Navigation Keymap Regression
 
 1. Start Write and land on Sender `name`.
-2. Press `tab`.
+2. If the saved sender profile is ready, press `tab`.
 3. Expect focus to move to `receipt email`, not leave Write.
-4. Press `shift+tab`.
-5. Expect focus to return to Sender `name`.
-6. Press `tab`, then `esc`.
-7. Expect focus to return to Sender `name`.
-8. Press `esc` again.
-9. Expect the Write welcome surface.
-10. Go to the letter body and press `tab`.
-11. Expect the body to stay active.
-12. Press `ctrl+n`.
-13. Expect Preview to open.
-14. On the payment screen, expect no `enter close` footer action; quitting
+4. If the sender profile is missing, unchecked, or stale, press `tab`.
+5. Expect focus to move to the promoted return-address field inside `write /
+   sender`; `tab` or `ctrl+n` then moves to `receipt email`.
+6. Press `shift+tab`.
+7. Expect focus to move back through the active sender fields without leaving
+   Write.
+8. Press `esc` until the Write welcome surface appears.
+9. Go to the letter body and press `tab`.
+10. Expect the body to stay active.
+11. Press `ctrl+n`.
+12. Expect Preview to open.
+13. On the payment screen, expect no `enter close` footer action; quitting
     should remain explicit through `q`.
+
+## Sender Profile
+
+1. Start Write with no saved return address.
+2. Expect the welcome surface to show `sender profile`, not Account identity,
+   saved-recipient, or recent-mail status.
+3. Press `enter`.
+4. Expect `write / sender` to show only the current step, not the full future
+   Write flow.
+5. Enter sender name, return address, and optional receipt email.
+6. Press `ctrl+s`.
+7. Expect the profile to save without running an address check. In Account
+   Settings, this action should read `ctrl+s save profile`.
+8. Press `ctrl+v`.
+9. Expect the return address check to run. In Account Settings, this action
+   should read `ctrl+v check address`; if a suggestion appears, use
+   `ctrl+y use address` to approve it.
+10. Reconnect or start a fresh session with the same SSH identity.
+11. Start Write again.
+12. Expect sender name, return address, and receipt email defaults to load from
+    the saved sender profile, with Account Settings still available as the
+    permanent management home.
+
+## Sender Profile Receipt
+
+1. Save a sender profile with receipt email `profile@example.test`.
+2. Start a draft and change the Write receipt email to
+   `draft-only@example.test`.
+3. Open Account Settings.
+4. Expect the settings summary and editor to show `profile@example.test`, not
+   the draft-only receipt.
+5. Press `ctrl+s save profile` without editing the profile receipt.
+6. Expect the saved sender profile receipt to remain `profile@example.test`.
+7. Edit the Account Settings receipt to `new-profile@example.test` and save.
+8. Expect the active draft receipt to remain `draft-only@example.test`; the new
+   profile receipt should be used only as a default for a future draft.
 
 ## Customer Copy Regression
 
-1. Open Write preview with a complete draft.
-2. Expect the approval panel to show `Letter`, pages, words, price, address
+1. Open the Write welcome screen.
+2. Expect the summary to describe the current `letter` as empty, in progress,
+   or ready for review. Do not expect draft/autosave recovery copy because
+   resume/discard is not a visible workflow yet.
+3. Open Write preview with a complete draft.
+4. Expect the approval panel to show `Letter`, pages, words, price, address
    check status, and a short
    `mail_...` reference.
-3. Expect address controls to use customer language such as `v check address`
+5. Expect address controls to use customer language such as `v check address`
    and `y use address`; do not expect `validate` or `approve` as visible
    workflow labels.
-4. Expect no `Artifact`, `Bytes`, `Hash`, raw artifact ID, or long provider ID.
-5. Create a payment.
-6. Expect the payment screen to show `Payment: waiting` and `Reference:
+6. Expect no `Artifact`, `Bytes`, `Hash`, raw artifact ID, or long provider ID.
+7. Create a payment.
+8. Expect the payment screen to show `Payment: waiting` and `Reference:
    mail_...`, not `Provider`, raw provider status, or `Stored` payment ID.
-7. Expect fallback payment actions to say `backup link`, not `raw provider`.
-8. Press `a` and check Account overview.
-9. Expect identity to read like a customer state, such as `signed in`, and
+9. Expect fallback payment actions to say `backup link`, not `raw provider`.
+10. Expect preview, review, and payment footers to stay focused on local
+    actions; `q` should still quit from those screens, but `q quit` should not
+    be repeated in the local footer.
+11. Press `a` and check Account overview.
+12. Expect identity to read like a customer state, such as `signed in`, and
    expect no `user_...`, `draft_...`, `autosave`, or `draft id` copy.
-10. Edit a draft while connected.
-11. Expect the footer to say only `saved` while editing; do not expect a draft ID
+13. Edit a draft while connected.
+14. Expect the footer to say only `saved` while editing; do not expect a draft ID
    unless a future resume/discard workflow is visible.
 
 ## Edge Cases
