@@ -337,28 +337,30 @@ false promises:
 - Return address: the sender panel says return address is not set. There is no
   return-address domain model, storage, or account setting yet.
 - Account mail history: the account tab now lists payment-backed letter history
-  and a selected order detail, but there is no full receipt view, provider
-  tracking timeline, or resend action yet.
+  and a selected order detail. Opening payment from an order is explicit via
+  `p payment`; there is still no full receipt view, provider tracking timeline,
+  or resend action.
 - Saved addresses: the account tab summarizes contacts and recipient compose can
-  select a saved contact. Saving a recipient from the compose flow is not wired
-  yet.
+  visibly select and apply a saved contact. Saving a recipient from the compose
+  flow is not wired yet.
 - Address validation: the recipient panel promises validation before payment,
   but there is no address-validation provider, correction workflow, or
   persisted validation result.
 - Checkout/cart count: the `c checkout [1]` label reads like a cart. Backend
   supports one active letter/payment intent, not a multi-item cart.
-- Payment retry: the app layer and checkout screen can create fresh retry
-  attempts for failed, canceled, or expired checkout attempts. Retry history is
-  still payment-row based; a dedicated attempt/order model can make this clearer
+- Payment retry: failed, canceled, and expired checkout attempts expose `p retry`
+  in the checkout screen. The TUI calls the app retry boundary only; provider
+  and storage details stay outside the terminal layer. Retry history is still
+  payment-row based; a dedicated attempt/order model can make this clearer
   before public scale.
 - Checkout URL UX: the TUI now presents first-party short URLs backed by
   token-specific Stripe return URLs, uses optional OSC 52 copy and OSC 8
   hyperlink enhancements, and keeps raw provider URLs behind an explicit
   fallback reveal.
 - Final send UX: the checkout screen now reads fulfillment status through the
-  app fulfillment read model and can show queued/submitted/accepted/mailed or
-  failed states. Queueing/submission controls, retry policy, and full receipt
-  views remain future work.
+  app fulfillment read model and always shows a visible mail state for paid
+  letters, including `paid, not queued yet`. Queueing/submission controls and
+  full receipt views remain future work.
 - Worker operations: `cmd/snailmail-worker` now has storage-backed leases,
   pre-claim provider config validation, retry scheduling for due pending
   submissions, and `cmd/snailmail-admin` recovery commands for reconciled

@@ -159,6 +159,38 @@ func TestEnterOnSentQuits(t *testing.T) {
 	}
 }
 
+func TestWriteAfterSentStartsFreshDraft(t *testing.T) {
+	m := newTestModel()
+	fillCompleteDraft(m)
+	m.step = stepSent
+	m.returnStep = stepPreview
+	m.draftID = "draft_old"
+	m.checkoutReview.PaymentIntent = app.PaymentIntent{
+		ID:     "pi_old",
+		Amount: app.Money{Currency: "USD", Cents: 299},
+		Status: app.PaymentIntentRequiresAction,
+	}
+	m.paymentStatus = app.PaymentStatusView{State: app.PaymentStatusWaiting}
+
+	updateForTest(t, m, runeKey('w'))
+	if m.step != stepWelcome {
+		t.Fatalf("w from sent should return to fresh write welcome, got step %v", m.step)
+	}
+	for label, value := range map[string]string{
+		"from":    m.fromName.Value(),
+		"to":      m.toName.Value(),
+		"address": m.address.Value(),
+		"body":    m.body.Value(),
+	} {
+		if strings.TrimSpace(value) != "" {
+			t.Fatalf("%s should be cleared for a fresh letter, got %q", label, value)
+		}
+	}
+	if m.draftID != "" || m.checkoutReview.PaymentIntent.ID != "" || m.paymentStatus.State != "" {
+		t.Fatalf("sent checkout/draft state should be cleared, draft=%q checkout=%q payment=%q", m.draftID, m.checkoutReview.PaymentIntent.ID, m.paymentStatus.State)
+	}
+}
+
 func TestViewRendersStatusForCurrentStep(t *testing.T) {
 	m := newTestModel()
 
@@ -452,6 +484,19 @@ func TestAccountOrderNavigationShowsSelectedOrderDetail(t *testing.T) {
 	if view := m.View(); !strings.Contains(view, "To: Grace Hopper") {
 		t.Fatalf("down should select the next order detail: %q", view)
 	}
+
+	updateForTest(t, m, controlKey(tea.KeyEnter))
+	if m.step != stepAccount {
+		t.Fatalf("enter from account detail should stay in account, got step %v", m.step)
+	}
+	if view := m.View(); !strings.Contains(view, "order detail stays in account") {
+		t.Fatalf("account detail should explain explicit payment action: %q", view)
+	}
+
+	updateForTest(t, m, runeKey('p'))
+	if m.step != stepSent {
+		t.Fatalf("explicit payment action should open checkout/payment surface, got step %v", m.step)
+	}
 }
 
 func TestRecipientCanSelectSavedAddressDuringCompose(t *testing.T) {
@@ -481,6 +526,9 @@ func TestRecipientCanSelectSavedAddressDuringCompose(t *testing.T) {
 	if view := m.View(); !strings.Contains(view, "saved addresses") || !strings.Contains(view, "Grace Hopper") {
 		t.Fatalf("recipient view missing saved contacts: %q", view)
 	}
+	if view := m.View(); !strings.Contains(view, "enter apply selected") || !strings.Contains(view, "up/down saved") {
+		t.Fatalf("recipient view should make saved-contact selection obvious: %q", view)
+	}
 
 	updateForTest(t, m, controlKey(tea.KeyEnter))
 	if got := m.toName.Value(); got != "Grace Hopper" {
@@ -491,6 +539,39 @@ func TestRecipientCanSelectSavedAddressDuringCompose(t *testing.T) {
 	}
 	if m.recipientField != 1 {
 		t.Fatalf("recipient field after selecting contact = %d, want address field", m.recipientField)
+	}
+}
+
+func TestSavedAddressEnterAppliesSelectedContactEvenAfterTyping(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	if _, err := app.NewContactService(store).SaveContact(context.Background(), user.ID, "", app.ContactInput{
+		Name:    "Grace Hopper",
+		Address: "123 Main St\nArlington, VA 22201",
+	}); err != nil {
+		t.Fatalf("save contact: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithContactService(app.NewContactService(store)),
+	)
+	m.step = stepTo
+	m.recipientField = 0
+	m.toName.Focus()
+	m.refreshContacts()
+
+	updateForTest(t, m, runeKey('x'))
+	updateForTest(t, m, controlKey(tea.KeyEnter))
+	if got := m.toName.Value(); got != "Grace Hopper" {
+		t.Fatalf("enter should apply selected saved contact, got name %q", got)
+	}
+	if got := m.address.Value(); !strings.Contains(got, "123 Main St") {
+		t.Fatalf("enter should apply selected saved address, got %q", got)
 	}
 }
 
@@ -727,6 +808,44 @@ func TestCheckoutRetryKeyCreatesFreshCheckoutAttempt(t *testing.T) {
 	}
 }
 
+func TestCheckoutRetryStatesAreClear(t *testing.T) {
+	tests := []struct {
+		name     string
+		state    app.PaymentStatusState
+		status   domain.PaymentIntentStatus
+		headline string
+	}{
+		{name: "failed", state: app.PaymentStatusFailed, status: domain.PaymentIntentFailed, headline: "Payment failed."},
+		{name: "canceled", state: app.PaymentStatusCanceled, status: domain.PaymentIntentCanceled, headline: "Payment canceled."},
+		{name: "expired", state: app.PaymentStatusExpired, status: domain.PaymentIntentRequiresAction, headline: "Checkout link expired."},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newTestModel()
+			m.step = stepSent
+			m.paymentStatus = app.PaymentStatusView{
+				State:     tt.state,
+				Retryable: true,
+				PaymentIntent: domain.PaymentIntent{
+					ID:          domain.PaymentIntentID("pay_" + tt.name),
+					Provider:    "stripe",
+					Status:      tt.status,
+					Currency:    "USD",
+					AmountCents: 299,
+				},
+			}
+
+			view := m.View()
+			for _, want := range []string{tt.headline, "Retry is unavailable in this terminal session."} {
+				if !strings.Contains(view, want) {
+					t.Fatalf("%s retry state missing %q: %q", tt.name, want, view)
+				}
+			}
+		})
+	}
+}
+
 func TestCheckoutRendersFulfillmentStatusFromReadModel(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
@@ -785,8 +904,49 @@ func TestCheckoutRendersFulfillmentStatusFromReadModel(t *testing.T) {
 	updateForTest(t, m, msg)
 
 	view := m.View()
-	if !strings.Contains(view, "Mail:") || !strings.Contains(view, "Status: queued for mailing") {
+	if !strings.Contains(view, "Mail: queued for mailing") {
 		t.Fatalf("checkout view missing fulfillment status: %q", view)
+	}
+}
+
+func TestCheckoutShowsPaidNotQueuedMailState(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	checkout := app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), tuiCheckoutProvider{id: "cs_test_not_queued"})
+	review, err := checkout.CreatePaymentIntentForUser(ctx, user.ID, "checkout-not-queued", app.DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace Hopper",
+		Address:  "123 Main St\nArlington, VA 22201",
+		Body:     "Paid but not queued.",
+	})
+	if err != nil {
+		t.Fatalf("create checkout: %v", err)
+	}
+	paid, err := store.UpdatePaymentIntentStatus(ctx, review.StoredPaymentIntent.ID, domain.PaymentIntentSucceeded)
+	if err != nil {
+		t.Fatalf("mark payment paid: %v", err)
+	}
+	letter, err := store.GetLetter(ctx, paid.LetterID)
+	if err != nil {
+		t.Fatalf("get letter: %v", err)
+	}
+	if err := letter.TransitionTo(domain.StatePaymentAuthorized); err != nil {
+		t.Fatalf("advance letter: %v", err)
+	}
+	letter, err = store.SaveLetter(ctx, letter)
+	if err != nil {
+		t.Fatalf("save letter: %v", err)
+	}
+
+	m := newModel(lipgloss.DefaultRenderer(), WithSessionIdentity(app.SessionIdentity{User: user}))
+	m.step = stepSent
+	updateForTest(t, m, paymentStatusLoadedMsg{view: app.BuildPaymentStatusView(paid, letter)})
+	if view := m.View(); !strings.Contains(view, "Mail: paid, not queued yet") {
+		t.Fatalf("paid checkout should show honest unqueued mail state: %q", view)
 	}
 }
 

@@ -68,7 +68,8 @@ raw provider fallback only if needed, and `r` to refresh payment/mail status.
 When a checkout fails, is canceled, or expires, press `p` from the checkout
 screen to create a fresh checkout link for the same letter. If you reconnect
 and do not have a complete draft in progress, `c` resumes the latest open
-hosted Checkout for your SSH identity.
+hosted Checkout for your SSH identity. Pressing `w` from a sent checkout starts
+a fresh letter instead of reusing the prior recipient or body.
 
 Local secrets can live in `.env.local`. The runtime loads `.env.local` before
 `.env`, and neither file should be committed.
