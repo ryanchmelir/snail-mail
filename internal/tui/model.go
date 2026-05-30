@@ -1472,6 +1472,7 @@ func (m *Model) savedContactListText() string {
 		if firstLine := contactAddressFirstLine(contact); firstLine != "" {
 			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("  "+firstLine))
 		}
+		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("  address check: "+contactAddressCheckLabel(contact)))
 	}
 	if end < len(m.accountContacts) {
 		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(fmt.Sprintf("↓ %d more", len(m.accountContacts)-end)))
@@ -2474,6 +2475,7 @@ func (m *Model) accountAddressBookText() string {
 			if firstLine := contactAddressFirstLine(contact); firstLine != "" {
 				lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("  "+firstLine))
 			}
+			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("  address check: "+contactAddressCheckLabel(contact)))
 		}
 		if end < len(m.accountContacts) {
 			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(fmt.Sprintf("↓ %d more", len(m.accountContacts)-end)))
@@ -2650,6 +2652,7 @@ func (m *Model) contactDetailText() string {
 	}
 	lines := []string{
 		m.kv("Name", contact.Name),
+		m.kv("address check", contactAddressCheckLabel(contact)),
 		"",
 		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Address:"),
 		contact.Address.String(),
@@ -2916,10 +2919,13 @@ func (m *Model) applySelectedContact() {
 	contact := m.accountContacts[m.selectedContactIndex()]
 	m.toName.SetValue(contact.Name)
 	m.address.SetValue(contact.Address.String())
-	m.clearRecipientValidation()
+	checked := m.applySavedContactValidation(contact)
 	m.focusRecipientAddress()
 	m.saveDraft()
 	m.contactStatus = "Applied " + contact.Name + "."
+	if !checked {
+		m.contactStatus += " Check address before payment."
+	}
 }
 
 func (m *Model) useSelectedContactForDraft() {
@@ -3000,11 +3006,24 @@ func (m *Model) saveCurrentRecipient() {
 		return
 	}
 	if contact, ok := m.findSavedRecipient(m.toName.Value(), m.address.Value()); ok {
+		if validationID := m.reusableCurrentRecipientValidationID(); validationID != "" && !contact.HasReusableRecipientAddressValidation() {
+			if updated, err := m.contactService.AttachApprovedAddressValidation(context.Background(), m.userID, contact.ID, validationID); err == nil {
+				contact = updated
+				m.refreshContacts()
+			}
+		}
 		m.selectContact(contact.ID)
 		m.contactStatus = "Already saved " + contact.Name + "."
+		if contact.HasReusableRecipientAddressValidation() {
+			m.contactStatus += " Address is checked."
+		}
 		return
 	}
-	contact, err := m.contactService.SaveFromDraft(context.Background(), m.userID, m.draftInput())
+	contact, err := m.contactService.SaveContact(context.Background(), m.userID, "", app.ContactInput{
+		Name:                m.toName.Value(),
+		Address:             strings.TrimSpace(m.address.Value()),
+		AddressValidationID: m.reusableCurrentRecipientValidationID(),
+	})
 	if err != nil {
 		m.contactStatus = "Recipient was not saved."
 		return
@@ -3012,6 +3031,9 @@ func (m *Model) saveCurrentRecipient() {
 	m.refreshContacts()
 	m.selectContact(contact.ID)
 	m.contactStatus = "Saved " + contact.Name + "."
+	if contact.HasReusableRecipientAddressValidation() {
+		m.contactStatus += " Address is checked."
+	}
 }
 
 func (m *Model) findSavedRecipient(name, address string) (domain.Contact, bool) {
@@ -3045,12 +3067,41 @@ func (m *Model) selectContact(id domain.ContactID) {
 	}
 }
 
+func (m *Model) reusableCurrentRecipientValidationID() domain.AddressValidationID {
+	if m.recipientAddressValidationReady() {
+		return m.recipientValidation.ValidationID
+	}
+	return ""
+}
+
+func (m *Model) applySavedContactValidation(contact domain.Contact) bool {
+	m.clearRecipientValidation()
+	if m.addressValidation == nil || !contact.HasReusableRecipientAddressValidation() {
+		return false
+	}
+	review, err := m.addressValidation.ReviewSavedRecipientValidation(context.Background(), contact)
+	if err != nil || !review.CanUseForMail {
+		return false
+	}
+	m.recipientValidation = review
+	m.recipientValidationKey = m.currentRecipientValidationKey()
+	m.addressStatus = addressCheckMessage(review.Message)
+	return true
+}
+
 func contactAddressFirstLine(contact domain.Contact) string {
 	lines := contact.Address.Lines()
 	if len(lines) == 0 {
 		return ""
 	}
 	return lines[0]
+}
+
+func contactAddressCheckLabel(contact domain.Contact) string {
+	if contact.HasReusableRecipientAddressValidation() {
+		return "checked"
+	}
+	return "needs check"
 }
 
 func (m *Model) navBar() string {

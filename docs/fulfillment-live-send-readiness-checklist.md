@@ -25,8 +25,10 @@ Known blockers:
   API, but test mode proves request shape only.
 - Address validation foundation, Lob verification, app-layer gates, recipient
   TUI correction/approval, approved recipient correction canonicalization, and
-  return-address account validation UX exist, but validation cost/usage
-  observability and exact-release preflight are not complete yet.
+  return-address account validation UX exist. Validation usage observability is
+  now available through `snailmail-admin address validations usage`; the
+  live-send operator run still needs final verification on the exact release
+  commit.
 - Alert delivery has a routed webhook sink in code, but the target environment
   still needs webhook configuration and verification, or an explicit written
   log-only operational exception. The decision template is in
@@ -71,9 +73,11 @@ checked off.
 - [x] Real Lob Address Verification calls happen only on explicit
   user/operator validation actions; autosave, reconnect, preview rendering,
   checkout, account display, fulfillment, and polling reuse snapshots only.
-- [ ] Validation request counts and outcomes are observable before public launch,
+- [x] Saved recipients reuse approved matching validation metadata without
+  provider calls and show checked/needs-check state honestly.
+- [x] Validation request counts and outcomes are observable before public launch,
   without logging full addresses.
-- [ ] Address autocomplete is either explicitly out of scope or separately
+- [x] Address autocomplete is either explicitly out of scope or separately
   approved with pricing/rate-limit awareness.
 
 ### Payment And Artifact Integrity
@@ -106,7 +110,7 @@ checked off.
 
 - [ ] Lob production account, billing, postage, and mail-use settings are
   reviewed.
-- [ ] Lob Address Verification pricing and expected launch usage are reviewed
+- [x] Lob Address Verification pricing and expected launch usage are reviewed
   alongside print/mail pricing.
 - [ ] Production API key is stored only in the deployment secret manager.
 - [ ] Test and live Lob keys are clearly separated in deployment config.

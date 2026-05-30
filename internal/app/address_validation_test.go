@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	validationprovider "github.com/ryanchmelir/snail-mail/internal/address"
 	"github.com/ryanchmelir/snail-mail/internal/domain"
@@ -435,6 +436,68 @@ func TestAddressValidationServiceProviderErrorOverridesDeliverableResult(t *test
 	}
 	if validation.Status != domain.AddressValidationProviderUnavailable {
 		t.Fatalf("status = %s, want provider_unavailable", validation.Status)
+	}
+}
+
+func TestAddressValidationUsageReportSummarizesSnapshots(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	createUsageSnapshot := func(provider string, purpose domain.AddressValidationPurpose, status domain.AddressValidationStatus, deliverability string, correction domain.AddressValidationCorrection, rawStatus string, approved bool) {
+		t.Helper()
+		validation := domain.NewAddressValidation(user.ID, purpose, "Grace Hopper", domain.NewAddress("123 Main St\nArlington, VA 22201"))
+		validation.NormalizedName = "Grace Hopper"
+		validation.NormalizedAddress = domain.NewAddress("123 MAIN ST\nARLINGTON, VA 22201")
+		validation.Country = "US"
+		validation.Provider = provider
+		validation.Status = status
+		validation.Deliverability = deliverability
+		validation.CorrectionRequired = correction
+		validation.ProviderRawStatus = rawStatus
+		created, err := store.CreateAddressValidation(ctx, validation)
+		if err != nil {
+			t.Fatalf("create usage snapshot: %v", err)
+		}
+		if approved {
+			if _, err := store.ApproveAddressValidation(ctx, created.ID); err != nil {
+				t.Fatalf("approve usage snapshot: %v", err)
+			}
+		}
+	}
+	createUsageSnapshot("lob", domain.AddressValidationPurposeRecipient, domain.AddressValidationDeliverable, "deliverable", domain.AddressCorrectionNone, "deliverable", true)
+	createUsageSnapshot("lob", domain.AddressValidationPurposeReturn, domain.AddressValidationProviderUnavailable, "unknown", domain.AddressCorrectionUnknown, "provider_error", false)
+	createUsageSnapshot("fake", domain.AddressValidationPurposeRecipient, domain.AddressValidationUndeliverable, "undeliverable", domain.AddressCorrectionUnknown, "undeliverable", false)
+
+	service := NewAddressValidationUsageService(store)
+	service.now = func() time.Time { return time.Date(2026, 5, 30, 12, 0, 0, 0, time.UTC) }
+	report, err := service.Report(ctx, AddressValidationUsageOptions{LobUnitCostCents: 2.5})
+	if err != nil {
+		t.Fatalf("usage report: %v", err)
+	}
+	if report.TotalRequests != 3 || report.ApprovedRequests != 1 || report.LobRequests != 2 {
+		t.Fatalf("usage report counts = %#v", report)
+	}
+	if report.LobEstimatedCostUSD != 0.05 {
+		t.Fatalf("lob estimated cost = %.4f, want 0.05", report.LobEstimatedCostUSD)
+	}
+	if report.GeneratedAt.Format(time.RFC3339) != "2026-05-30T12:00:00Z" {
+		t.Fatalf("generated at = %s", report.GeneratedAt)
+	}
+
+	fakeOnly, err := service.Report(ctx, AddressValidationUsageOptions{Provider: "FAKE", LobUnitCostCents: 2.5})
+	if err != nil {
+		t.Fatalf("fake usage report: %v", err)
+	}
+	if fakeOnly.TotalRequests != 1 || fakeOnly.LobRequests != 0 || fakeOnly.LobEstimatedCostUSD != 0 {
+		t.Fatalf("fake usage report = %#v, want one non-Lob request", fakeOnly)
+	}
+
+	_, err = service.Report(ctx, AddressValidationUsageOptions{LobUnitCostCents: -1})
+	if !errors.Is(err, storage.ErrInvalidArgument) {
+		t.Fatalf("negative unit cost error = %v, want ErrInvalidArgument", err)
 	}
 }
 

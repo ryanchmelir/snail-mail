@@ -87,9 +87,9 @@ implementation detail.
   matches instead of revalidating the same input.
 - Keep the fake provider as the default for local development, tests, demos, and
   any environment where real deliverability is not being intentionally checked.
-- Before public launch, add observability for validation request counts,
-  provider, purpose, result status, and rough cost attribution per sent letter.
-  Do not log full addresses.
+- Use `snailmail-admin address validations usage` for validation request
+  counts, provider, purpose, result status, and rough Lob cost estimates. Do
+  not log full addresses.
 - Treat autocomplete as a separate paid product decision. Do not add it as a
   convenience layer unless pricing, rate limits, and UX value are explicitly
   accepted.
@@ -447,6 +447,111 @@ exact-checks `return_addresses.address_validation_id` when present, and passes
 the canonical return address through `FulfillmentRequest`. The Lob fulfillment
 adapter uses request-supplied return-address data and keeps its live-send guard
 unchanged.
+
+## Slice A7: Address Validation Cost And Usage Observability
+
+Track address-validation usage from persisted snapshots, not provider logs.
+One snapshot equals one explicit validation request, including provider errors
+and unknown provider statuses that fail closed.
+
+Acceptance:
+
+- Operators can report validation request counts by provider, purpose, local
+  status, deliverability, correction, and raw provider status.
+- The report exposes Lob request counts and an estimated USD cost from an
+  operator-supplied `--lob-unit-cost-cents` value.
+- Reports do not include full names or postal address lines.
+- The reporting path is read-only and does not construct or call an address
+  validation provider.
+- Storage parity covers memory and Postgres aggregate behavior.
+- Autocomplete remains out of scope unless separately approved as a paid feature
+  decision.
+
+### A7 Implementation Notes
+
+`domain.AddressValidationUsageBucket` is a provider-safe aggregate read model.
+Memory and Postgres stores implement `ListAddressValidationUsage` by grouping
+existing `address_validations` rows; the query deliberately selects only
+provider, purpose, status, deliverability, correction, raw status, counts, and
+timestamps.
+
+`app.AddressValidationUsageService` turns those buckets into totals and Lob
+spend estimates. `snailmail-admin address validations usage` is the operator
+surface, with optional time/provider/purpose filters and no provider dependency.
+The companion runbook is
+`docs/address-validation-usage-observability.md`.
+
+## Slice A8: Saved-Recipient Validation Reuse
+
+Saved recipients should not create hidden validation spend, but they also
+should not imply a recipient remains checked after the saved name/address is
+edited.
+
+Acceptance:
+
+- Saved contacts can persist an approved recipient validation ID, checked
+  timestamp, and hashed fingerprint of the canonical saved name/address.
+- A saved contact with reusable metadata displays as checked; saved contacts
+  without reusable metadata display as needing a check.
+- Saving a recipient after an approved address check stores the canonical
+  corrected name/address and attaches the approved validation metadata.
+- Editing an existing saved contact clears validation metadata unless a later
+  explicit address check is approved and reattached.
+- Applying a checked saved recipient hydrates the app validation read model from
+  the approved snapshot without calling the provider.
+- Applying an unchecked or stale saved recipient requires the normal explicit
+  check before payment.
+- No autocomplete or background provider calls are introduced.
+
+### A8 Implementation Notes
+
+`domain.Contact` carries recipient-validation metadata:
+`address_validation_id`, `address_validation_checked_at`, and
+`address_validation_fingerprint`. The fingerprint is a SHA-256 digest over the
+user, recipient purpose, canonical name, canonical address lines, and country;
+it lets the app reject stale saved metadata without storing or logging another
+full address copy.
+
+`app.ContactService` is the only writer that attaches validation metadata. It
+loads the approved validation snapshot, requires `recipient` purpose and a
+canonical name/address match, then stores the saved contact as the canonical
+recipient. Plain edits save through the normal contact path and clear the
+metadata.
+
+The SSH TUI shows `checked` / `needs check` in saved-recipient lists and detail
+views. Selecting a checked saved recipient calls
+`AddressValidationService.ReviewSavedRecipientValidation`, which reads the
+durable snapshot and returns the same review model used by preview/checkout; it
+does not call Lob.
+
+## Slice A9: Validation Cost Launch Posture
+
+Before live launch, operators need a written cost source and a stop threshold so
+address checks cannot quietly drift into surprising paid usage.
+
+Acceptance:
+
+- Document the exact Lob AV unit-cost source and source access date used for the
+  pilot estimate.
+- Update the usage-report command example with that unit cost.
+- Define an internal pilot threshold for too many Lob address checks.
+- Record the real Postgres store contract status, or explicitly record that it
+  is still blocked by missing `SNAILMAIL_TEST_DATABASE_URL`.
+- Keep autocomplete explicitly out of scope.
+
+### A9 Implementation Notes
+
+`docs/address-validation-cost-launch-posture.md` records the launch estimate
+source as Lob's public AV pricing page, accessed May 30, 2026. The conservative
+default is the Developer monthly US verification overage rate: `$0.050` per
+additional request, expressed in the admin command as
+`--lob-unit-cost-cents 5`.
+
+The first-pilot threshold is intentionally small: warning above 25 Lob checks
+per UTC day, hard stop above 50 per UTC day, hard stop above 100 for the whole
+initial pilot, or hard stop above 3 checks per intended pilot mailpiece after
+excluding one-time return-address setup checks. Crossing a threshold pauses
+pilot traffic and requires investigation for accidental passive validation.
 
 ## Non-Goals
 

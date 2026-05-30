@@ -4,6 +4,22 @@
 
 ### Added
 
+- Added aggregate address-validation usage observability over durable snapshots,
+  plus `app.AddressValidationUsageService` and
+  `snailmail-admin address validations usage` for provider/purpose/outcome
+  counts and operator-supplied Lob spend estimates without printing full
+  addresses.
+- Added saved-recipient validation reuse: contacts can store an approved
+  validation ID, checked timestamp, and hashed canonical-address fingerprint;
+  the TUI shows checked/needs-check states and reuses checked saved recipients
+  without passive Lob calls.
+- Added `docs/address-validation-cost-launch-posture.md` with the Lob AV unit
+  cost source/date, `--lob-unit-cost-cents 5` launch command posture, pilot
+  stop thresholds for excessive address checks, and the still-pending real
+  Postgres contract follow-up.
+- Added `docs/address-validation-usage-observability.md` with the operator
+  command, cost controls, no-background-validation contract, and Lob test-mode
+  deliverability caveat.
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` to document
   the fulfillment review of recipient canonicalization against `main` at
   `41801ad`.

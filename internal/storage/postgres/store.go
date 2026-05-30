@@ -346,6 +346,7 @@ func (s *Store) GetDraft(ctx context.Context, id domain.DraftID) (domain.Draft, 
 }
 
 func (s *Store) SaveContact(ctx context.Context, contact domain.Contact) (domain.Contact, error) {
+	normalizeContact(&contact)
 	if !contact.Valid() {
 		return domain.Contact{}, storage.ErrInvalidArgument
 	}
@@ -356,6 +357,10 @@ func (s *Store) SaveContact(ctx context.Context, contact domain.Contact) (domain
 	addressLines, err := marshalAddressLines(contact.Address)
 	if err != nil {
 		return domain.Contact{}, err
+	}
+	checkedAt := sql.NullTime{}
+	if contact.AddressValidationCheckedAt != nil {
+		checkedAt = sql.NullTime{Time: *contact.AddressValidationCheckedAt, Valid: true}
 	}
 
 	now := s.now()
@@ -379,13 +384,21 @@ func (s *Store) SaveContact(ctx context.Context, contact domain.Contact) (domain
 	contact.UpdatedAt = now
 
 	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO contacts (id, user_id, name, address, created_at, updated_at)
-		VALUES ($1, $2, $3, $4::jsonb, $5, $6)
+		INSERT INTO contacts (
+			id, user_id, name, address, address_validation_id,
+			address_validation_checked_at, address_validation_fingerprint,
+			created_at, updated_at
+		)
+		VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9)
 		ON CONFLICT (id) DO UPDATE SET
 			name = EXCLUDED.name,
 			address = EXCLUDED.address,
+			address_validation_id = EXCLUDED.address_validation_id,
+			address_validation_checked_at = EXCLUDED.address_validation_checked_at,
+			address_validation_fingerprint = EXCLUDED.address_validation_fingerprint,
 			updated_at = EXCLUDED.updated_at
-	`, contact.ID, contact.UserID, contact.Name, addressLines, contact.CreatedAt, contact.UpdatedAt)
+	`, contact.ID, contact.UserID, contact.Name, addressLines, nullableString(contact.AddressValidationID),
+		checkedAt, contact.AddressValidationFingerprint, contact.CreatedAt, contact.UpdatedAt)
 	if err != nil {
 		if isConstraintError(err) {
 			return domain.Contact{}, storage.ErrConflict
@@ -397,11 +410,13 @@ func (s *Store) SaveContact(ctx context.Context, contact domain.Contact) (domain
 
 func (s *Store) GetContact(ctx context.Context, id domain.ContactID) (domain.Contact, error) {
 	var (
-		contact     domain.Contact
-		addressJSON []byte
+		contact      domain.Contact
+		addressJSON  []byte
+		validationID sql.NullString
+		checkedAt    sql.NullTime
 	)
 	err := s.db.QueryRowContext(ctx, `
-		SELECT id, user_id, name, address, created_at, updated_at
+		SELECT id, user_id, name, address, address_validation_id, address_validation_checked_at, address_validation_fingerprint, created_at, updated_at
 		FROM contacts
 		WHERE id = $1
 	`, id).Scan(
@@ -409,6 +424,9 @@ func (s *Store) GetContact(ctx context.Context, id domain.ContactID) (domain.Con
 		&contact.UserID,
 		&contact.Name,
 		&addressJSON,
+		&validationID,
+		&checkedAt,
+		&contact.AddressValidationFingerprint,
 		&contact.CreatedAt,
 		&contact.UpdatedAt,
 	)
@@ -422,6 +440,10 @@ func (s *Store) GetContact(ctx context.Context, id domain.ContactID) (domain.Con
 	if err != nil {
 		return domain.Contact{}, err
 	}
+	contact.AddressValidationID = domain.AddressValidationID(validationID.String)
+	if checkedAt.Valid {
+		contact.AddressValidationCheckedAt = &checkedAt.Time
+	}
 	return contact, nil
 }
 
@@ -434,7 +456,7 @@ func (s *Store) ListContacts(ctx context.Context, userID domain.UserID) ([]domai
 	}
 
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, user_id, name, address, created_at, updated_at
+		SELECT id, user_id, name, address, address_validation_id, address_validation_checked_at, address_validation_fingerprint, created_at, updated_at
 		FROM contacts
 		WHERE user_id = $1
 		ORDER BY lower(name) ASC, id ASC
@@ -447,12 +469,19 @@ func (s *Store) ListContacts(ctx context.Context, userID domain.UserID) ([]domai
 	var contacts []domain.Contact
 	for rows.Next() {
 		var contact domain.Contact
-		var addressJSON []byte
+		var (
+			addressJSON  []byte
+			validationID sql.NullString
+			checkedAt    sql.NullTime
+		)
 		if err := rows.Scan(
 			&contact.ID,
 			&contact.UserID,
 			&contact.Name,
 			&addressJSON,
+			&validationID,
+			&checkedAt,
+			&contact.AddressValidationFingerprint,
 			&contact.CreatedAt,
 			&contact.UpdatedAt,
 		); err != nil {
@@ -461,6 +490,10 @@ func (s *Store) ListContacts(ctx context.Context, userID domain.UserID) ([]domai
 		contact.Address, err = unmarshalAddress(addressJSON)
 		if err != nil {
 			return nil, err
+		}
+		contact.AddressValidationID = domain.AddressValidationID(validationID.String)
+		if checkedAt.Valid {
+			contact.AddressValidationCheckedAt = &checkedAt.Time
 		}
 		contacts = append(contacts, contact)
 	}
@@ -623,6 +656,84 @@ func (s *Store) ListAddressValidations(ctx context.Context, userID domain.UserID
 		return nil, err
 	}
 	return validations, nil
+}
+
+func (s *Store) ListAddressValidationUsage(ctx context.Context, filter domain.AddressValidationUsageFilter) ([]domain.AddressValidationUsageBucket, error) {
+	filter = domain.NormalizeAddressValidationUsageFilter(filter)
+	if !filter.Valid() {
+		return nil, storage.ErrInvalidArgument
+	}
+
+	where := []string{"1=1"}
+	args := make([]any, 0, 4)
+	addFilter := func(condition string, value any) {
+		args = append(args, value)
+		where = append(where, fmt.Sprintf(condition, len(args)))
+	}
+	if filter.Provider != "" {
+		addFilter("LOWER(provider) = $%d", filter.Provider)
+	}
+	if filter.Purpose != "" {
+		addFilter("purpose = $%d", filter.Purpose)
+	}
+	if !filter.Since.IsZero() {
+		addFilter("created_at >= $%d", filter.Since)
+	}
+	if !filter.Until.IsZero() {
+		addFilter("created_at < $%d", filter.Until)
+	}
+
+	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
+		SELECT
+			LOWER(provider),
+			purpose,
+			status,
+			deliverability,
+			correction_required,
+			provider_raw_status,
+			COUNT(*),
+			COALESCE(SUM(CASE WHEN approved THEN 1 ELSE 0 END), 0),
+			MIN(created_at),
+			MAX(created_at)
+		FROM address_validations
+		WHERE %s
+		GROUP BY LOWER(provider), purpose, status, deliverability, correction_required, provider_raw_status
+		ORDER BY LOWER(provider), purpose, status, deliverability, correction_required, provider_raw_status
+	`, strings.Join(where, " AND ")), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var buckets []domain.AddressValidationUsageBucket
+	for rows.Next() {
+		var (
+			bucket        domain.AddressValidationUsageBucket
+			requestCount  int64
+			approvedCount int64
+		)
+		if err := rows.Scan(
+			&bucket.Provider,
+			&bucket.Purpose,
+			&bucket.Status,
+			&bucket.Deliverability,
+			&bucket.CorrectionRequired,
+			&bucket.ProviderRawStatus,
+			&requestCount,
+			&approvedCount,
+			&bucket.FirstCreatedAt,
+			&bucket.LastCreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		bucket.RequestCount = int(requestCount)
+		bucket.ApprovedCount = int(approvedCount)
+		buckets = append(buckets, bucket)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return buckets, nil
 }
 
 func (s *Store) ApproveAddressValidation(ctx context.Context, id domain.AddressValidationID) (domain.AddressValidation, error) {
@@ -2393,6 +2504,16 @@ func normalizeAddressValidation(validation *domain.AddressValidation) {
 	validation.ProviderRawStatus = strings.TrimSpace(validation.ProviderRawStatus)
 	if validation.Country == "" {
 		validation.Country = "US"
+	}
+}
+
+func normalizeContact(contact *domain.Contact) {
+	contact.Name = strings.TrimSpace(contact.Name)
+	contact.AddressValidationID = domain.AddressValidationID(strings.TrimSpace(string(contact.AddressValidationID)))
+	contact.AddressValidationFingerprint = strings.TrimSpace(contact.AddressValidationFingerprint)
+	if contact.AddressValidationCheckedAt != nil {
+		checkedAt := contact.AddressValidationCheckedAt.UTC()
+		contact.AddressValidationCheckedAt = &checkedAt
 	}
 }
 

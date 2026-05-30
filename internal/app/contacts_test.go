@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/ryanchmelir/snail-mail/internal/domain"
 	"github.com/ryanchmelir/snail-mail/internal/storage"
 	"github.com/ryanchmelir/snail-mail/internal/storage/memory"
 )
@@ -77,5 +78,127 @@ func TestContactServiceSavesRecipientFromDraft(t *testing.T) {
 	}
 	if contact.Name != "Grace Hopper" {
 		t.Fatalf("name = %q", contact.Name)
+	}
+}
+
+func TestContactServiceAttachesApprovedAddressValidation(t *testing.T) {
+	store := memory.NewStore()
+	contacts := NewContactService(store)
+	validationService := NewAddressValidationService(store, nil)
+	ctx := context.Background()
+
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	validation, err := validationService.ValidateRecipientAddress(ctx, user.ID, "Grace Hopper", domain.NewAddress("123 Needs-Correction St\nArlington, VA 22201"), "US")
+	if err != nil {
+		t.Fatalf("validate recipient: %v", err)
+	}
+	validation, err = validationService.ApproveAddressValidation(ctx, user.ID, validation.ID)
+	if err != nil {
+		t.Fatalf("approve recipient: %v", err)
+	}
+	canonical, ok := ApprovedCanonicalAddress(validation)
+	if !ok {
+		t.Fatal("approved validation should have canonical address")
+	}
+
+	contact, err := contacts.SaveContact(ctx, user.ID, "", ContactInput{
+		Name:                canonical.Name,
+		Address:             canonical.Address.String(),
+		AddressValidationID: validation.ID,
+	})
+	if err != nil {
+		t.Fatalf("save checked contact: %v", err)
+	}
+	if contact.Address.String() != "123 NEEDS-CORRECTION ST\nARLINGTON, VA 22201" {
+		t.Fatalf("contact address = %q, want canonical corrected address", contact.Address.String())
+	}
+	if contact.AddressValidationID != validation.ID || contact.AddressValidationCheckedAt == nil || !contact.HasReusableRecipientAddressValidation() {
+		t.Fatalf("contact validation metadata = %#v, want reusable approved metadata", contact)
+	}
+
+	review, err := validationService.ReviewSavedRecipientValidation(ctx, contact)
+	if err != nil {
+		t.Fatalf("review saved recipient validation: %v", err)
+	}
+	if !review.CanUseForMail || review.ValidationID != validation.ID {
+		t.Fatalf("saved recipient review = %#v, want reusable checked address", review)
+	}
+
+	updated, err := contacts.SaveContact(ctx, user.ID, contact.ID, ContactInput{
+		Name:    "Grace Hopper",
+		Address: "456 Edited St\nArlington, VA 22202",
+	})
+	if err != nil {
+		t.Fatalf("edit contact: %v", err)
+	}
+	if updated.AddressValidationID != "" || updated.AddressValidationCheckedAt != nil || updated.AddressValidationFingerprint != "" {
+		t.Fatalf("edited contact should clear validation metadata: %#v", updated)
+	}
+}
+
+func TestContactServiceRejectsMismatchedAddressValidation(t *testing.T) {
+	store := memory.NewStore()
+	contacts := NewContactService(store)
+	validationService := NewAddressValidationService(store, nil)
+	ctx := context.Background()
+
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	validation, err := validationService.ValidateRecipientAddress(ctx, user.ID, "Grace Hopper", domain.NewAddress("123 Main St\nArlington, VA 22201"), "US")
+	if err != nil {
+		t.Fatalf("validate recipient: %v", err)
+	}
+	validation, err = validationService.ApproveAddressValidation(ctx, user.ID, validation.ID)
+	if err != nil {
+		t.Fatalf("approve recipient: %v", err)
+	}
+
+	_, err = contacts.SaveContact(ctx, user.ID, "", ContactInput{
+		Name:                "Grace Hopper",
+		Address:             "999 Other St\nArlington, VA 22201",
+		AddressValidationID: validation.ID,
+	})
+	if !errors.Is(err, storage.ErrConflict) {
+		t.Fatalf("mismatched validation error = %v, want ErrConflict", err)
+	}
+}
+
+func TestContactServiceCanAttachValidationToExistingMatchingContact(t *testing.T) {
+	store := memory.NewStore()
+	contacts := NewContactService(store)
+	validationService := NewAddressValidationService(store, nil)
+	ctx := context.Background()
+
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	validation, err := validationService.ValidateRecipientAddress(ctx, user.ID, "Grace Hopper", domain.NewAddress("123 Main St\nArlington, VA 22201"), "US")
+	if err != nil {
+		t.Fatalf("validate recipient: %v", err)
+	}
+	validation, err = validationService.ApproveAddressValidation(ctx, user.ID, validation.ID)
+	if err != nil {
+		t.Fatalf("approve recipient: %v", err)
+	}
+	contact, err := contacts.SaveContact(ctx, user.ID, "", ContactInput{
+		Name:    "Grace Hopper",
+		Address: "123 MAIN ST\nARLINGTON, VA 22201",
+	})
+	if err != nil {
+		t.Fatalf("save contact: %v", err)
+	}
+
+	contact, err = contacts.AttachApprovedAddressValidation(ctx, user.ID, contact.ID, validation.ID)
+	if err != nil {
+		t.Fatalf("attach approved validation: %v", err)
+	}
+	if contact.AddressValidationID != validation.ID || !contact.HasReusableRecipientAddressValidation() {
+		t.Fatalf("attached contact = %#v, want reusable metadata", contact)
 	}
 }

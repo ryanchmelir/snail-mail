@@ -581,6 +581,53 @@ Slice A6: return-address/account validation UX.
   provider config, exact-checks the stored return validation ID when present,
   and passes the canonical return address into provider submission requests.
 
+Slice A7: address validation cost and usage observability.
+
+- Added aggregate validation usage buckets over durable validation snapshots so
+  one explicit address check is counted as one request without reading or
+  printing full address lines.
+- Added `app.AddressValidationUsageService` and
+  `snailmail-admin address validations usage` with provider, purpose, and time
+  filters plus operator-supplied Lob unit-cost estimates.
+- The reporting path is read-only and does not instantiate or call an address
+  validation provider; autosave, reconnect, account display, preview,
+  fulfillment, and polling remain snapshot-only/passive.
+- Documented the operator runbook in
+  `docs/address-validation-usage-observability.md`, including that Lob test
+  mode verifies request shape rather than real deliverability.
+
+Slice A8: saved-recipient validation reuse.
+
+- Added recipient-validation metadata to saved contacts: approved validation
+  ID, checked timestamp, and a hashed fingerprint for the canonical saved
+  name/address.
+- `app.ContactService` can attach an already-approved matching recipient
+  validation to a saved contact and clears metadata on normal saved-recipient
+  edits.
+- Applying a checked saved recipient hydrates the existing
+  `AddressValidationService` review model from the durable snapshot, so checkout
+  can reuse the approval without a provider call.
+- The SSH saved-recipient picker and Account address-book detail surfaces now
+  label saved recipients as `checked` or `needs check` from stored metadata.
+- No autocomplete or passive/background Lob validation was introduced.
+
+Slice A9: validation cost launch posture.
+
+- Added `docs/address-validation-cost-launch-posture.md` to record the Lob AV
+  unit-cost source/date for pilot estimates: Lob's public AV pricing page,
+  accessed May 30, 2026, using the Developer monthly US verification overage
+  rate of `$0.050` per additional request.
+- Updated the operator usage command example to pass
+  `--lob-unit-cost-cents 5`.
+- Defined pilot warning/hard-stop thresholds for too many Lob address checks:
+  warn over 25/day, hard stop over 50/day, hard stop over 100 total pilot
+  checks, or hard stop over 3 checks per intended pilot mailpiece after
+  excluding one-time return-address setup.
+- Checked `SNAILMAIL_TEST_DATABASE_URL` again on May 30, 2026; it was still not
+  present, so the real Postgres store contract remains pending rather than
+  failed.
+- Autocomplete remains explicitly out of scope.
+
 Slice F-live-readiness-audit: recipient canonicalization review.
 
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against
@@ -590,8 +637,8 @@ Slice F-live-readiness-audit: recipient canonicalization review.
   readiness separates completed recipient and return-address validation work
   from remaining hard blockers: live sends stay disabled, routed alerting needs
   a real sink or explicit exception, exact-commit preflight is still required,
-  validation cost observability remains open, and principal/product approval has
-  not been granted.
+  validation cost observability was still open at that point, and
+  principal/product approval has not been granted.
 
 Slice 7H: operator checklist for order/payment-attempt backfill rollout.
 
@@ -686,12 +733,13 @@ false promises:
   `q quit` labels while preserving those shortcuts.
 - Address validation: fake and Lob provider adapters, persisted snapshots,
   app-layer checkout/fulfillment gates, recipient TUI validation/approval,
-  approved correction canonicalization, and return-address account
-  validation/approval exist. Remaining product gaps are cost/usage
-  observability, address autocomplete as a separate paid-product decision, and
-  broader live-send verification. Normal TUI copy should describe this as an
-  address check with `check address` / `use address` actions; avoid exposing
-  validation, approval, snapshot, or provider terminology on customer surfaces.
+  approved correction canonicalization, return-address account
+  validation/approval, aggregate usage/cost observability, and saved-recipient
+  validation reuse exist. Remaining product gaps are address autocomplete as a
+  separate paid-product decision and broader live-send verification. Normal TUI
+  copy should describe this as an address check with `check address` /
+  `use address` actions; avoid exposing validation, approval, snapshot, or
+  provider terminology on customer surfaces.
 - Checkout/payment navigation: Checkout is not a true top-level tab. Payment is
   contextual to a completed draft, active payment attempt, or relevant Account
   order. Ambient `c checkout` behavior has been removed from the TUI nav and
