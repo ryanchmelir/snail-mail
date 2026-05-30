@@ -112,6 +112,9 @@ Implemented so far:
   fallback, while keeping exact provider URLs hidden behind an explicit action.
 - Address review copy says address check/use address instead of
   validation/approval.
+- Sender profile copy now distinguishes the persistent profile receipt from
+  one-off draft receipt email, and Account Settings actions say
+  `save profile` / `check address`.
 - Exact support/debug ID reveal remains future work.
 
 ## Draft And Autosave UX

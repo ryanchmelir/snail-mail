@@ -490,7 +490,7 @@ func TestAccountReturnAddressValidationCanonicalizesAccount(t *testing.T) {
 	}
 	m.returnName.SetValue("Ada Lovelace")
 	m.returnAddr.SetValue("1 Needs-Correction Way\nNew York, NY 10001")
-	if view := m.View(); !strings.Contains(view, "ctrl+s save") || !strings.Contains(view, "ctrl+v check") {
+	if view := m.View(); !strings.Contains(view, "ctrl+s save profile") || !strings.Contains(view, "ctrl+v check address") {
 		t.Fatalf("return address editor missing save/check actions: %q", view)
 	}
 
@@ -620,7 +620,7 @@ func TestWriteSenderPromotesMissingReturnAddressProfile(t *testing.T) {
 		t.Fatalf("tab from sender name should focus return address, got %d", m.senderField)
 	}
 	m.returnAddr.SetValue("1 Return Way\nNew York, NY 10001")
-	m.receiptEmail.SetValue("ada@example.test")
+	m.returnReceiptEmail.SetValue("ada@example.test")
 
 	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyCtrlS))))
 	if provider.calls != 0 {
@@ -693,13 +693,137 @@ func TestWriteSenderUsesReadySenderProfileDefaults(t *testing.T) {
 	if !m.returnAddressView.Ready {
 		t.Fatal("return address should be ready")
 	}
-	if view := m.View(); strings.Contains(view, "enter/tab return address") || strings.Contains(view, "ctrl+v check") {
+	if view := m.View(); strings.Contains(view, "enter/tab return address") || strings.Contains(view, "ctrl+v check address") {
 		t.Fatalf("ready sender profile should not force return-address setup: %q", view)
 	}
 
 	updateForTest(t, m, controlKey(tea.KeyTab))
 	if m.senderField != senderFieldReceipt {
 		t.Fatalf("tab from sender name should skip ready return address and focus receipt, got %d", m.senderField)
+	}
+}
+
+func TestAccountSettingsShowsProfileReceiptNotDraftReceipt(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	returnAddresses := app.NewReturnAddressService(store, nil)
+	if _, err := returnAddresses.SaveReturnAddress(context.Background(), user.ID, app.ReturnAddressInput{
+		Name:         "Ada Lovelace",
+		Address:      "1 Return Way\nNew York, NY 10001",
+		Country:      "US",
+		ReceiptEmail: "profile@example.test",
+	}); err != nil {
+		t.Fatalf("save return address: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithReturnAddressService(returnAddresses),
+	)
+	fillCompleteDraft(m)
+	m.receiptEmail.SetValue("draft-only@example.test")
+	m.step = stepPreview
+
+	focusAccountMenuSection(t, m, accountSectionSettings)
+	view := m.View()
+	if !strings.Contains(view, "profile@example.test") || strings.Contains(view, "draft-only@example.test") {
+		t.Fatalf("account settings summary should show profile receipt, not draft receipt: %q", view)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyEnter))
+	if m.returnReceiptEmail.Value() != "profile@example.test" {
+		t.Fatalf("settings receipt field = %q, want saved profile", m.returnReceiptEmail.Value())
+	}
+	if m.receiptEmail.Value() != "draft-only@example.test" {
+		t.Fatalf("opening settings should not mutate draft receipt, got %q", m.receiptEmail.Value())
+	}
+	if view := m.View(); !strings.Contains(view, "profile@example.test") || strings.Contains(view, "draft-only@example.test") {
+		t.Fatalf("account settings editor should show profile receipt, not draft receipt: %q", view)
+	}
+}
+
+func TestSavingAccountSettingsDoesNotPersistDraftReceipt(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	returnAddresses := app.NewReturnAddressService(store, nil)
+	if _, err := returnAddresses.SaveReturnAddress(context.Background(), user.ID, app.ReturnAddressInput{
+		Name:         "Ada Lovelace",
+		Address:      "1 Return Way\nNew York, NY 10001",
+		Country:      "US",
+		ReceiptEmail: "profile@example.test",
+	}); err != nil {
+		t.Fatalf("save return address: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithReturnAddressService(returnAddresses),
+	)
+	fillCompleteDraft(m)
+	m.receiptEmail.SetValue("draft-only@example.test")
+	m.step = stepPreview
+	openAccountMenuSection(t, m, accountSectionSettings)
+
+	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyCtrlS))))
+	saved, err := store.GetReturnAddress(context.Background(), user.ID)
+	if err != nil {
+		t.Fatalf("get return address: %v", err)
+	}
+	if saved.ReceiptEmail != "profile@example.test" {
+		t.Fatalf("account settings saved draft receipt into profile, got %q", saved.ReceiptEmail)
+	}
+	if m.receiptEmail.Value() != "draft-only@example.test" {
+		t.Fatalf("settings save should not mutate draft receipt, got %q", m.receiptEmail.Value())
+	}
+}
+
+func TestEditingProfileReceiptDoesNotMutateActiveDraftReceipt(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	returnAddresses := app.NewReturnAddressService(store, nil)
+	if _, err := returnAddresses.SaveReturnAddress(context.Background(), user.ID, app.ReturnAddressInput{
+		Name:         "Ada Lovelace",
+		Address:      "1 Return Way\nNew York, NY 10001",
+		Country:      "US",
+		ReceiptEmail: "profile@example.test",
+	}); err != nil {
+		t.Fatalf("save return address: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithReturnAddressService(returnAddresses),
+	)
+	fillCompleteDraft(m)
+	m.receiptEmail.SetValue("draft-only@example.test")
+	m.step = stepPreview
+	openAccountMenuSection(t, m, accountSectionSettings)
+
+	m.focusReturnAddressReceipt()
+	m.returnReceiptEmail.SetValue("new-profile@example.test")
+	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyCtrlS))))
+
+	if m.receiptEmail.Value() != "draft-only@example.test" {
+		t.Fatalf("editing profile receipt should not mutate draft receipt, got %q", m.receiptEmail.Value())
+	}
+	saved, err := store.GetReturnAddress(context.Background(), user.ID)
+	if err != nil {
+		t.Fatalf("get return address: %v", err)
+	}
+	if saved.ReceiptEmail != "new-profile@example.test" {
+		t.Fatalf("profile receipt was not saved, got %q", saved.ReceiptEmail)
 	}
 }
 

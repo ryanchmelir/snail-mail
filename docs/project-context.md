@@ -615,7 +615,10 @@ false promises:
 - Sender profile: the TUI now treats sender name, return address, and optional
   receipt email as the saved sender profile. The profile is backed by the app
   return-address boundary, can be managed from Account settings, and is promoted
-  directly inside `write / sender` when missing, unchecked, or stale.
+  directly inside `write / sender` when missing, unchecked, or stale. The saved
+  profile receipt field is separate from the active draft receipt field:
+  Account Settings edits the persistent profile value, while Write uses that
+  value only as a default for a new or refreshed draft.
 - Return address: Account settings still has the permanent return-address
   management home with explicit validation/approval and canonicalization.
   Because Lob requires a `from` address for mail submission, Write keeps return

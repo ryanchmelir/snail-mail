@@ -180,15 +180,31 @@ contract yet. The required backend contract is:
    Write flow.
 5. Enter sender name, return address, and optional receipt email.
 6. Press `ctrl+s`.
-7. Expect the profile to save without running an address check.
+7. Expect the profile to save without running an address check. In Account
+   Settings, this action should read `ctrl+s save profile`.
 8. Press `ctrl+v`.
-9. Expect the return address check to run and, if a suggestion appears,
+9. Expect the return address check to run. In Account Settings, this action
+   should read `ctrl+v check address`; if a suggestion appears, use
    `ctrl+y use address` to approve it.
 10. Reconnect or start a fresh session with the same SSH identity.
 11. Start Write again.
 12. Expect sender name, return address, and receipt email defaults to load from
     the saved sender profile, with Account Settings still available as the
     permanent management home.
+
+## Sender Profile Receipt
+
+1. Save a sender profile with receipt email `profile@example.test`.
+2. Start a draft and change the Write receipt email to
+   `draft-only@example.test`.
+3. Open Account Settings.
+4. Expect the settings summary and editor to show `profile@example.test`, not
+   the draft-only receipt.
+5. Press `ctrl+s save profile` without editing the profile receipt.
+6. Expect the saved sender profile receipt to remain `profile@example.test`.
+7. Edit the Account Settings receipt to `new-profile@example.test` and save.
+8. Expect the active draft receipt to remain `draft-only@example.test`; the new
+   profile receipt should be used only as a default for a future draft.
 
 ## Customer Copy Regression
 

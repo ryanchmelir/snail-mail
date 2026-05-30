@@ -169,13 +169,14 @@ type Model struct {
 	editingContact  domain.ContactID
 	returnField     int
 
-	fromName     textinput.Model
-	receiptEmail textinput.Model
-	returnName   textinput.Model
-	returnAddr   textarea.Model
-	toName       textinput.Model
-	address      textarea.Model
-	body         textarea.Model
+	fromName           textinput.Model
+	receiptEmail       textinput.Model
+	returnName         textinput.Model
+	returnReceiptEmail textinput.Model
+	returnAddr         textarea.Model
+	toName             textinput.Model
+	address            textarea.Model
+	body               textarea.Model
 
 	userID                 domain.UserID
 	sessionLabel           string
@@ -307,17 +308,18 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 	body.KeyMap.InsertNewline.SetEnabled(true)
 
 	m := &Model{
-		r:               r,
-		step:            stepWelcome,
-		returnStep:      stepWelcome,
-		fromName:        inp("Ada Lovelace"),
-		receiptEmail:    inp("ada@example.com"),
-		returnName:      inp("Ada Lovelace"),
-		returnAddr:      returnAddr,
-		toName:          inp("Grace Hopper"),
-		address:         addr,
-		body:            body,
-		checkoutService: app.NewCheckoutService(app.DefaultPricingPolicy(), app.NewFakePaymentProvider()),
+		r:                  r,
+		step:               stepWelcome,
+		returnStep:         stepWelcome,
+		fromName:           inp("Ada Lovelace"),
+		receiptEmail:       inp("ada@example.com"),
+		returnName:         inp("Ada Lovelace"),
+		returnReceiptEmail: inp("ada@example.com"),
+		returnAddr:         returnAddr,
+		toName:             inp("Grace Hopper"),
+		address:            addr,
+		body:               body,
+		checkoutService:    app.NewCheckoutService(app.DefaultPricingPolicy(), app.NewFakePaymentProvider()),
 	}
 	for _, opt := range opts {
 		opt(m)
@@ -458,7 +460,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case stepAccount:
 		if m.accountFocus == accountFocusReturnAddress {
 			if m.returnField == returnAddressFieldReceipt {
-				m.receiptEmail, cmd = m.receiptEmail.Update(msg)
+				m.returnReceiptEmail, cmd = m.returnReceiptEmail.Update(msg)
 			} else if m.returnField == returnAddressFieldAddress {
 				m.returnAddr, cmd = m.returnAddr.Update(msg)
 			} else {
@@ -1216,11 +1218,11 @@ func (m *Model) returnAddressPersistenceActions() []tuiAction {
 	actions := []tuiAction{}
 	if m.returnAddressComplete() {
 		actions = append(actions,
-			action("ctrl+s save", []string{"ctrl+s"}, func(m *Model, _ string) tea.Cmd {
+			action("ctrl+s save profile", []string{"ctrl+s"}, func(m *Model, _ string) tea.Cmd {
 				m.returnAddressStatus = "saving return address"
 				return m.saveReturnAddressCmd()
 			}),
-			action("ctrl+v check", []string{"ctrl+v"}, func(m *Model, _ string) tea.Cmd {
+			action("ctrl+v check address", []string{"ctrl+v"}, func(m *Model, _ string) tea.Cmd {
 				m.returnAddressStatus = "checking return address"
 				return m.validateReturnAddressCmd()
 			}),
@@ -1290,6 +1292,7 @@ func (m *Model) createPaymentIntentCmd() tea.Cmd {
 func (m *Model) focusSenderName() {
 	m.senderField = senderFieldName
 	m.receiptEmail.Blur()
+	m.returnReceiptEmail.Blur()
 	m.returnAddr.Blur()
 	m.fromName.Focus()
 }
@@ -1298,6 +1301,7 @@ func (m *Model) focusSenderReturnAddress() {
 	m.senderField = senderFieldReturnAddress
 	m.fromName.Blur()
 	m.receiptEmail.Blur()
+	m.returnReceiptEmail.Blur()
 	m.returnAddr.Focus()
 }
 
@@ -1305,6 +1309,7 @@ func (m *Model) focusSenderReceipt() {
 	m.senderField = senderFieldReceipt
 	m.fromName.Blur()
 	m.returnAddr.Blur()
+	m.returnReceiptEmail.Blur()
 	m.receiptEmail.Focus()
 }
 
@@ -1327,14 +1332,14 @@ func (m *Model) focusSenderPrevious() {
 func (m *Model) focusReturnAddressName() {
 	m.returnField = returnAddressFieldName
 	m.returnAddr.Blur()
-	m.receiptEmail.Blur()
+	m.returnReceiptEmail.Blur()
 	m.returnName.Focus()
 }
 
 func (m *Model) focusReturnAddressAddress() {
 	m.returnField = returnAddressFieldAddress
 	m.returnName.Blur()
-	m.receiptEmail.Blur()
+	m.returnReceiptEmail.Blur()
 	m.returnAddr.Focus()
 }
 
@@ -1342,7 +1347,7 @@ func (m *Model) focusReturnAddressReceipt() {
 	m.returnField = returnAddressFieldReceipt
 	m.returnName.Blur()
 	m.returnAddr.Blur()
-	m.receiptEmail.Focus()
+	m.returnReceiptEmail.Focus()
 }
 
 func (m *Model) focusRecipientName() {
@@ -1528,7 +1533,7 @@ func (m *Model) senderView() string {
 func (m *Model) senderProfilePanel() string {
 	lines := []string{
 		m.kv("sender", m.valueOr(m.fromName.Value(), m.senderProfileNameSummary())),
-		m.kv("receipt", m.valueOr(m.receiptEmail.Value(), m.senderProfileReceiptSummary())),
+		m.kv("profile receipt", m.senderProfileReceiptSummary()),
 	}
 	if m.senderProfileNeedsAttention() {
 		lines = append(lines,
@@ -2098,10 +2103,11 @@ func (m *Model) applyReturnAddressView(view app.ReturnAddressView, err error, up
 	if updateFields && view.Configured {
 		m.returnName.SetValue(view.ReturnAddress.Name)
 		m.returnAddr.SetValue(view.ReturnAddress.Address.String())
-		if strings.TrimSpace(m.fromName.Value()) == "" {
+		m.returnReceiptEmail.SetValue(view.ReturnAddress.ReceiptEmail)
+		if m.step == stepFrom && strings.TrimSpace(m.fromName.Value()) == "" {
 			m.fromName.SetValue(view.ReturnAddress.Name)
 		}
-		if strings.TrimSpace(m.receiptEmail.Value()) == "" {
+		if m.step == stepFrom && strings.TrimSpace(m.receiptEmail.Value()) == "" {
 			m.receiptEmail.SetValue(view.ReturnAddress.ReceiptEmail)
 		}
 	}
@@ -2167,7 +2173,7 @@ func (m *Model) currentReturnAddressInput() (app.ReturnAddressInput, bool) {
 		Name:         m.returnAddressNameValue(),
 		Address:      strings.TrimSpace(m.returnAddr.Value()),
 		Country:      "US",
-		ReceiptEmail: m.receiptEmail.Value(),
+		ReceiptEmail: m.returnReceiptEmail.Value(),
 	}, true
 }
 
@@ -2211,8 +2217,8 @@ func (m *Model) senderProfileReceiptSummary() string {
 	if m.returnAddressView.Configured && strings.TrimSpace(m.returnAddressView.ReturnAddress.ReceiptEmail) != "" {
 		return m.returnAddressView.ReturnAddress.ReceiptEmail
 	}
-	if strings.TrimSpace(m.receiptEmail.Value()) != "" {
-		return m.receiptEmail.Value()
+	if strings.TrimSpace(m.returnReceiptEmail.Value()) != "" {
+		return m.returnReceiptEmail.Value()
 	}
 	return "optional"
 }
@@ -2415,7 +2421,7 @@ func (m *Model) accountContent() (string, string) {
 	case accountFocusRecipientDetail:
 		return "recipient detail", m.contactDetailText()
 	case accountFocusReturnAddress:
-		return "return address", m.returnAddressEditorText()
+		return "sender profile", m.returnAddressEditorText()
 	}
 
 	switch m.accountSection {
@@ -2771,7 +2777,7 @@ func (m *Model) accountSettingsText() string {
 		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.returnAddressStatus))
 	}
 	if m.accountFocus == accountFocusDashboard {
-		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("press enter or right to edit return address"))
+		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("press enter or right to edit sender profile"))
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, lines...)
 }
@@ -2782,7 +2788,7 @@ func (m *Model) returnAddressEditorText() string {
 		"",
 		m.fieldView("address", m.returnAddr.View(), m.returnField == returnAddressFieldAddress),
 		"",
-		m.fieldView("receipt email", m.receiptEmail.View(), m.returnField == returnAddressFieldReceipt),
+		m.fieldView("receipt email", m.returnReceiptEmail.View(), m.returnField == returnAddressFieldReceipt),
 	}
 	validationLines := m.returnValidationSummaryLines()
 	if len(validationLines) > 0 {
@@ -3345,7 +3351,7 @@ func (m *Model) breadcrumbs() string {
 		case accountFocusRecipientDetail:
 			return strings.Join([]string{"account", "recipient detail"}, " / ")
 		case accountFocusReturnAddress:
-			return strings.Join([]string{"account", "return address"}, " / ")
+			return strings.Join([]string{"account", "sender profile"}, " / ")
 		default:
 			return strings.Join([]string{"account", "overview"}, " / ")
 		}
@@ -3827,8 +3833,8 @@ func (m *Model) openAccount() {
 		m.accountSection = accountSectionOverview
 	}
 	m.blurInputs()
-	m.refreshAccount()
 	m.step = stepAccount
+	m.refreshAccount()
 }
 
 func (m *Model) openWrite() {
@@ -3903,6 +3909,7 @@ func (m *Model) blurInputs() {
 	m.fromName.Blur()
 	m.receiptEmail.Blur()
 	m.returnName.Blur()
+	m.returnReceiptEmail.Blur()
 	m.returnAddr.Blur()
 	m.toName.Blur()
 	m.address.Blur()
@@ -3933,7 +3940,7 @@ func (m *Model) focusForStep() {
 	case stepAccount:
 		if m.accountFocus == accountFocusReturnAddress {
 			if m.returnField == returnAddressFieldReceipt {
-				m.receiptEmail.Focus()
+				m.returnReceiptEmail.Focus()
 			} else if m.returnField == returnAddressFieldAddress {
 				m.returnAddr.Focus()
 			} else {
@@ -4250,6 +4257,7 @@ func (m *Model) resize() {
 	m.fromName.Width = inputWidth
 	m.receiptEmail.Width = inputWidth
 	m.returnName.Width = inputWidth
+	m.returnReceiptEmail.Width = inputWidth
 	m.returnAddr.SetWidth(inputWidth)
 	m.toName.Width = inputWidth
 	m.address.SetWidth(inputWidth)

@@ -20,6 +20,8 @@
 - Promoted sender profile setup into `write / sender`, persisted optional
   receipt email with the saved return address, and shortened Write breadcrumbs
   so future steps no longer appear current.
+- Split saved sender-profile receipt email from active draft receipt email so
+  Account Settings cannot accidentally persist one-off draft receipt values.
 
 ## 2026-05-29
 
