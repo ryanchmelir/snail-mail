@@ -20,6 +20,8 @@ The concrete Fly provisioning proposal lives in
 `docs/fly-staging-provisioning.md`. It includes the proposed app names,
 checked-in staging `fly.toml`, Docker build file, Postgres attachment steps,
 secret names, backup commands, and no-op verification commands.
+Review `docs/fly-staging-cost-note.md` before provisioning so the owner accepts
+the expected monthly baseline.
 
 Smallest reasonable staging target:
 

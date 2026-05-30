@@ -7,6 +7,11 @@ created.
 This is the concrete provisioning slice for the minimum Fly staging lane
 described in `docs/staging-release-foundation.md`.
 
+Review `docs/fly-staging-cost-note.md` before provisioning. It estimates the
+current proposed baseline at roughly `$43/month`, mostly from Managed Postgres,
+and names the cheaper unmanaged Postgres fallback if that is too high for this
+stage.
+
 The first target is Web Checkout's real staging dry-run. It intentionally does
 not enable fulfillment, does not start a worker loop, does not run
 `--apply`, and does not flip payment read models.
@@ -213,6 +218,15 @@ flyctl deploy \
   --config deploy/fly/staging/fly.toml \
   --app "$FLY_APP" \
   --strategy rolling
+```
+
+Keep the API Machine at the priced staging size:
+
+```bash
+flyctl scale vm shared-cpu-1x \
+  --vm-memory 256 \
+  --process-group api \
+  --app "$FLY_APP"
 ```
 
 Confirm only the `api` process group exists:
