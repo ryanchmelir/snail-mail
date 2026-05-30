@@ -178,6 +178,8 @@
   recovery policy and non-goals.
 - Added `docs/lob-test-mode-fulfillment-verification.md` to document the exact
   safe Lob test-mode verification command and guardrails.
+- Recorded a successful real Lob test-mode operator verification run with
+  redacted provider output, `raw_status=processed`, and live sends disabled.
 - Added checkout TUI polish around first-party short checkout links: the raw
   provider URL is hidden behind an explicit fallback action, `y` requests OSC
   52 clipboard copy with a visible manual-copy fallback, and displayed checkout
