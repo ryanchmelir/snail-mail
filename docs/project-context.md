@@ -224,6 +224,10 @@ Slice 5: payment completion and UI truth.
   idempotency, and live-send safety.
 - Added `docs/agent-welcome-and-role-handoff.md` to split the next work across
   a Web Checkout Bridge Engineer and a Fulfillment Platform Engineer.
+- Added `docs/address-deliverability-slice-plan.md` and expanded
+  `docs/agent-welcome-and-role-handoff.md` for the Address & Deliverability
+  Engineer role: fake validation provider, Lob Address Verification adapter,
+  durable validation snapshots, and pre-payment/pre-fulfillment gating.
 - Added `docs/integration-review-2026-05-29.md` after reviewing the first
   combined developer delivery. The review accepts the work as a development
   milestone, records P1/P2 hardening items, and requires separate workstream
@@ -520,6 +524,10 @@ Current downstream role split:
 - Fulfillment Platform Engineer: next owns TUI/service integration, address
   validation sequencing, retry/recovery semantics, and controlled Lob
   test-mode smoke testing.
+- Address & Deliverability Engineer: owns the provider-independent address
+  validation boundary, fake validator, Lob Address Verification adapter,
+  persisted validation snapshots, and the app contract that will block payment
+  or fulfillment on unresolved addresses.
 - Future work must use separate branches and worktrees: see
   `docs/worktree-operating-model.md`.
 
@@ -533,7 +541,10 @@ Current downstream role split:
   order/payment-attempt model before hardening account/receipt history.
 - Keep extending TUI final-send/status surfaces through app read models only;
   do not add storage or provider calls to the TUI.
-- Add address validation/correction before payment or fulfillment.
+- Add address validation/correction before payment or fulfillment. Start from
+  `docs/address-deliverability-slice-plan.md`: build the fake provider and
+  persistence foundation first, then add Lob Address Verification behind the
+  same interface.
 - Wire saved-contact selection into compose.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment
   boundary.

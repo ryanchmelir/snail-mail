@@ -1,0 +1,199 @@
+# Address Deliverability Slice Plan
+
+This document defines the first address-validation workstream for `stamps.sh`.
+The goal is to prevent users from paying for, or submitting, a physical letter
+until recipient and return addresses are validated, corrected, approved, and
+auditable.
+
+Address validation is connected to fulfillment, but it is not fulfillment. Keep
+it behind its own application boundary so the TUI, checkout, account settings,
+and provider adapters can all consume the same truth.
+
+## Principal Decision
+
+Use Lob Address Verification as the first real provider, behind a local
+`AddressValidationProvider` interface.
+
+Lob provides US Address Verification, US Autocomplete, and deliverability
+metadata. That makes it a practical launch provider because we are already using
+Lob for fulfillment, but the domain model must not become Lob-shaped. A user is
+approving a postal address; Lob is an implementation detail.
+
+References:
+
+- Lob API docs: `https://docs.lob.com/`
+- Lob US Address Verification overview:
+  `https://help.lob.com/address-verification/ready-to-start-av/us-av-product-suite`
+
+Important testing note: Lob test API keys validate request shape and can return
+documented dummy responses for specific inputs, but they do not perform full
+real-world address correction or standardization. Treat test-mode integration
+as shape verification, not proof of deliverability quality.
+
+## Ownership
+
+The Address & Deliverability Engineer owns:
+
+- `internal/address` provider boundary.
+- Fake address validation provider for deterministic tests.
+- Lob address validation adapter.
+- Address validation domain/result types.
+- App service for recipient and return-address validation.
+- Memory and Postgres persistence for validation snapshots.
+- Store contract tests for validation storage.
+- Runtime config for `fake|lob` address validation provider selection.
+- Documentation for validation statuses, correction requirements, and launch
+  limitations.
+
+This role does not own:
+
+- TUI visual redesign.
+- Payment provider or checkout orchestration.
+- Fulfillment worker retries or Lob letter submission.
+- Public marketing website or account web app.
+- Live-send behavior.
+
+## Product Rules
+
+- The user-entered address and normalized provider result must both be
+  preserved.
+- The exact address version approved before payment must be the address version
+  used for fulfillment.
+- The TUI should consume app read models and validation outcomes; it must not
+  call Lob or parse Lob response objects.
+- Undeliverable addresses block payment and fulfillment.
+- Ambiguous or corrected addresses require an explicit correction/approval
+  decision before payment.
+- Return address validation is required before live fulfillment.
+- Logs must not contain full addresses.
+
+## Domain Shape
+
+Introduce a validation result that can represent provider-independent postal
+truth:
+
+```text
+AddressValidation
+  id
+  user_id
+  purpose                 recipient | return
+  input_name
+  input_lines
+  normalized_name
+  normalized_lines
+  country
+  status                  deliverable | needs_correction | undeliverable | provider_unavailable
+  deliverability          provider-shaped raw value, redacted from logs
+  correction_required     none | missing_unit | incorrect_unit | unnecessary_unit | standardized | unknown
+  approved                true | false
+  provider
+  provider_reference_id
+  provider_raw_status
+  confidence_score
+  created_at
+  updated_at
+  approved_at
+```
+
+Names are intentionally provisional. Prefer clear domain language over matching
+Lob field names. The storage table can keep raw provider metadata in a narrow
+JSON or text field only if it is useful for support and redacted carefully.
+
+## Slice A1: Foundation And Fake Provider
+
+Build the provider-independent foundation first.
+
+Tasks:
+
+- Add `internal/address` with an `AddressValidationProvider` interface.
+- Add provider-independent request/result structs.
+- Add deterministic fake provider responses for deliverable, needs-correction,
+  undeliverable, and provider-error cases.
+- Add `app.AddressValidationService`.
+- Add domain/storage types for persisted validation snapshots.
+- Add memory and Postgres storage plus store contract tests.
+- Add config shape for `SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=fake|lob`.
+- Document status meanings and launch limitations.
+
+Acceptance:
+
+- `go test ./...` passes.
+- Memory and Postgres stores share the same contract tests.
+- No TUI, checkout, fulfillment worker, or Lob letter submission code calls a
+  provider directly.
+- Full addresses do not appear in logs or errors.
+
+## Slice A2: Lob Provider
+
+Add Lob as the first real provider behind the same interface.
+
+Tasks:
+
+- Implement a Lob US verification adapter.
+- Support Lob test-mode dummy responses for integration tests.
+- Preserve raw provider status only as support metadata, not as domain truth.
+- Map Lob deliverability outcomes into provider-independent statuses.
+- Add adapter tests with a local test server or fake HTTP transport.
+- Add an operator smoke path or documented command for test-mode verification
+  if useful.
+
+Initial mapping direction:
+
+```text
+deliverable                     -> deliverable
+deliverable_missing_unit        -> needs_correction / missing_unit
+deliverable_incorrect_unit      -> needs_correction / incorrect_unit
+deliverable_unnecessary_unit    -> needs_correction / unnecessary_unit
+undeliverable                   -> undeliverable
+provider/network error          -> provider_unavailable
+```
+
+Acceptance:
+
+- Unknown Lob statuses fail closed into `provider_unavailable` or an explicit
+  unhandled status path; they must not silently become deliverable.
+- Test-mode behavior is documented as request/shape verification only.
+- The adapter can be swapped for another provider without changing TUI or
+  checkout code.
+
+## Slice A3: Product Gating
+
+Wire validation into the mail flow only after A1/A2 are green.
+
+Tasks:
+
+- Validate recipient address before payment review can create a payment
+  attempt.
+- Validate return address before live fulfillment can submit.
+- Persist validation IDs/snapshots on the letter/order boundary so payment and
+  fulfillment agree on the approved address version.
+- Expose app read-model fields for TUI correction UI.
+- Keep correction UX focused: show the entered address, normalized suggestion,
+  reason, and one clear action to accept/edit.
+
+Acceptance:
+
+- A user cannot pay for an undeliverable or unresolved address.
+- Fulfillment cannot submit a letter whose approved validation snapshot is
+  missing or stale.
+- Support/admin can answer which address the user approved.
+
+## Non-Goals
+
+- International address validation in the first slice.
+- Address autocomplete in the first slice.
+- Account-level return-address settings in the first slice.
+- Contact merge/delete behavior.
+- Web account address book UI.
+- Hiding address validation inside Lob fulfillment submission.
+
+## Quality Bar
+
+- Address validation is treated as a product safety gate, not a convenience
+  warning.
+- Provider failures fail safe. They do not mark an address deliverable.
+- Tests cover deliverable, corrected, undeliverable, provider-error, unknown
+  provider status, and storage parity.
+- Documentation states clearly what test-mode does and does not prove.
+- The user experience tells the truth: if we have not verified an address, the
+  UI must not imply that it is verified.

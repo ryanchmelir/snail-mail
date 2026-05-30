@@ -18,6 +18,10 @@
 - Added `docs/agent-welcome-and-role-handoff.md` to define the Web Checkout
   Bridge Engineer and Fulfillment Platform Engineer roles, onboarding reading,
   assignments, and quality expectations.
+- Added `docs/address-deliverability-slice-plan.md` and expanded the agent
+  handoff for an Address & Deliverability Engineer role covering fake
+  validation, Lob Address Verification, durable validation snapshots, and
+  pre-payment/pre-fulfillment address gating.
 - Added `docs/integration-review-2026-05-29.md` to capture the combined
   checkout-bridge/fulfillment review, follow-up critiques, and future
   workstream branch policy.

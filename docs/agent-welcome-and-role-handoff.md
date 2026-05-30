@@ -147,6 +147,85 @@ Quality bar:
 - Provider payloads and logs are redacted.
 - Tests prove fake provider behavior before Lob is introduced.
 
+### Role 3: Address & Deliverability Engineer
+
+Mission:
+
+Build the address validation and correction boundary that prevents users from
+paying for or submitting letters with unresolved, undeliverable, or stale
+postal addresses.
+
+This role owns:
+
+- `internal/address` provider boundary.
+- Fake address validation provider for deterministic tests.
+- Lob address validation adapter.
+- Address validation domain/result types.
+- Address validation persistence and migrations.
+- App service for validating recipient and return addresses.
+- Store contract tests for validation storage.
+- Runtime address-validation config.
+- Documentation for validation status, correction, and test-mode limitations.
+
+This role does not own:
+
+- TUI visual redesign.
+- Stripe checkout or payment attempt orchestration.
+- Lob letter submission or fulfillment worker retry policy.
+- Public marketing website.
+- Account web app.
+
+Start by reading:
+
+- `docs/address-deliverability-slice-plan.md`
+- `docs/project-context.md`
+- `docs/product-architecture-direction.md`
+- `docs/lob-fulfillment-slice-plan.md`
+- `internal/domain/address.go`
+- `internal/domain/contact.go`
+- `internal/domain/letter.go`
+- `internal/app/compose.go`
+- `internal/storage/store.go`
+- `internal/storage/storetest/storetest.go`
+- `internal/app/lob_fulfillment.go`
+
+External references:
+
+- Lob API docs: `https://docs.lob.com/`
+- Lob US Address Verification overview:
+  `https://help.lob.com/address-verification/ready-to-start-av/us-av-product-suite`
+
+Assignment:
+
+Implement Slice A1 from `docs/address-deliverability-slice-plan.md`:
+
+- Add an address validation provider interface in `internal/address`.
+- Add provider-independent request/result types.
+- Add a fake provider with deterministic deliverable, needs-correction,
+  undeliverable, and provider-error cases.
+- Add `app.AddressValidationService`.
+- Add durable validation snapshot storage with memory/Postgres
+  implementations and store contract tests.
+- Add runtime config shape for `SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=fake|lob`.
+- Update docs and changelog.
+
+Only after A1 is green:
+
+- Add the Lob Address Verification provider behind the same interface.
+- Treat Lob test-mode as request/shape verification, not proof of real
+  deliverability.
+- Do not hide address validation inside Lob fulfillment submission.
+
+Quality bar:
+
+- A provider failure never marks an address deliverable.
+- Unknown provider statuses fail closed.
+- The exact user-entered address and normalized provider result are preserved.
+- Full addresses do not appear in logs or errors.
+- TUI, checkout, and fulfillment consume app read models/services only.
+- Tests cover deliverable, corrected, undeliverable, provider-error, unknown
+  status, and memory/Postgres storage parity.
+
 ## Shared Expectations
 
 This codebase values boring correctness.
@@ -163,13 +242,13 @@ This codebase values boring correctness.
 - Do not log PII, letter bodies, raw provider URLs, tokens, API keys, or PDF
   bytes.
 - Preserve idempotency for payments, checkout links, fulfillment submissions,
-  and webhooks.
+  address validation, and webhooks.
 - Update `CHANGELOG.md` and `docs/project-context.md` for meaningful changes.
 
 ## Coordination Rules
 
-The Web Checkout Bridge Engineer and Fulfillment Platform Engineer should avoid
-touching the same files casually.
+The Web Checkout Bridge Engineer, Fulfillment Platform Engineer, and Address &
+Deliverability Engineer should avoid touching the same files casually.
 
 Likely shared files:
 
@@ -191,6 +270,12 @@ Suggested order:
 4. Fulfillment Platform Engineer adds Lob adapter and webhook route.
 5. TUI/UX engineer consumes short checkout URL and fulfillment status read
    models.
+6. Address & Deliverability Engineer lands the fake validation foundation.
+7. Address & Deliverability Engineer adds Lob verification behind the provider
+   interface.
+8. TUI/UX engineer consumes validation read models for correction UX.
+9. Checkout/Fulfillment paths enforce approved validation snapshots before
+   payment and live submission.
 
 ## Definition Of Done
 
