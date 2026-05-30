@@ -267,8 +267,8 @@ func TestBodyUsesTabForPreviewAndHidesCtrlN(t *testing.T) {
 
 	m.step = stepBody
 	m.body.Focus()
-	if status := m.statusText(); !strings.Contains(status, "tab preview") || strings.Contains(status, "ctrl+n") {
-		t.Fatalf("body footer should use tab preview without ctrl+n duplicate: %q", status)
+	if status := m.statusText(); !strings.Contains(status, "tab preview") || strings.Contains(status, "ctrl+n") || strings.Contains(status, "ctrl+s") {
+		t.Fatalf("body footer should use tab preview without progress/save duplicates: %q", status)
 	}
 }
 
@@ -291,7 +291,7 @@ func TestPaymentFooterOmitsEnterClose(t *testing.T) {
 	if !strings.Contains(view, "esc review") {
 		t.Fatalf("review-origin payment should keep review back action: %q", view)
 	}
-	if !strings.Contains(view, "edits after this point need a fresh payment link") {
+	if !strings.Contains(view, "Esc returns to Review.") || !strings.Contains(view, "Edits are allowed there") || !strings.Contains(view, "fresh payment link") {
 		t.Fatalf("payment screen should explain edit/back consequence: %q", view)
 	}
 }
@@ -482,7 +482,7 @@ func TestTabFromPreviewTransitionsToReview(t *testing.T) {
 	if m.step != stepReview {
 		t.Fatalf("step after tab = %v, want %v", m.step, stepReview)
 	}
-	if view := m.View(); !strings.Contains(view, "order review") || !strings.Contains(view, "Final order summary before payment.") || !strings.Contains(view, "Price:") {
+	if view := m.View(); !strings.Contains(view, "order review") || !strings.Contains(view, "Review the final letter summary before payment.") || !strings.Contains(view, "Mail is queued only after payment succeeds.") || !strings.Contains(view, "Payment: secure hosted link") {
 		t.Fatalf("review view missing summary: %q", view)
 	}
 }
@@ -510,7 +510,7 @@ func TestPreviewAddressValidationApprovalFlow(t *testing.T) {
 
 	cmd = updateForTest(t, m, runeKey('y'))
 	updateForTest(t, m, runCmdForTest(t, cmd))
-	if view := m.View(); !strings.Contains(view, "Address check: address ready") || !strings.Contains(view, "tab review") || strings.Contains(view, "enter review") || strings.Contains(view, "ctrl+n") {
+	if view := m.View(); !strings.Contains(view, "Address check: address checked") || !strings.Contains(view, "tab review") || strings.Contains(view, "enter review") || strings.Contains(view, "ctrl+n") {
 		t.Fatalf("approved address should unlock review: %q", view)
 	}
 
@@ -652,8 +652,8 @@ func TestSavedRecipientApprovalPersistsCheckedAddressForReuse(t *testing.T) {
 	if status := m.contactAddressCheckLabel(updated); status != "checked" {
 		t.Fatalf("saved recipient check status = %q, want checked", status)
 	}
-	if view := m.View(); !strings.Contains(view, "Address check: address ready") {
-		t.Fatalf("preview should show checked address ready: %q", view)
+	if view := m.View(); !strings.Contains(view, "Address check: address checked") {
+		t.Fatalf("preview should show checked address state: %q", view)
 	}
 
 	next := newModel(
@@ -829,7 +829,7 @@ func TestWriteSenderPromotesMissingReturnAddressProfile(t *testing.T) {
 	if !strings.Contains(view, "write / sender") || strings.Contains(view, "write / sender / recipient") {
 		t.Fatalf("sender breadcrumb should show only current step: %q", view)
 	}
-	if !strings.Contains(view, "tab return address") || !strings.Contains(view, "return address not") || !strings.Contains(view, "Saving stores the profile") || !strings.Contains(view, "verifies the address") {
+	if !strings.Contains(view, "tab return address") || !strings.Contains(view, "return address not") || !strings.Contains(view, "Saving does not check the address") || !strings.Contains(view, "run check before payment") || !strings.Contains(view, "default receipt") {
 		t.Fatalf("missing return address should be promoted in sender: %q", view)
 	}
 
@@ -1193,7 +1193,7 @@ func TestAccountContinuePaymentResumesOpenHostedPayment(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("resume should request a payment status refresh")
 	}
-	if view := m.View(); !strings.Contains(view, "Waiting for payment") || !strings.Contains(view, created.Presentation.ShortCheckoutURL) || strings.Contains(view, "https://checkout.stripe.test/pay/cs_test_resume") {
+	if view := m.View(); !strings.Contains(view, "Waiting for payment") || !strings.Contains(view, "Open the payment link, then press r to refresh status.") || !strings.Contains(view, "Esc returns to Account.") || !strings.Contains(view, "Editing this letter later creates a fresh payment") || !strings.Contains(view, "link.") || !strings.Contains(view, created.Presentation.ShortCheckoutURL) || strings.Contains(view, "https://checkout.stripe.test/pay/cs_test_resume") {
 		t.Fatalf("resumed payment view missing payment details: %q", view)
 	}
 	if view := m.View(); !strings.Contains(view, "esc account") || strings.Contains(view, "esc review") {
@@ -1224,6 +1224,63 @@ func TestEnterFromReviewCreatesPaymentIntentAndTransitionsToSent(t *testing.T) {
 	}
 	if view := m.View(); !strings.Contains(view, "Waiting for payment.") || !strings.Contains(view, "Reference: mail_") || strings.Contains(view, "Provider:") || strings.Contains(view, "Status:") {
 		t.Fatalf("sent view missing payment intent summary: %q", view)
+	}
+}
+
+func TestNewHostedPaymentDoesNotReuseStalePaidStatus(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	checkoutLinks := app.NewCheckoutLinkService(store, app.CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			return "waiting-nonce", nil
+		},
+	})
+	checkout := app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), tuiCheckoutProvider{id: "cs_test_waiting"}).
+		WithCheckoutLinkService(checkoutLinks)
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithCheckoutService(checkout),
+		WithPaymentStatusService(app.NewPaymentStatusServiceWithCheckoutLinks(store, checkoutLinks)),
+	)
+
+	stalePaid := app.PaymentStatusView{
+		State: app.PaymentStatusPaid,
+		Paid:  true,
+		PaymentIntent: domain.PaymentIntent{
+			ID:          domain.PaymentIntentID("pay_stale"),
+			LetterID:    domain.LetterID("letter_stale"),
+			Status:      domain.PaymentIntentSucceeded,
+			Currency:    "USD",
+			AmountCents: 299,
+		},
+		Letter: domain.Letter{ID: domain.LetterID("letter_stale")},
+	}
+	m.paymentStatus = stalePaid
+	m.checkoutReview.StoredPaymentIntent = stalePaid.PaymentIntent
+	m.checkoutReview.PaymentIntent = app.PaymentIntentFromDomain(stalePaid.PaymentIntent)
+	m.fulfillStatus = "queued for mailing"
+	m.step = stepReview
+	fillCompleteDraft(m)
+	m.sendReview = m.buildSendReview()
+
+	updateForTest(t, m, controlKey(tea.KeyEnter))
+	if m.paymentStatus.PaymentIntent.ID == stalePaid.PaymentIntent.ID {
+		t.Fatalf("new checkout kept stale payment status %q", m.paymentStatus.PaymentIntent.ID)
+	}
+	updateForTest(t, m, paymentStatusLoadedMsg{view: stalePaid})
+
+	view := m.View()
+	if !strings.Contains(view, "Waiting for payment") || !strings.Contains(view, "Open the payment link, then press r to refresh status.") {
+		t.Fatalf("waiting hosted payment view missing expected copy: %q", view)
+	}
+	if strings.Contains(view, "Payment received") || strings.Contains(strings.ToLower(view), "paid mail") || strings.Contains(view, "Mail:") {
+		t.Fatalf("waiting hosted payment should not show stale paid/mail copy: %q", view)
 	}
 }
 
@@ -1439,6 +1496,9 @@ func TestAccountAddressBookReusesCheckedSavedRecipient(t *testing.T) {
 	view := m.View()
 	if !strings.Contains(view, "address check: checked") || !strings.Contains(view, "address check: needs check") {
 		t.Fatalf("address book should show checked and needs-check states: %q", view)
+	}
+	if strings.Contains(view, "· checked") {
+		t.Fatalf("address book should show checked state only in metadata copy: %q", view)
 	}
 	if provider.calls != 1 {
 		t.Fatalf("rendering saved recipients provider calls = %d, want no passive calls", provider.calls)

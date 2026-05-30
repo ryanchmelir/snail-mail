@@ -830,6 +830,18 @@ false promises:
   removes hidden `ctrl+n`/`enter` progression aliases from ordinary compose
   fields, Preview, and Review; `tab` is now the forward Write key, `esc` is
   back, `enter` selects or inserts newlines, and `ctrl+s` saves.
+- Write customer-copy polish: Sender profile copy now says the profile is saved
+  sender name, return address, and default receipt, and explicitly separates
+  saving from address checking. Preview uses `address checked` for approved
+  recipient addresses. Review explains that it is the final letter summary
+  before payment and that mail queues only after payment succeeds. Payment
+  back-help now says where `esc` returns and that changing the letter creates a
+  fresh payment link. Payment screens clear stale status when a new checkout
+  starts and ignore refreshes for older payment attempts, so paid/mail copy only
+  appears after the active payment is trusted as paid. The letter body keeps
+  autosave quiet and no longer advertises `ctrl+s save` until there is a visible
+  recovery/discard workflow. Saved recipients show checked address state in the
+  metadata line only, not as a duplicate inline suffix.
 - Address validation: fake and Lob provider adapters, persisted snapshots,
   app-layer checkout/fulfillment gates, recipient TUI validation/approval,
   approved correction canonicalization, return-address account
