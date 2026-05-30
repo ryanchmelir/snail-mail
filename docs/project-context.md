@@ -692,6 +692,22 @@ Slice 7K: real Fly staging order/payment-attempt backfill dry-run report.
   `docs/order-attempt-backfill-fly-staging-dry-run-report-2026-05-30.md`.
 - No `--apply` command was run, and no TUI/API/payment read model was flipped.
 
+Slice 7L: staging Stripe checkout/webhook proof plan.
+
+- Added `docs/staging-stripe-checkout-webhook-proof-plan.md` for the next Web
+  Checkout staging milestone: Stripe test checkout works against Fly staging
+  and webhooks update payment state reliably.
+- Documented that current Fly staging cannot generate checkout end to end
+  without another entrypoint. The deployed app has only the `api` process
+  group; API routes receive/display checkout and webhook state, and
+  `snailmail-admin` has no create-checkout command.
+- Identified the exact missing entrypoint as a staging SSH/TUI process group
+  and TCP service for `/app/snailmail-sshd`, with invite gating, Stripe test
+  mode, migrations off for SSH, fulfillment disabled, and a host-key posture
+  decision.
+- The plan keeps `--apply`, payment read flips, `/pay` behavior changes,
+  fulfillment, account pages, and marketing surfaces out of scope.
+
 Slice P1: platform staging/release foundation.
 
 - Added `docs/staging-release-foundation.md` as the minimum staging target and

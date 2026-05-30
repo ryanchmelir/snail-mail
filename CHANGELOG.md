@@ -403,6 +403,9 @@
 - Preserved the real Fly staging order/attempt backfill dry-run report for
   `snailmail-staging`; both limited and full dry-runs scanned zero rows and
   reported zero issues, with no `--apply` or read-model flip.
+- Added the staging Stripe checkout/webhook proof plan and documented that the
+  current Fly app needs an SSH/TUI checkout-creation entrypoint before an
+  end-to-end test checkout can be generated.
 - Added TUI payment status refresh/polling after checkout creation, including
   paid, processing, failed, canceled, and waiting copy.
 - Added TUI resume behavior for the latest open hosted Checkout when a known
