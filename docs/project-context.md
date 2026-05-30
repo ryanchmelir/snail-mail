@@ -564,6 +564,18 @@ Slice A6: return-address/account validation UX.
   provider config, exact-checks the stored return validation ID when present,
   and passes the canonical return address into provider submission requests.
 
+Slice F-live-readiness-audit: recipient canonicalization review.
+
+- Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against
+  `main` at `41801ad` to record that recipient validation/correction
+  canonicalization now satisfies the recipient side of live-send readiness.
+- Updated the fulfillment live-send checklist again after Slice A6 so current
+  readiness separates completed recipient and return-address validation work
+  from remaining hard blockers: live sends stay disabled, routed alerting needs
+  a real sink or explicit exception, exact-commit preflight is still required,
+  validation cost observability remains open, and principal/product approval has
+  not been granted.
+
 Slice 7H: operator checklist for order/payment-attempt backfill rollout.
 
 - Added `docs/order-attempt-backfill-rollout.md` as the staging/operator runbook

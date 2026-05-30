@@ -7,7 +7,16 @@ approval is recorded.
 
 ## Current Status
 
-As of 2026-05-30, live sends are not approved.
+As of 2026-05-30, live sends are not approved. The recipient-canonicalization
+readiness audit is recorded in
+`docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against `main` at
+`41801ad`; this checklist is the current gate state after return-address UX
+landed.
+
+Recipient validation and correction canonicalization is now satisfied for the
+recipient side of live-send readiness: approved normalized recipient addresses
+become the preview/render/payment/fulfillment input, and fulfillment rechecks
+the exact stored recipient validation ID before provider submission.
 
 Known blockers:
 
@@ -49,16 +58,17 @@ checked off.
   of the normalized address.
 - [x] The approved recipient validation snapshot ID is persisted on the
   order/letter boundary used by fulfillment.
-- [x] Fulfillment refuses to submit when recipient or return validation is
-  missing, stale, unapproved, undeliverable, or provider-unavailable.
+- [x] Fulfillment refuses to submit when recipient or configured return
+  validation is missing, stale, unapproved, undeliverable, or
+  provider-unavailable.
 - [x] Tests prove fulfillment cannot submit with missing/stale validation
-  snapshots.
+  snapshots or canonical address mismatches.
 - [x] A first-class return-address account model persists the approved return
   validation ID instead of matching only against configured return-address
   input at submit time.
 - [x] Real Lob Address Verification calls happen only on explicit
   user/operator validation actions; autosave, reconnect, preview rendering,
-  account pages, and polling reuse snapshots only.
+  checkout, account display, fulfillment, and polling reuse snapshots only.
 - [ ] Validation request counts and outcomes are observable before public launch,
   without logging full addresses.
 - [ ] Address autocomplete is either explicitly out of scope or separately
