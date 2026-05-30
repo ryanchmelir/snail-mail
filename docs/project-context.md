@@ -715,6 +715,20 @@ Slice 7L: staging Stripe checkout/webhook proof plan.
 - The plan keeps `--apply`, payment read flips, `/pay` behavior changes,
   fulfillment, account pages, and marketing surfaces out of scope.
 
+Slice 7M: staging Stripe checkout/webhook proof blocked on private SSH command.
+
+- Verified Fly staging readiness after Platform enabled SSH/TUI: `api` and
+  `sshd` process groups are started with checks passing, health returns `ok`,
+  SSH TCP port `23234` is reachable, and required secret names including
+  `SNAILMAIL_INVITE_CODES` are deployed.
+- Preserved
+  `docs/staging-stripe-checkout-webhook-proof-blocked-2026-05-30.md`.
+- The owner-private `ssh -p 23234 invite-<code>@snailmail-staging.fly.dev`
+  command was not available in this session, and the invite value was not read
+  from Fly secrets or printed.
+- No Stripe checkout was created, no `--apply` command was run, no payment read
+  model was flipped, and `/pay` behavior was not changed.
+
 Slice P1: platform staging/release foundation.
 
 - Added `docs/staging-release-foundation.md` as the minimum staging target and
