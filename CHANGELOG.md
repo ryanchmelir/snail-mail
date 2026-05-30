@@ -191,6 +191,9 @@
   expired, and superseded attempt states.
 - Added first-party checkout route coverage for canceled and superseded
   attempts so stale links do not redirect to old provider sessions.
+- Added `docs/order-payment-attempt-schema-design.md` as a design-only proposal
+  for the future `MailOrder` plus `PaymentAttempt` boundary; no migrations were
+  added in this slice.
 - Added TUI payment status refresh/polling after checkout creation, including
   paid, processing, failed, canceled, and waiting copy.
 - Added TUI resume behavior for the latest open hosted Checkout when a known

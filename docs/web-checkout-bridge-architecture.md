@@ -198,6 +198,9 @@ Rules:
   canceled, expired, superseded, processing, and paid states tell one story.
 - This remains beta-scale. Before public account history/support tooling, move
   from payment-row-as-attempt to an explicit order/payment-attempt model.
+  The current design proposal lives in
+  `docs/order-payment-attempt-schema-design.md`; it intentionally does not add
+  migrations yet.
 
 ## Token Policy
 
@@ -553,6 +556,10 @@ Slice H: account companion.
 - Order history and receipt pages.
 - Saved addresses and return address management.
 - Invite administration.
+
+Slice H should wait until the explicit order/payment-attempt model is aligned
+or consciously deferred; otherwise account history and receipts will harden the
+temporary payment-row grouping.
 
 ## Non-Goals For The Short-Link Slice
 
