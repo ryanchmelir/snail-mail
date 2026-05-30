@@ -511,6 +511,11 @@ Slice A4: TUI validation review and approval.
   local approval state so stale snapshots cannot be reused through the UI.
 - Runtime TUI validation consumes `app.AddressValidationService`; it still does
   not call providers or parse Lob response shapes.
+- Lob Address Verification is billable usage. The product contract is explicit
+  validation only: preview entry, preview rendering, draft autosave, reconnect,
+  account pages, and polling must reuse existing snapshots and must not spend a
+  real provider request. Real validation is triggered by an intentional
+  user/operator action such as `v validate address`.
 
 Slice 7H: operator checklist for order/payment-attempt backfill rollout.
 
@@ -597,8 +602,9 @@ false promises:
 - Address validation: fake and Lob provider adapters, persisted snapshots,
   app-layer checkout/fulfillment gates, and the recipient TUI
   validation/approval preview path exist. Remaining product gaps are
-  return-address/account validation UX, address autocomplete, and broader
-  live-send verification.
+  return-address/account validation UX, cost/usage observability, address
+  autocomplete as a separate paid-product decision, and broader live-send
+  verification.
 - Checkout/payment navigation: Checkout is not a true top-level tab. Payment is
   contextual to a completed draft, active payment attempt, or relevant Account
   order. Ambient `c checkout` behavior has been removed from the TUI nav and
@@ -672,6 +678,9 @@ Current downstream role split:
   do not add storage or provider calls to the TUI.
 - Extend address validation UI beyond the recipient preview path: return
   address/account approval still needs a first-class settings flow.
+- Preserve the address-validation cost contract: real Lob validation must stay
+  explicit, snapshot-backed, and observable; do not add background validation or
+  autocomplete without product approval on cost and UX.
 - Wire saved-contact selection into compose.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment
   boundary.

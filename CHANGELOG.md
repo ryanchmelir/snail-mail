@@ -275,6 +275,9 @@
   the current recipient input is approved.
 - Tightened address validation approval to require the approving user ID at the
   app-service boundary, returning not-found for cross-user validation IDs.
+- Added address-validation cost-control guidance: real Lob validation must stay
+  explicit, snapshot-backed, and observable, with no provider calls from
+  autosave, reconnect, preview rendering, account pages, or polling.
 - Added checkout/webhook dual-write for new `MailOrder` and `PaymentAttempt`
   records while keeping legacy `payment_intents` as the active TUI/API read
   model.

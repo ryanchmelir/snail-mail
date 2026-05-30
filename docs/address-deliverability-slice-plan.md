@@ -30,6 +30,10 @@ documented dummy responses for specific inputs, but they do not perform full
 real-world address correction or standardization. Treat test-mode integration
 as shape verification, not proof of deliverability quality.
 
+Important cost note: real Lob Address Verification requests are billable usage.
+Do not design validation as ambient background behavior. Validation should be a
+deliberate workflow step, backed by durable snapshot reuse and usage visibility.
+
 ## Ownership
 
 The Address & Deliverability Engineer owns:
@@ -66,6 +70,27 @@ This role does not own:
   decision before payment.
 - Return address validation is required before live fulfillment.
 - Logs must not contain full addresses.
+
+## Cost And Usage Controls
+
+Lob validation cost is a product and operational constraint, not just an
+implementation detail.
+
+- Never call a real address provider from draft autosave, app launch, reconnect,
+  terminal resize, preview rendering, account list rendering, or polling.
+- Real provider validation should happen only from an explicit user/operator
+  action, such as `v validate address`, or from a narrowly scoped server-side
+  workflow that is documented as billable.
+- Reuse durable validation snapshots for exact user/name/address/country/purpose
+  matches instead of revalidating the same input.
+- Keep the fake provider as the default for local development, tests, demos, and
+  any environment where real deliverability is not being intentionally checked.
+- Before invite beta, add observability for validation request counts, provider,
+  purpose, result status, and rough cost attribution per sent letter. Do not log
+  full addresses.
+- Treat autocomplete as a separate paid product decision. Do not add it as a
+  convenience layer unless pricing, rate limits, and UX value are explicitly
+  accepted.
 
 ## Domain Shape
 
@@ -275,6 +300,9 @@ Tasks:
 - Keep provider response shapes out of the TUI.
 - Keep full addresses out of logs and errors; showing the current entered and
   normalized address in the user's own review screen is allowed.
+- Keep validation request submission explicit and cost-aware. Entering preview,
+  rendering preview, autosaving, reconnecting, or refreshing status must not
+  spend a real Lob validation request.
 
 Acceptance:
 
@@ -303,6 +331,9 @@ screen. `v` validates the current recipient address, `y` approves a deliverable
 or corrected snapshot, and `enter review` is available only after the current
 recipient input matches an approved snapshot. Undeliverable and provider-
 unavailable results fail closed and keep the user on the edit/validation path.
+Preview entry and review refreshes read existing snapshots only; the TUI must
+not spend a real provider validation unless the user explicitly chooses
+`v validate address`.
 
 Runtime checkout service gates remain explicit app-service wiring points. The
 TUI blocks payment progression through the app review model; it still does not
@@ -326,5 +357,7 @@ submission.
 - Tests cover deliverable, corrected, undeliverable, provider-error, unknown
   provider status, and storage parity.
 - Documentation states clearly what test-mode does and does not prove.
+- Tests or manual QA cover that preview/refresh/autosave paths do not call the
+  real provider without an explicit validation action.
 - The user experience tells the truth: if we have not verified an address, the
   UI must not imply that it is verified.

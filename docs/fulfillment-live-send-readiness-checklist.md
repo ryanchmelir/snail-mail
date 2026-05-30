@@ -15,8 +15,8 @@ Known blockers:
   API, but test mode proves request shape only.
 - Address validation foundation, Lob verification, app-layer gates, and the
   recipient TUI correction/approval flow exist, but return-address validation UX
-  and the live-send operator run need final verification on the exact release
-  commit.
+  address-validation cost controls, and the live-send operator run need final
+  verification on the exact release commit.
 - Alert delivery is structured logs only; routed alerts need either a real sink
   or an explicit written operational exception.
 - Principal/product approval for live mail has not been granted.
@@ -55,6 +55,13 @@ checked off.
 - [ ] A first-class return-address account model persists the approved return
   validation ID instead of matching only against configured return-address
   input at submit time.
+- [ ] Real Lob Address Verification calls happen only on explicit
+  user/operator validation actions; autosave, reconnect, preview rendering,
+  account pages, and polling reuse snapshots only.
+- [ ] Validation request counts and outcomes are observable before beta,
+  without logging full addresses.
+- [ ] Address autocomplete is either explicitly out of scope or separately
+  approved with pricing/rate-limit awareness.
 
 ### Payment And Artifact Integrity
 
@@ -86,6 +93,8 @@ checked off.
 
 - [ ] Lob production account, billing, postage, and mail-use settings are
   reviewed.
+- [ ] Lob Address Verification pricing and expected beta usage are reviewed
+  alongside print/mail pricing.
 - [ ] Production API key is stored only in the deployment secret manager.
 - [ ] Test and live Lob keys are clearly separated in deployment config.
 - [ ] Lob webhook endpoint is reachable from Lob and signature verification is
