@@ -234,10 +234,10 @@ The prototype is intentionally small:
   deterministic artifact persistence, payment/fulfillment foundations, and an
   address-validation provider boundary with app-layer payment/fulfillment
   gates plus a recipient validation approval flow in the SSH preview. The
-  accepted correction direction is that approved normalized addresses become
-  canonical render/payment/fulfillment input. The remaining production gap is
-  implementing that canonicalization, return-address/account validation UX, and
-  broader end-to-end hardening.
+  accepted correction direction is implemented for recipients: approved
+  normalized addresses become canonical render/payment/fulfillment input. The
+  remaining production gap is return-address/account validation UX and broader
+  end-to-end hardening.
 
 This is a useful proof of concept. It is not yet an application architecture.
 Right now the TUI is the product, the domain layer, and the workflow engine all
@@ -258,8 +258,7 @@ at once. That is fine for a demo and dangerous for production.
   validation and correction flows are incomplete.
 - Address input is still freeform in the TUI. The preview path can now validate
   and approve the current recipient address, but autocomplete, field-level
-  correction, canonicalizing approved normalized results into the draft, and
-  return-address/account validation UX are still missing.
+  correction, and return-address/account validation UX are still missing.
 - There are no contacts, drafts, sent archive, templates, receipts, or status
   timelines.
 - There is no recovery path for disconnects, terminal resize issues, accidental
@@ -558,10 +557,9 @@ Current implementation note:
   users can validate, review normalized suggestions, approve a snapshot, and
   only then proceed to payment review. The TUI does not call providers or parse
   provider response payloads.
-- Approved normalized address corrections are intended to become the canonical
-  mailed/rendered address. Implementation still needs to make approval update
-  the draft before rendering/payment and make checkout/fulfillment gates compare
-  against that canonical address.
+- Approved normalized recipient-address corrections become the canonical
+  mailed/rendered address. Approval updates the draft before payment review, and
+  checkout/fulfillment gates compare against that canonical address.
 
 ## 14. Testing Strategy
 

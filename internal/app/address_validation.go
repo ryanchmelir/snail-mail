@@ -63,6 +63,8 @@ type AddressValidationGateView struct {
 	Reason             AddressValidationGateReason
 	NormalizedName     string
 	NormalizedAddress  domain.Address
+	CanonicalName      string
+	CanonicalAddress   domain.Address
 }
 
 type AddressValidationReviewState string
@@ -104,6 +106,15 @@ type AddressValidationReview struct {
 	Message            string
 	NormalizedName     string
 	NormalizedAddress  domain.Address
+	CanonicalName      string
+	CanonicalAddress   domain.Address
+}
+
+type AddressValidationCanonicalAddress struct {
+	Name         string
+	Address      domain.Address
+	Country      string
+	ValidationID domain.AddressValidationID
 }
 
 type AddressValidationService struct {
@@ -272,6 +283,51 @@ func (s *AddressValidationService) CheckAndRequireApprovedAddress(ctx context.Co
 	return view, nil
 }
 
+func (s *AddressValidationService) CheckAndRequireApprovedAddressValidation(ctx context.Context, input AddressValidationInput, id domain.AddressValidationID) (AddressValidationGateView, error) {
+	view, err := s.CheckApprovedAddressValidation(ctx, input, id)
+	if err != nil {
+		return view, err
+	}
+	if !view.Ready {
+		return view, AddressValidationGateError{
+			Purpose:      view.Purpose,
+			Reason:       view.Reason,
+			Status:       view.Status,
+			ValidationID: view.ValidationID,
+		}
+	}
+	return view, nil
+}
+
+func (s *AddressValidationService) CheckApprovedAddressValidation(ctx context.Context, input AddressValidationInput, id domain.AddressValidationID) (AddressValidationGateView, error) {
+	view := newAddressValidationGateView(input)
+	if s.store == nil || id == "" || input.UserID == "" || !input.Purpose.Valid() || strings.TrimSpace(input.Name) == "" || input.Address.Empty() {
+		return view, storage.ErrInvalidArgument
+	}
+	validation, err := s.store.GetAddressValidation(ctx, id)
+	if err != nil {
+		return view, err
+	}
+	if validation.UserID != input.UserID {
+		return view, storage.ErrNotFound
+	}
+	if validation.Purpose != input.Purpose || !addressValidationMatchesInput(validation, input) {
+		view.ValidationID = validation.ID
+		view.Status = validation.Status
+		view.CorrectionRequired = validation.CorrectionRequired
+		view.Approved = validation.Approved
+		view.NormalizedName = validation.NormalizedName
+		view.NormalizedAddress = validation.NormalizedAddress
+		if canonical, ok := ApprovedCanonicalAddress(validation); ok {
+			view.CanonicalName = canonical.Name
+			view.CanonicalAddress = canonical.Address
+		}
+		view.Reason = AddressValidationGateStale
+		return view, nil
+	}
+	return addressValidationGateViewFromSnapshot(input, validation), nil
+}
+
 func applyProviderResult(validation *domain.AddressValidation, result validationprovider.ValidationResult) {
 	validation.NormalizedName = strings.TrimSpace(result.NormalizedName)
 	validation.NormalizedAddress = result.NormalizedAddress
@@ -334,6 +390,10 @@ func addressValidationGateViewFromSnapshot(input AddressValidationInput, validat
 	view.Approved = validation.Approved
 	view.NormalizedName = validation.NormalizedName
 	view.NormalizedAddress = validation.NormalizedAddress
+	if canonical, ok := ApprovedCanonicalAddress(validation); ok {
+		view.CanonicalName = canonical.Name
+		view.CanonicalAddress = canonical.Address
+	}
 
 	switch validation.Status {
 	case domain.AddressValidationDeliverable, domain.AddressValidationNeedsCorrection:
@@ -352,12 +412,20 @@ func addressValidationGateViewFromSnapshot(input AddressValidationInput, validat
 }
 
 func addressValidationReviewFromSnapshot(validation domain.AddressValidation) AddressValidationReview {
+	name := validation.InputName
+	address := validation.InputAddress
+	country := validation.Country
+	if canonical, ok := ApprovedCanonicalAddress(validation); ok {
+		name = canonical.Name
+		address = canonical.Address
+		country = canonical.Country
+	}
 	view := addressValidationGateViewFromSnapshot(AddressValidationInput{
 		UserID:  validation.UserID,
 		Purpose: validation.Purpose,
-		Name:    validation.InputName,
-		Address: validation.InputAddress,
-		Country: validation.Country,
+		Name:    name,
+		Address: address,
+		Country: country,
 	}, validation)
 	return addressValidationReviewFromGateView(view)
 }
@@ -377,6 +445,8 @@ func addressValidationReviewFromGateView(view AddressValidationGateView) Address
 		CanUseForMail:      view.Ready,
 		NormalizedName:     view.NormalizedName,
 		NormalizedAddress:  view.NormalizedAddress,
+		CanonicalName:      view.CanonicalName,
+		CanonicalAddress:   view.CanonicalAddress,
 	}
 
 	switch view.Reason {
@@ -426,6 +496,13 @@ func addressValidationMatchesInput(validation domain.AddressValidation, input Ad
 	if validation.UserID != input.UserID || validation.Purpose != input.Purpose {
 		return false
 	}
+	if validation.Approved && validation.Purpose == domain.AddressValidationPurposeRecipient {
+		return addressValidationMatchesCanonicalInput(validation, input)
+	}
+	return addressValidationMatchesEnteredInput(validation, input)
+}
+
+func addressValidationMatchesEnteredInput(validation domain.AddressValidation, input AddressValidationInput) bool {
 	if strings.TrimSpace(validation.InputName) != strings.TrimSpace(input.Name) {
 		return false
 	}
@@ -433,6 +510,49 @@ func addressValidationMatchesInput(validation domain.AddressValidation, input Ad
 		return false
 	}
 	return addressLinesEqual(validation.InputAddress, input.Address)
+}
+
+func addressValidationMatchesCanonicalInput(validation domain.AddressValidation, input AddressValidationInput) bool {
+	canonical, ok := ApprovedCanonicalAddress(validation)
+	if !ok {
+		return false
+	}
+	if strings.TrimSpace(canonical.Name) != strings.TrimSpace(input.Name) {
+		return false
+	}
+	if normalizeValidationCountry(canonical.Country) != normalizeValidationCountry(input.Country) {
+		return false
+	}
+	return addressLinesEqual(canonical.Address, input.Address)
+}
+
+func ApprovedCanonicalAddress(validation domain.AddressValidation) (AddressValidationCanonicalAddress, bool) {
+	if !validation.Approved {
+		return AddressValidationCanonicalAddress{}, false
+	}
+	switch validation.Status {
+	case domain.AddressValidationDeliverable, domain.AddressValidationNeedsCorrection:
+	default:
+		return AddressValidationCanonicalAddress{}, false
+	}
+
+	name := strings.TrimSpace(validation.NormalizedName)
+	if name == "" {
+		name = strings.TrimSpace(validation.InputName)
+	}
+	address := validation.NormalizedAddress
+	if address.Empty() {
+		address = validation.InputAddress
+	}
+	if name == "" || address.Empty() {
+		return AddressValidationCanonicalAddress{}, false
+	}
+	return AddressValidationCanonicalAddress{
+		Name:         name,
+		Address:      address,
+		Country:      normalizeValidationCountry(validation.Country),
+		ValidationID: validation.ID,
+	}, true
 }
 
 func addressLinesEqual(left, right domain.Address) bool {

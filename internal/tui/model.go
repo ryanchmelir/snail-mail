@@ -1620,9 +1620,32 @@ func (m *Model) applyRecipientValidationReview(key string, review app.AddressVal
 		m.addressStatus = "address validation unavailable"
 		return
 	}
+	if review.CanUseForMail {
+		m.applyCanonicalRecipientAddress(review)
+	}
 	m.recipientValidation = review
-	m.recipientValidationKey = key
+	m.recipientValidationKey = m.currentRecipientValidationKey()
 	m.addressStatus = review.Message
+	if review.CanUseForMail {
+		m.saveDraft()
+	}
+}
+
+func (m *Model) applyCanonicalRecipientAddress(review app.AddressValidationReview) {
+	name := strings.TrimSpace(review.CanonicalName)
+	if name == "" {
+		name = strings.TrimSpace(review.InputName)
+	}
+	address := review.CanonicalAddress
+	if address.Empty() {
+		address = review.InputAddress
+	}
+	if name != "" {
+		m.toName.SetValue(name)
+	}
+	if !address.Empty() {
+		m.address.SetValue(address.String())
+	}
 }
 
 func (m *Model) refreshRecipientAddressValidationCmd() tea.Cmd {
@@ -1685,7 +1708,6 @@ func (m *Model) recipientValidationSummaryLines() []string {
 	if m.recipientValidationMatchesCurrent() &&
 		!m.recipientValidation.NormalizedAddress.Empty() &&
 		!addressValuesEqual(m.recipientValidation.InputAddress, m.recipientValidation.NormalizedAddress) &&
-		m.recipientValidation.Status == domain.AddressValidationNeedsCorrection &&
 		(m.recipientValidation.CanApprove || m.recipientValidation.CanUseForMail) {
 		lines = append(lines, m.kv("Suggested", singleLineAddress(m.recipientValidation.NormalizedAddress)))
 	}

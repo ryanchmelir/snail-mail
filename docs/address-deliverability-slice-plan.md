@@ -342,7 +342,7 @@ TUI blocks payment progression through the app review model; it still does not
 call Lob, parse provider payloads, or hide validation inside fulfillment
 submission.
 
-## Slice A5: Correction Canonicalization Design
+## Slice A5: Correction Canonicalization
 
 Approved normalized corrections become the canonical mailed/rendered address.
 This is a principal product invariant, not a provider detail.
@@ -373,15 +373,36 @@ name/address when present; otherwise it is the entered name/address. Only
 approved `deliverable` and `needs_correction` snapshots can produce a canonical
 mailing address.
 
-The future implementation should update the TUI draft fields to the approved
-canonical address immediately after correction approval, then rerender preview
-and price from that value before payment review. Checkout and fulfillment gates
-must compare render/letter input against the approved canonical address, not
-only against the originally entered address stored on the validation snapshot.
-
 The existing validation snapshot already stores the entered and normalized
 forms. Prefer deriving canonical address data from approved snapshots before
 adding new storage columns.
+
+### A5 Implementation Notes
+
+The app layer now derives canonical name/address data from approved validation
+snapshots. For recipient validations, approved snapshots match gates by that
+canonical address instead of the originally entered address. Unapproved
+snapshots still match the entered address so the user can approve or edit the
+pending validation result.
+
+The TUI applies the canonical recipient name/address to the draft immediately
+after approval, saves the draft when draft storage is available, and rerenders
+preview from the canonical value before payment review. Passive preview refresh
+continues to read existing snapshots only; only explicit validation can call
+the provider.
+
+Checkout refuses the originally entered address after a normalized correction
+is approved. Payment creation succeeds only when the draft/render input matches
+the approved canonical address. The persisted letter, rendered artifact,
+payment intent, mail order, and validation ID then describe the same recipient
+address version.
+
+Fulfillment rechecks the stored recipient validation ID when one is present and
+fails closed if that exact snapshot no longer matches the canonical letter
+address. Fulfillment also rerenders the stored letter locally and compares the
+hash/page/format against the persisted artifact before provider submission, so
+it cannot submit a letter whose current recipient text diverges from the paid
+artifact.
 
 ## Non-Goals
 

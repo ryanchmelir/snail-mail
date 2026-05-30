@@ -249,9 +249,22 @@ func TestCheckoutServiceWithCoordinatorRequiresApprovedRecipientAddress(t *testi
 		t.Fatalf("approve recipient: %v", err)
 	}
 	provider.failIfCalled = false
-	review, err := service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", input)
+	_, err = service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", input)
+	assertAddressGateError(t, err, AddressValidationGateStale)
+	if provider.calls != 0 {
+		t.Fatalf("provider calls after stale original address = %d, want 0", provider.calls)
+	}
+
+	canonical, ok := ApprovedCanonicalAddress(validation)
+	if !ok {
+		t.Fatalf("approved validation missing canonical address: %#v", validation)
+	}
+	canonicalInput := input
+	canonicalInput.ToName = canonical.Name
+	canonicalInput.Address = canonical.Address.String()
+	review, err := service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", canonicalInput)
 	if err != nil {
-		t.Fatalf("start checkout after approval: %v", err)
+		t.Fatalf("start checkout with canonical address after approval: %v", err)
 	}
 	if provider.calls != 1 {
 		t.Fatalf("provider calls after approval = %d, want 1", provider.calls)

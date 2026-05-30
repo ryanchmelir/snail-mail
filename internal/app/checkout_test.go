@@ -145,16 +145,32 @@ func TestCheckoutServiceRequiresApprovedRecipientAddress(t *testing.T) {
 	if err != nil {
 		t.Fatalf("approve recipient: %v", err)
 	}
-	review, err := service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", input)
+	_, err = service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", input)
+	assertAddressGateError(t, err, AddressValidationGateStale)
+
+	canonical, ok := ApprovedCanonicalAddress(validation)
+	if !ok {
+		t.Fatalf("approved validation missing canonical address: %#v", validation)
+	}
+	canonicalInput := input
+	canonicalInput.ToName = canonical.Name
+	canonicalInput.Address = canonical.Address.String()
+	review, err := service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", canonicalInput)
 	if err != nil {
-		t.Fatalf("create checkout after approval: %v", err)
+		t.Fatalf("create checkout with canonical address after approval: %v", err)
 	}
 	if !review.RecipientAddressValidation.Ready || review.RecipientAddressValidation.ValidationID != validation.ID {
 		t.Fatalf("recipient validation view = %#v", review.RecipientAddressValidation)
 	}
+	if review.Preview.DisplayAddressBlock() != canonical.Address.String() {
+		t.Fatalf("preview address = %q, want canonical %q", review.Preview.DisplayAddressBlock(), canonical.Address.String())
+	}
 	letter, err := store.GetLetter(ctx, review.StoredPaymentIntent.LetterID)
 	if err != nil {
 		t.Fatalf("get checkout letter: %v", err)
+	}
+	if letter.ToAddress.String() != canonical.Address.String() {
+		t.Fatalf("letter address = %q, want canonical %q", letter.ToAddress.String(), canonical.Address.String())
 	}
 	if letter.RecipientAddressValidationID != validation.ID {
 		t.Fatalf("letter recipient validation id = %s, want %s", letter.RecipientAddressValidationID, validation.ID)
@@ -171,6 +187,64 @@ func TestCheckoutServiceRequiresApprovedRecipientAddress(t *testing.T) {
 	staleInput.Address = "124 Deliverable St\nArlington, VA 22201"
 	_, err = service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key-2", staleInput)
 	assertAddressGateError(t, err, AddressValidationGateStale)
+}
+
+func TestCheckoutServiceUsesCanonicalCorrectedRecipientAddress(t *testing.T) {
+	store := memory.NewStore()
+	service := NewPersistentCheckoutService(store, DefaultPricingPolicy(), NewFakePaymentProvider())
+	validationService := NewAddressValidationService(store, nil)
+	service.WithAddressValidationService(validationService)
+	ctx := context.Background()
+
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	input := DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 Needs-Correction St\nArlington, VA 22201",
+		Body:     "Canonical corrections should be rendered and paid.",
+	}
+	validation, err := validationService.ValidateRecipientAddress(ctx, user.ID, input.ToName, domain.NewAddress(input.Address), "US")
+	if err != nil {
+		t.Fatalf("validate recipient: %v", err)
+	}
+	validation, err = validationService.ApproveAddressValidation(ctx, user.ID, validation.ID)
+	if err != nil {
+		t.Fatalf("approve recipient: %v", err)
+	}
+
+	_, err = service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-canonical-original", input)
+	assertAddressGateError(t, err, AddressValidationGateStale)
+
+	canonical, ok := ApprovedCanonicalAddress(validation)
+	if !ok {
+		t.Fatalf("approved validation missing canonical address: %#v", validation)
+	}
+	canonicalInput := input
+	canonicalInput.ToName = canonical.Name
+	canonicalInput.Address = canonical.Address.String()
+	review, err := service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-canonical", canonicalInput)
+	if err != nil {
+		t.Fatalf("create checkout with canonical correction: %v", err)
+	}
+	if review.Preview.DisplayAddressBlock() != canonical.Address.String() {
+		t.Fatalf("preview address = %q, want canonical %q", review.Preview.DisplayAddressBlock(), canonical.Address.String())
+	}
+	if review.Artifact.ContentHash != review.Preview.Artifact.ContentHash {
+		t.Fatalf("artifact hash = %q, preview hash = %q", review.Artifact.ContentHash, review.Preview.Artifact.ContentHash)
+	}
+	letter, err := store.GetLetter(ctx, review.StoredPaymentIntent.LetterID)
+	if err != nil {
+		t.Fatalf("get checkout letter: %v", err)
+	}
+	if letter.ToName != canonical.Name || letter.ToAddress.String() != canonical.Address.String() {
+		t.Fatalf("letter recipient = %q %q, want canonical %q %q", letter.ToName, letter.ToAddress.String(), canonical.Name, canonical.Address.String())
+	}
+	if letter.RecipientAddressValidationID != validation.ID {
+		t.Fatalf("letter validation id = %s, want %s", letter.RecipientAddressValidationID, validation.ID)
+	}
 }
 
 func TestCheckoutServiceAddsShortCheckoutPresentation(t *testing.T) {

@@ -212,6 +212,11 @@ func TestAddressValidationReviewReadModel(t *testing.T) {
 	if review.State != AddressValidationReviewReady || !review.Ready || !review.CanUseForMail || review.PrimaryAction != AddressValidationActionNone {
 		t.Fatalf("approved review = %#v", review)
 	}
+	if review.InputAddress.String() != "123 NEEDS-CORRECTION ST\nARLINGTON, VA 22201" ||
+		review.CanonicalAddress.String() != "123 NEEDS-CORRECTION ST\nARLINGTON, VA 22201" ||
+		review.NormalizedAddress.String() != "123 NEEDS-CORRECTION ST\nARLINGTON, VA 22201" {
+		t.Fatalf("approved canonical review = %#v", review)
+	}
 
 	undeliverable, err := service.ValidateAddressForReview(ctx, AddressValidationInput{
 		UserID:  user.ID,
@@ -288,9 +293,23 @@ func TestAddressValidationApprovalGate(t *testing.T) {
 	}
 	view, err = service.CheckApprovedAddress(ctx, input)
 	if err != nil {
-		t.Fatalf("check approved deliverable: %v", err)
+		t.Fatalf("check original deliverable after canonical approval: %v", err)
 	}
-	if !view.Ready || view.Reason != AddressValidationGateOK || view.ValidationID != approved.ID || view.Status != domain.AddressValidationDeliverable {
+	if view.Ready || view.Reason != AddressValidationGateStale {
+		t.Fatalf("original input after canonical approval view = %#v", view)
+	}
+	canonical, ok := ApprovedCanonicalAddress(approved)
+	if !ok {
+		t.Fatalf("approved validation missing canonical address: %#v", approved)
+	}
+	canonicalInput := input
+	canonicalInput.Name = canonical.Name
+	canonicalInput.Address = canonical.Address
+	view, err = service.CheckApprovedAddress(ctx, canonicalInput)
+	if err != nil {
+		t.Fatalf("check approved canonical deliverable: %v", err)
+	}
+	if !view.Ready || view.Reason != AddressValidationGateOK || view.ValidationID != approved.ID || view.Status != domain.AddressValidationDeliverable || view.CanonicalAddress.String() != canonical.Address.String() {
 		t.Fatalf("approved view = %#v", view)
 	}
 
@@ -323,9 +342,26 @@ func TestAddressValidationApprovalGate(t *testing.T) {
 		Country: input.Country,
 	})
 	if err != nil {
-		t.Fatalf("check approved correction: %v", err)
+		t.Fatalf("check original correction after canonical approval: %v", err)
 	}
-	if !view.Ready || view.Reason != AddressValidationGateOK || view.Status != domain.AddressValidationNeedsCorrection || view.CorrectionRequired != domain.AddressCorrectionStandardized {
+	if view.Ready || view.Reason != AddressValidationGateStale {
+		t.Fatalf("original correction view = %#v", view)
+	}
+	correctedCanonical, ok := ApprovedCanonicalAddress(corrected)
+	if !ok {
+		t.Fatalf("approved correction missing canonical address: %#v", corrected)
+	}
+	view, err = service.CheckApprovedAddress(ctx, AddressValidationInput{
+		UserID:  user.ID,
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    correctedCanonical.Name,
+		Address: correctedCanonical.Address,
+		Country: correctedCanonical.Country,
+	})
+	if err != nil {
+		t.Fatalf("check approved canonical correction: %v", err)
+	}
+	if !view.Ready || view.Reason != AddressValidationGateOK || view.Status != domain.AddressValidationNeedsCorrection || view.CorrectionRequired != domain.AddressCorrectionStandardized || view.CanonicalAddress.String() != correctedCanonical.Address.String() {
 		t.Fatalf("corrected view = %#v", view)
 	}
 

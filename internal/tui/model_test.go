@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	addressvalidation "github.com/ryanchmelir/snail-mail/internal/address"
 	"github.com/ryanchmelir/snail-mail/internal/app"
 	"github.com/ryanchmelir/snail-mail/internal/domain"
 	"github.com/ryanchmelir/snail-mail/internal/storage/memory"
@@ -413,6 +414,55 @@ func TestPreviewAddressValidationShowsCorrection(t *testing.T) {
 	view := m.View()
 	if !strings.Contains(view, "Validation: review suggested") || !strings.Contains(view, "correction") || !strings.Contains(view, "Suggested: 123 NEEDS-CORRECTION ST /") || !strings.Contains(view, "ARLINGTON, VA 22201") || !strings.Contains(view, "y approve address") {
 		t.Fatalf("corrected validation view missing suggestion/approval: %q", view)
+	}
+}
+
+func TestApprovingAddressCorrectionCanonicalizesDraft(t *testing.T) {
+	m := newAddressValidationTestModel(t)
+	fillCompleteDraft(m)
+	m.address.SetValue("123 Needs-Correction St\nArlington, VA 22201")
+	m.step = stepPreview
+	updateForTest(t, m, runCmdForTest(t, m.refreshRecipientAddressValidationCmd()))
+
+	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, runeKey('v'))))
+	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, runeKey('y'))))
+
+	if got := m.address.Value(); got != "123 NEEDS-CORRECTION ST\nARLINGTON, VA 22201" {
+		t.Fatalf("address after approval = %q, want canonical normalized address", got)
+	}
+	if !m.recipientAddressValidationReady() {
+		t.Fatal("canonicalized address should remain ready for mail")
+	}
+	if view := m.View(); !strings.Contains(view, "Addr: 123 NEEDS-CORRECTION ST") || !strings.Contains(view, "enter review") {
+		t.Fatalf("preview should rerender with canonical address and unlock review: %q", view)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyEnter))
+	if m.sendReview.Preview.DisplayAddressBlock() != "123 NEEDS-CORRECTION ST\nARLINGTON, VA 22201" {
+		t.Fatalf("review address = %q, want canonical normalized address", m.sendReview.Preview.DisplayAddressBlock())
+	}
+}
+
+func TestPassiveAddressValidationReviewDoesNotCallProvider(t *testing.T) {
+	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
+	m := newAddressValidationTestModelWithProvider(t, provider)
+	fillCompleteDraft(m)
+	m.step = stepBody
+	m.body.Focus()
+
+	cmd := updateForTest(t, m, controlKey(tea.KeyCtrlN))
+	updateForTest(t, m, runCmdForTest(t, cmd))
+	if provider.calls != 0 {
+		t.Fatalf("preview refresh provider calls = %d, want 0", provider.calls)
+	}
+
+	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, runeKey('v'))))
+	if provider.calls != 1 {
+		t.Fatalf("explicit validation provider calls = %d, want 1", provider.calls)
+	}
+	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, runeKey('y'))))
+	if provider.calls != 1 {
+		t.Fatalf("approval provider calls = %d, want still 1", provider.calls)
 	}
 }
 
@@ -2045,6 +2095,10 @@ func newTestModel() *Model {
 }
 
 func newAddressValidationTestModel(t *testing.T) *Model {
+	return newAddressValidationTestModelWithProvider(t, nil)
+}
+
+func newAddressValidationTestModelWithProvider(t *testing.T, provider addressvalidation.AddressValidationProvider) *Model {
 	t.Helper()
 	store := memory.NewStore()
 	user, err := store.CreateUser(context.Background())
@@ -2054,7 +2108,7 @@ func newAddressValidationTestModel(t *testing.T) *Model {
 	return newModel(
 		lipgloss.DefaultRenderer(),
 		WithSessionIdentity(app.SessionIdentity{User: user}),
-		WithAddressValidationService(app.NewAddressValidationService(store, nil)),
+		WithAddressValidationService(app.NewAddressValidationService(store, provider)),
 	)
 }
 
@@ -2179,6 +2233,26 @@ type retryTuiCheckoutProvider struct {
 	calls       int
 	successURLs []string
 	cancelURLs  []string
+}
+
+type countingTUIAddressProvider struct {
+	delegate addressvalidation.AddressValidationProvider
+	calls    int
+}
+
+func (p *countingTUIAddressProvider) ProviderName() string {
+	if p.delegate == nil {
+		return addressvalidation.ProviderFake
+	}
+	return p.delegate.ProviderName()
+}
+
+func (p *countingTUIAddressProvider) ValidateAddress(ctx context.Context, request addressvalidation.ValidationRequest) (addressvalidation.ValidationResult, error) {
+	p.calls++
+	if p.delegate == nil {
+		p.delegate = addressvalidation.NewFakeProvider()
+	}
+	return p.delegate.ValidateAddress(ctx, request)
 }
 
 func (p *retryTuiCheckoutProvider) CreatePaymentIntent(_ context.Context, request app.PaymentIntentRequest) (app.PaymentIntent, error) {

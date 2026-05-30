@@ -267,11 +267,15 @@ func (s *CheckoutService) requireRecipientAddressValidation(ctx context.Context,
 	if s.addressValidation == nil {
 		return AddressValidationGateView{}, nil
 	}
-	return s.addressValidation.CheckAndRequireApprovedAddress(ctx, AddressValidationInput{
+	input := AddressValidationInput{
 		UserID:  userID,
 		Purpose: domain.AddressValidationPurposeRecipient,
 		Name:    letter.ToName,
 		Address: letter.ToAddress,
 		Country: "US",
-	})
+	}
+	if letter.RecipientAddressValidationID != "" {
+		return s.addressValidation.CheckAndRequireApprovedAddressValidation(ctx, input, letter.RecipientAddressValidationID)
+	}
+	return s.addressValidation.CheckAndRequireApprovedAddress(ctx, input)
 }

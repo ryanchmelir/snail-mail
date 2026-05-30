@@ -524,7 +524,7 @@ Slice A4: TUI validation review and approval.
   real provider request. Real validation is triggered by an intentional
   user/operator action such as `v validate address`.
 
-Slice A5: address correction canonicalization design.
+Slice A5: address correction canonicalization.
 
 - Accepted the principal direction that approved provider-normalized
   corrections become the canonical mailed/rendered address, not just support
@@ -538,10 +538,11 @@ Slice A5: address correction canonicalization design.
   payment preview, stale artifact/payment fail-closed behavior, fulfillment
   against the same canonical address, and durable preservation of entered and
   normalized forms.
-- Kept the slice design-only. The implementation boundary is explicit: future
-  code must derive approved canonical address data from validation snapshots,
-  update TUI draft input on approval, compare gates against canonical address
-  data, and preserve the no-background-provider-call cost contract.
+- Implemented the canonical boundary: approved recipient validations derive
+  canonical name/address fields, TUI approval applies those values to the draft
+  before payment review, checkout gates require canonical render input, and
+  fulfillment rechecks exact recipient validation IDs plus rendered artifact
+  agreement before provider submission.
 
 Slice 7H: operator checklist for order/payment-attempt backfill rollout.
 
@@ -630,11 +631,11 @@ false promises:
   detail view. Account footers stay local and hide repeated global `w write` /
   `q quit` labels while preserving those shortcuts.
 - Address validation: fake and Lob provider adapters, persisted snapshots,
-  app-layer checkout/fulfillment gates, and the recipient TUI
-  validation/approval preview path exist. Remaining product gaps are
-  implementation of approved correction canonicalization, return-address/account
-  validation UX, cost/usage observability, address autocomplete as a separate
-  paid-product decision, and broader live-send verification.
+  app-layer checkout/fulfillment gates, recipient TUI validation/approval, and
+  approved correction canonicalization exist. Remaining product gaps are
+  return-address/account validation UX, cost/usage observability, address
+  autocomplete as a separate paid-product decision, and broader live-send
+  verification.
 - Checkout/payment navigation: Checkout is not a true top-level tab. Payment is
   contextual to a completed draft, active payment attempt, or relevant Account
   order. Ambient `c checkout` behavior has been removed from the TUI nav and
@@ -708,9 +709,6 @@ Current downstream role split:
   do not add storage or provider calls to the TUI.
 - Extend address validation UI beyond the recipient preview path: return
   address/account approval still needs a first-class settings flow.
-- Implement address correction canonicalization so approved normalized
-  corrections update the draft/letter address used for preview, rendering,
-  payment audit, and fulfillment before live mail.
 - Preserve the address-validation cost contract: real Lob validation must stay
   explicit, snapshot-backed, and observable; do not add background validation or
   autocomplete without product approval on cost and UX.
