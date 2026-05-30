@@ -58,6 +58,9 @@ external reconciliation, an operator-facing command can use it to either:
   for a deliberate retry
 - mark the submission `failed` with a reconciliation message
 
+`cmd/snailmail-admin fulfillment unknown release-retry` requires
+`--confirm-no-provider-mail` before it can move a row back to `pending`.
+
 See `docs/fulfillment-unknown-recovery.md` for the design note and non-goals.
 
 ## Live Send Safety

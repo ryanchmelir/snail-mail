@@ -134,6 +134,8 @@
   exponential backoff policy.
 - Added an app-layer `submission_unknown` recovery boundary for
   post-reconciliation retry release or manual failure.
+- Added `cmd/snailmail-admin fulfillment unknown` commands to list unknown
+  submissions, release a reconciled unknown for retry, or mark it failed.
 - Added `docs/fulfillment-worker-operations.md` to define lease behavior,
   retry scheduling, and provider-reconciliation-first handling for
   `submission_unknown`.
@@ -250,6 +252,8 @@
 - Changed fulfillment workers to validate provider submit config before
   claiming rows, and clarified `attempt_count` as claimed worker submission
   attempts rather than provider webhook updates.
+- Changed unknown-submission retry release to require an explicit
+  `--confirm-no-provider-mail` operator confirmation in the admin command.
 
 ### Fixed
 
