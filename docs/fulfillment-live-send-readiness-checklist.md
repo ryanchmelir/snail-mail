@@ -13,9 +13,10 @@ Known blockers:
 
 - Lob test-mode fulfillment verification has passed against Lob's real test
   API, but test mode proves request shape only.
-- Address validation foundation, Lob verification, and app-layer gates exist,
-  but the TUI correction/approval flow and live-send operator run need final
-  verification on the exact release commit.
+- Address validation foundation, Lob verification, app-layer gates, and the
+  recipient TUI correction/approval flow exist, but return-address validation UX
+  and the live-send operator run need final verification on the exact release
+  commit.
 - Alert delivery is structured logs only; routed alerts need either a real sink
   or an explicit written operational exception.
 - Principal/product approval for live mail has not been granted.

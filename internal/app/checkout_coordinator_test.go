@@ -244,7 +244,7 @@ func TestCheckoutServiceWithCoordinatorRequiresApprovedRecipientAddress(t *testi
 	if err != nil {
 		t.Fatalf("validate recipient: %v", err)
 	}
-	validation, err = validationService.ApproveAddressValidation(ctx, validation.ID)
+	validation, err = validationService.ApproveAddressValidation(ctx, user.ID, validation.ID)
 	if err != nil {
 		t.Fatalf("approve recipient: %v", err)
 	}

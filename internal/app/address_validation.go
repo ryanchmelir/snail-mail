@@ -65,6 +65,47 @@ type AddressValidationGateView struct {
 	NormalizedAddress  domain.Address
 }
 
+type AddressValidationReviewState string
+
+const (
+	AddressValidationReviewUnknown       AddressValidationReviewState = "unknown"
+	AddressValidationReviewReady         AddressValidationReviewState = "ready"
+	AddressValidationReviewNeedsReview   AddressValidationReviewState = "needs_review"
+	AddressValidationReviewNeedsValidate AddressValidationReviewState = "needs_validate"
+	AddressValidationReviewBlocked       AddressValidationReviewState = "blocked"
+)
+
+type AddressValidationReviewAction string
+
+const (
+	AddressValidationActionNone     AddressValidationReviewAction = "none"
+	AddressValidationActionValidate AddressValidationReviewAction = "validate"
+	AddressValidationActionApprove  AddressValidationReviewAction = "approve"
+	AddressValidationActionEdit     AddressValidationReviewAction = "edit"
+)
+
+type AddressValidationReview struct {
+	Purpose            domain.AddressValidationPurpose
+	InputName          string
+	InputAddress       domain.Address
+	Country            string
+	ValidationID       domain.AddressValidationID
+	Status             domain.AddressValidationStatus
+	CorrectionRequired domain.AddressValidationCorrection
+	Approved           bool
+	Ready              bool
+	Reason             AddressValidationGateReason
+	State              AddressValidationReviewState
+	PrimaryAction      AddressValidationReviewAction
+	CanValidate        bool
+	CanApprove         bool
+	CanEdit            bool
+	CanUseForMail      bool
+	Message            string
+	NormalizedName     string
+	NormalizedAddress  domain.Address
+}
+
 type AddressValidationService struct {
 	store    storage.Store
 	provider validationprovider.AddressValidationProvider
@@ -136,11 +177,42 @@ func (s *AddressValidationService) ValidateAddress(ctx context.Context, input Ad
 	return s.store.CreateAddressValidation(ctx, validation)
 }
 
-func (s *AddressValidationService) ApproveAddressValidation(ctx context.Context, id domain.AddressValidationID) (domain.AddressValidation, error) {
-	if s.store == nil || id == "" {
+func (s *AddressValidationService) ApproveAddressValidation(ctx context.Context, userID domain.UserID, id domain.AddressValidationID) (domain.AddressValidation, error) {
+	if s.store == nil || userID == "" || id == "" {
 		return domain.AddressValidation{}, storage.ErrInvalidArgument
 	}
+	validation, err := s.store.GetAddressValidation(ctx, id)
+	if err != nil {
+		return domain.AddressValidation{}, err
+	}
+	if validation.UserID != userID {
+		return domain.AddressValidation{}, storage.ErrNotFound
+	}
 	return s.store.ApproveAddressValidation(ctx, id)
+}
+
+func (s *AddressValidationService) ReviewAddressValidation(ctx context.Context, input AddressValidationInput) (AddressValidationReview, error) {
+	view, err := s.CheckApprovedAddress(ctx, input)
+	if err != nil {
+		return AddressValidationReview{}, err
+	}
+	return addressValidationReviewFromGateView(view), nil
+}
+
+func (s *AddressValidationService) ValidateAddressForReview(ctx context.Context, input AddressValidationInput) (AddressValidationReview, error) {
+	validation, err := s.ValidateAddress(ctx, input)
+	if err != nil {
+		return AddressValidationReview{}, err
+	}
+	return addressValidationReviewFromSnapshot(validation), nil
+}
+
+func (s *AddressValidationService) ApproveAddressValidationForReview(ctx context.Context, userID domain.UserID, id domain.AddressValidationID) (AddressValidationReview, error) {
+	validation, err := s.ApproveAddressValidation(ctx, userID, id)
+	if err != nil {
+		return AddressValidationReview{}, err
+	}
+	return addressValidationReviewFromSnapshot(validation), nil
 }
 
 func (s *AddressValidationService) CheckApprovedAddress(ctx context.Context, input AddressValidationInput) (AddressValidationGateView, error) {
@@ -277,6 +349,77 @@ func addressValidationGateViewFromSnapshot(input AddressValidationInput, validat
 		view.Reason = AddressValidationGateProviderUnavailable
 	}
 	return view
+}
+
+func addressValidationReviewFromSnapshot(validation domain.AddressValidation) AddressValidationReview {
+	view := addressValidationGateViewFromSnapshot(AddressValidationInput{
+		UserID:  validation.UserID,
+		Purpose: validation.Purpose,
+		Name:    validation.InputName,
+		Address: validation.InputAddress,
+		Country: validation.Country,
+	}, validation)
+	return addressValidationReviewFromGateView(view)
+}
+
+func addressValidationReviewFromGateView(view AddressValidationGateView) AddressValidationReview {
+	review := AddressValidationReview{
+		Purpose:            view.Purpose,
+		InputName:          view.RequiredName,
+		InputAddress:       view.RequiredAddress,
+		Country:            view.Country,
+		ValidationID:       view.ValidationID,
+		Status:             view.Status,
+		CorrectionRequired: view.CorrectionRequired,
+		Approved:           view.Approved,
+		Ready:              view.Ready,
+		Reason:             view.Reason,
+		CanUseForMail:      view.Ready,
+		NormalizedName:     view.NormalizedName,
+		NormalizedAddress:  view.NormalizedAddress,
+	}
+
+	switch view.Reason {
+	case AddressValidationGateOK:
+		review.State = AddressValidationReviewReady
+		review.PrimaryAction = AddressValidationActionNone
+		review.Message = "address approved"
+	case AddressValidationGateMissing:
+		review.State = AddressValidationReviewNeedsValidate
+		review.PrimaryAction = AddressValidationActionValidate
+		review.CanValidate = true
+		review.Message = "validate address before payment"
+	case AddressValidationGateStale:
+		review.State = AddressValidationReviewNeedsValidate
+		review.PrimaryAction = AddressValidationActionValidate
+		review.CanValidate = true
+		review.Message = "address changed; validate again"
+	case AddressValidationGateUnapproved:
+		review.State = AddressValidationReviewNeedsReview
+		review.PrimaryAction = AddressValidationActionApprove
+		review.CanApprove = true
+		if view.Status == domain.AddressValidationNeedsCorrection {
+			review.Message = "review suggested correction"
+		} else {
+			review.Message = "approve validated address"
+		}
+	case AddressValidationGateUndeliverable:
+		review.State = AddressValidationReviewBlocked
+		review.PrimaryAction = AddressValidationActionEdit
+		review.CanEdit = true
+		review.Message = "address is undeliverable; edit before payment"
+	case AddressValidationGateProviderUnavailable:
+		review.State = AddressValidationReviewBlocked
+		review.PrimaryAction = AddressValidationActionValidate
+		review.CanValidate = true
+		review.Message = "address validation unavailable; try again"
+	default:
+		review.State = AddressValidationReviewUnknown
+		review.PrimaryAction = AddressValidationActionValidate
+		review.CanValidate = true
+		review.Message = "validate address before payment"
+	}
+	return review
 }
 
 func addressValidationMatchesInput(validation domain.AddressValidation, input AddressValidationInput) bool {
