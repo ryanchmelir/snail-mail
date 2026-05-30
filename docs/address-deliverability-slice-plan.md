@@ -143,9 +143,7 @@ Correction reasons are provider-independent: `none`, `missing_unit`,
 correction metadata must not turn a result into `deliverable`.
 
 The A1 fake provider is deterministic and intended for local/service tests. It
-does not prove real USPS deliverability. The `lob` runtime provider value is
-reserved for Slice A2 and intentionally fails configuration until the adapter is
-implemented behind the same `internal/address` interface.
+does not prove real USPS deliverability.
 
 ## Slice A2: Lob Provider
 
@@ -179,6 +177,35 @@ Acceptance:
 - Test-mode behavior is documented as request/shape verification only.
 - The adapter can be swapped for another provider without changing TUI or
   checkout code.
+
+### A2 Implementation Notes
+
+The Lob adapter lives behind `internal/address.AddressValidationProvider` and
+uses the US verification endpoint. Runtime selection is
+`SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=fake|lob`; `lob` requires `LOB_API_KEY`
+and accepts optional `LOB_API_BASE_URL` for local test servers.
+
+Local mapping:
+
+```text
+deliverable                  -> deliverable / none
+deliverable_missing_unit     -> needs_correction / missing_unit
+deliverable_incorrect_unit   -> needs_correction / incorrect_unit
+deliverable_unnecessary_unit -> needs_correction / unnecessary_unit
+undeliverable                -> undeliverable / unknown
+unknown Lob value            -> provider_unavailable / unknown
+HTTP/network/provider error  -> provider_unavailable through app snapshot
+```
+
+The adapter stores Lob's `deliverability` value as provider metadata while
+returning only provider-independent statuses to app callers. HTTP error bodies
+are not surfaced in errors because provider payloads can contain address data.
+
+Lob test API keys do not perform full real-world address correction or
+standardization. Per Lob's docs, test-mode requests validate required fields and
+return meaningful dummy responses only for documented test inputs. Treat local
+or operator test-mode checks as request-shape verification, not proof that an
+ordinary production address is deliverable.
 
 ## Slice A3: Product Gating
 
