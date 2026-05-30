@@ -112,6 +112,21 @@ and the environment is not production-like. Any deployed preview, staging, or
 production environment should set a unique secret before creating checkout
 links.
 
+`SNAILMAIL_PAYMENT_READ_MODEL` controls the app/API payment status reader.
+Supported values:
+
+```text
+legacy
+order_attempt
+```
+
+The default is `legacy`, which reads from `payment_intents`. `order_attempt`
+enables the first `MailOrder` / `PaymentAttempt` reader behind the same
+TUI/API read model shape. Do not set `order_attempt` in a deployed environment
+until the backfill dry-run, parity audit, staging shadow mode, and flip
+criteria in `docs/payment-read-model-flip-plan-2026-05-30.md` have been
+reviewed and accepted.
+
 ## Core Domain Addition
 
 Add a `CheckoutLink` domain concept. It is a first-party access token for an

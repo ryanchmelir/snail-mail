@@ -2,11 +2,13 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
 
 	"github.com/ryanchmelir/snail-mail/internal/domain"
+	"github.com/ryanchmelir/snail-mail/internal/storage"
 	"github.com/ryanchmelir/snail-mail/internal/storage/memory"
 )
 
@@ -319,5 +321,261 @@ func TestPaymentStatusServiceBuildsRetryAttemptHistory(t *testing.T) {
 	}
 	if retryView.AttemptHistory.Attempts[0].State != CheckoutAttemptSuperseded {
 		t.Fatalf("first history attempt state = %q, want superseded", retryView.AttemptHistory.Attempts[0].State)
+	}
+}
+
+func TestPaymentStatusServiceOrderAttemptReadModelParity(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		setup      func(*testing.T, context.Context, *memory.Store, *CheckoutService, domain.User) []domain.PaymentIntentID
+		expectOpen bool
+	}{
+		{
+			name: "open",
+			setup: func(t *testing.T, ctx context.Context, _ *memory.Store, checkout *CheckoutService, user domain.User) []domain.PaymentIntentID {
+				review := createParityCheckout(t, ctx, checkout, user.ID, "checkout-parity-open", "Open checkout parity.")
+				return []domain.PaymentIntentID{review.StoredPaymentIntent.ID}
+			},
+			expectOpen: true,
+		},
+		{
+			name: "paid",
+			setup: func(t *testing.T, ctx context.Context, store *memory.Store, checkout *CheckoutService, user domain.User) []domain.PaymentIntentID {
+				review := createParityCheckout(t, ctx, checkout, user.ID, "checkout-parity-paid", "Paid checkout parity.")
+				updated := updateParityPaymentStatus(t, ctx, store, review.StoredPaymentIntent.ID, domain.PaymentIntentSucceeded)
+				return []domain.PaymentIntentID{updated.ID}
+			},
+		},
+		{
+			name: "failed",
+			setup: func(t *testing.T, ctx context.Context, store *memory.Store, checkout *CheckoutService, user domain.User) []domain.PaymentIntentID {
+				review := createParityCheckout(t, ctx, checkout, user.ID, "checkout-parity-failed", "Failed checkout parity.")
+				updated := updateParityPaymentStatus(t, ctx, store, review.StoredPaymentIntent.ID, domain.PaymentIntentFailed)
+				return []domain.PaymentIntentID{updated.ID}
+			},
+		},
+		{
+			name: "canceled",
+			setup: func(t *testing.T, ctx context.Context, store *memory.Store, checkout *CheckoutService, user domain.User) []domain.PaymentIntentID {
+				review := createParityCheckout(t, ctx, checkout, user.ID, "checkout-parity-canceled", "Canceled checkout parity.")
+				updated := updateParityPaymentStatus(t, ctx, store, review.StoredPaymentIntent.ID, domain.PaymentIntentCanceled)
+				return []domain.PaymentIntentID{updated.ID}
+			},
+		},
+		{
+			name: "expired",
+			setup: func(t *testing.T, ctx context.Context, store *memory.Store, checkout *CheckoutService, user domain.User) []domain.PaymentIntentID {
+				review := createParityCheckout(t, ctx, checkout, user.ID, "checkout-parity-expired", "Expired checkout parity.")
+				link, err := store.GetCheckoutLinkByPaymentIntent(ctx, review.StoredPaymentIntent.ID)
+				if err != nil {
+					t.Fatalf("get checkout link: %v", err)
+				}
+				if _, err := store.UpdateCheckoutLinkProviderSession(ctx, link.ID, link.ProviderCheckoutSessionID, time.Now().UTC().Add(-time.Hour)); err != nil {
+					t.Fatalf("expire checkout link: %v", err)
+				}
+				return []domain.PaymentIntentID{review.StoredPaymentIntent.ID}
+			},
+		},
+		{
+			name: "retry_superseded",
+			setup: func(t *testing.T, ctx context.Context, store *memory.Store, checkout *CheckoutService, user domain.User) []domain.PaymentIntentID {
+				first := createParityCheckout(t, ctx, checkout, user.ID, "checkout-parity-retry", "Retry checkout parity.")
+				updateParityPaymentStatus(t, ctx, store, first.StoredPaymentIntent.ID, domain.PaymentIntentCanceled)
+				retry, err := checkout.RetryPaymentIntentForUser(ctx, user.ID, first.StoredPaymentIntent.ID)
+				if err != nil {
+					t.Fatalf("retry checkout: %v", err)
+				}
+				return []domain.PaymentIntentID{first.StoredPaymentIntent.ID, retry.StoredPaymentIntent.ID}
+			},
+			expectOpen: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			store, checkoutLinks, checkout, user := newPaymentStatusParityHarness(t, ctx)
+			paymentIDs := tc.setup(t, ctx, store, checkout, user)
+			legacy := NewPaymentStatusServiceWithCheckoutLinks(store, checkoutLinks)
+			orderAttempt := NewPaymentStatusServiceWithCheckoutLinks(store, checkoutLinks).
+				WithReadModel(PaymentReadModelOrderAttempt)
+
+			for _, paymentID := range paymentIDs {
+				legacyView, err := legacy.GetPayment(ctx, paymentID)
+				if err != nil {
+					t.Fatalf("legacy get payment %s: %v", paymentID, err)
+				}
+				orderView, err := orderAttempt.GetPayment(ctx, paymentID)
+				if err != nil {
+					t.Fatalf("order attempt get payment %s: %v", paymentID, err)
+				}
+				assertPaymentStatusParity(t, legacyView, orderView)
+			}
+
+			legacyList, err := legacy.ListPayments(ctx, user.ID)
+			if err != nil {
+				t.Fatalf("legacy list payments: %v", err)
+			}
+			orderList, err := orderAttempt.ListPayments(ctx, user.ID)
+			if err != nil {
+				t.Fatalf("order attempt list payments: %v", err)
+			}
+			assertPaymentStatusListParity(t, legacyList, orderList)
+
+			legacyOpen, legacyErr := legacy.GetLatestOpenPayment(ctx, user.ID)
+			orderOpen, orderErr := orderAttempt.GetLatestOpenPayment(ctx, user.ID)
+			if tc.expectOpen {
+				if legacyErr != nil || orderErr != nil {
+					t.Fatalf("latest open errors legacy/order = %v/%v", legacyErr, orderErr)
+				}
+				assertPaymentStatusParity(t, legacyOpen, orderOpen)
+				return
+			}
+			if !errors.Is(legacyErr, storage.ErrNotFound) || !errors.Is(orderErr, storage.ErrNotFound) {
+				t.Fatalf("latest open errors legacy/order = %v/%v, want not found", legacyErr, orderErr)
+			}
+		})
+	}
+}
+
+func newPaymentStatusParityHarness(t *testing.T, ctx context.Context) (*memory.Store, *CheckoutLinkService, *CheckoutService, domain.User) {
+	t.Helper()
+	store := memory.NewStore()
+	var nonce int
+	checkoutLinks := NewCheckoutLinkService(store, CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			nonce++
+			return fmt.Sprintf("payment-status-parity-nonce-%d", nonce), nil
+		},
+	})
+	provider := &coordinatorProvider{ids: []string{"cs_test_parity_first", "cs_test_parity_retry"}}
+	checkout := NewPersistentCheckoutService(store, DefaultPricingPolicy(), NewFakePaymentProvider()).
+		WithCheckoutCoordinator(NewCheckoutCoordinator(store, DefaultPricingPolicy(), provider, checkoutLinks, PaymentProviderStripe))
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	return store, checkoutLinks, checkout, user
+}
+
+func createParityCheckout(t *testing.T, ctx context.Context, checkout *CheckoutService, userID domain.UserID, idempotencyKey string, body string) CheckoutReview {
+	t.Helper()
+	review, err := checkout.CreatePaymentIntentForUser(ctx, userID, idempotencyKey, DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 Main St",
+		Body:     body,
+	})
+	if err != nil {
+		t.Fatalf("create checkout: %v", err)
+	}
+	return review
+}
+
+func updateParityPaymentStatus(t *testing.T, ctx context.Context, store *memory.Store, id domain.PaymentIntentID, status domain.PaymentIntentStatus) domain.PaymentIntent {
+	t.Helper()
+	updated, err := store.UpdatePaymentIntentStatus(ctx, id, status)
+	if err != nil {
+		t.Fatalf("update payment status: %v", err)
+	}
+	if _, _, err := syncPaymentAttemptForIntent(ctx, store, updated, paymentAttemptSyncOptions{}); err != nil {
+		t.Fatalf("sync payment attempt: %v", err)
+	}
+	return updated
+}
+
+func assertPaymentStatusListParity(t *testing.T, legacy []PaymentStatusView, orderAttempt []PaymentStatusView) {
+	t.Helper()
+	if len(orderAttempt) != len(legacy) {
+		t.Fatalf("list length = %d, want %d", len(orderAttempt), len(legacy))
+	}
+	for i := range legacy {
+		assertPaymentStatusParity(t, legacy[i], orderAttempt[i])
+	}
+}
+
+func assertPaymentStatusParity(t *testing.T, legacy PaymentStatusView, orderAttempt PaymentStatusView) {
+	t.Helper()
+	if orderAttempt.OrderID == "" {
+		t.Fatalf("order attempt view missing order id for payment %s", orderAttempt.PaymentIntent.ID)
+	}
+	if orderAttempt.AttemptID == "" {
+		t.Fatalf("order attempt view missing attempt id for payment %s", orderAttempt.PaymentIntent.ID)
+	}
+	if legacy.PaymentIntent.ID != orderAttempt.PaymentIntent.ID {
+		t.Fatalf("payment intent id = %s, want %s", orderAttempt.PaymentIntent.ID, legacy.PaymentIntent.ID)
+	}
+	if legacy.Letter.ID != orderAttempt.Letter.ID {
+		t.Fatalf("letter id = %s, want %s", orderAttempt.Letter.ID, legacy.Letter.ID)
+	}
+	if legacy.State != orderAttempt.State ||
+		legacy.Paid != orderAttempt.Paid ||
+		legacy.Retryable != orderAttempt.Retryable ||
+		legacy.Refreshable != orderAttempt.Refreshable ||
+		legacy.ShortCheckoutURL != orderAttempt.ShortCheckoutURL ||
+		legacy.RawProviderURL != orderAttempt.RawProviderURL {
+		t.Fatalf("view mismatch\nlegacy=%#v\norder=%#v", legacy, orderAttempt)
+	}
+	assertCheckoutPresentationParity(t, legacy.Presentation, orderAttempt.Presentation)
+	assertCheckoutAttemptParity(t, legacy.Attempt, orderAttempt.Attempt)
+	assertCheckoutAttemptHistoryParity(t, legacy.AttemptHistory, orderAttempt.AttemptHistory)
+}
+
+func assertCheckoutPresentationParity(t *testing.T, legacy CheckoutPresentation, orderAttempt CheckoutPresentation) {
+	t.Helper()
+	if legacy.PaymentIntentID != orderAttempt.PaymentIntentID ||
+		legacy.Status != orderAttempt.Status ||
+		legacy.Amount != orderAttempt.Amount ||
+		legacy.ShortCheckoutURL != orderAttempt.ShortCheckoutURL ||
+		legacy.RawProviderURL != orderAttempt.RawProviderURL ||
+		legacy.CanRefresh != orderAttempt.CanRefresh ||
+		legacy.CanRetry != orderAttempt.CanRetry ||
+		!legacy.ExpiresAt.Equal(orderAttempt.ExpiresAt) {
+		t.Fatalf("presentation mismatch\nlegacy=%#v\norder=%#v", legacy, orderAttempt)
+	}
+}
+
+func assertCheckoutAttemptHistoryParity(t *testing.T, legacy CheckoutAttemptHistory, orderAttempt CheckoutAttemptHistory) {
+	t.Helper()
+	if legacy.LetterID != orderAttempt.LetterID ||
+		legacy.ArtifactID != orderAttempt.ArtifactID ||
+		legacy.AttemptCount != orderAttempt.AttemptCount ||
+		legacy.Paid != orderAttempt.Paid ||
+		legacy.PaidAttemptID != orderAttempt.PaidAttemptID ||
+		legacy.ActiveAttemptID != orderAttempt.ActiveAttemptID ||
+		legacy.RetryableAttemptID != orderAttempt.RetryableAttemptID ||
+		len(legacy.Attempts) != len(orderAttempt.Attempts) {
+		t.Fatalf("history mismatch\nlegacy=%#v\norder=%#v", legacy, orderAttempt)
+	}
+	assertCheckoutAttemptParity(t, legacy.Current, orderAttempt.Current)
+	assertCheckoutAttemptParity(t, legacy.Latest, orderAttempt.Latest)
+	for i := range legacy.Attempts {
+		assertCheckoutAttemptParity(t, legacy.Attempts[i], orderAttempt.Attempts[i])
+	}
+}
+
+func assertCheckoutAttemptParity(t *testing.T, legacy CheckoutAttemptView, orderAttempt CheckoutAttemptView) {
+	t.Helper()
+	if legacy.PaymentIntentID != orderAttempt.PaymentIntentID ||
+		legacy.LetterID != orderAttempt.LetterID ||
+		legacy.ArtifactID != orderAttempt.ArtifactID ||
+		legacy.AttemptNumber != orderAttempt.AttemptNumber ||
+		legacy.AttemptCount != orderAttempt.AttemptCount ||
+		legacy.State != orderAttempt.State ||
+		legacy.PaymentStatus != orderAttempt.PaymentStatus ||
+		legacy.ProviderStatus != orderAttempt.ProviderStatus ||
+		legacy.Amount != orderAttempt.Amount ||
+		legacy.ShortCheckoutURL != orderAttempt.ShortCheckoutURL ||
+		legacy.RawProviderURL != orderAttempt.RawProviderURL ||
+		!legacy.ExpiresAt.Equal(orderAttempt.ExpiresAt) ||
+		legacy.CheckoutLinkID != orderAttempt.CheckoutLinkID ||
+		legacy.CheckoutLinkStatus != orderAttempt.CheckoutLinkStatus ||
+		legacy.IsCurrent != orderAttempt.IsCurrent ||
+		legacy.IsLatest != orderAttempt.IsLatest ||
+		legacy.SupersededBy != orderAttempt.SupersededBy ||
+		legacy.CanRefresh != orderAttempt.CanRefresh ||
+		legacy.CanRetry != orderAttempt.CanRetry ||
+		legacy.Paid != orderAttempt.Paid {
+		t.Fatalf("attempt mismatch\nlegacy=%#v\norder=%#v", legacy, orderAttempt)
 	}
 }

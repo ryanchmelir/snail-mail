@@ -37,12 +37,18 @@ func main() {
 		log.Fatal(err)
 	}
 	checkoutLinkService := app.NewCheckoutLinkService(store.Store, checkoutLinkConfig)
+	paymentReadModel, paymentReadModelName, err := runtimecfg.PaymentReadModelFromEnv()
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("snail-mail payment read model: %s", paymentReadModelName)
 	srv := &http.Server{
 		Addr: addr,
 		Handler: api.NewHandler(store.Store, api.Options{
 			StripeWebhookSecret:          runtimecfg.String("STRIPE_WEBHOOK_SECRET", ""),
 			LobWebhookSecret:             runtimecfg.String("LOB_WEBHOOK_SECRET", ""),
 			CheckoutLinks:                checkoutLinkService,
+			PaymentReadModel:             paymentReadModel,
 			FulfillmentAlertWebhookToken: runtimecfg.String("SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TOKEN", ""),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,

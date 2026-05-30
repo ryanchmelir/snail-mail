@@ -4,6 +4,11 @@
 
 ### Added
 
+- Added the first opt-in order/attempt-backed payment status reader behind
+  `SNAILMAIL_PAYMENT_READ_MODEL=order_attempt`, while keeping legacy
+  `payment_intents` reads as the default. Parity tests now compare legacy and
+  order/attempt readers for open, paid, failed, canceled, expired, retry, and
+  superseded checkout states.
 - Added `docs/payment-read-model-flip-plan-2026-05-30.md` to define the
   controlled Web Checkout payment read-model flip plan: staging proof evidence,
   remaining legacy `payment_intents` dependencies, target `MailOrder` /

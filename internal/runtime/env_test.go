@@ -178,6 +178,42 @@ func TestPaymentProviderFromEnvRequiresStripeSecret(t *testing.T) {
 	}
 }
 
+func TestPaymentReadModelFromEnvDefaultsToLegacy(t *testing.T) {
+	t.Setenv("SNAILMAIL_PAYMENT_READ_MODEL", "")
+
+	readModel, name, err := PaymentReadModelFromEnv()
+	if err != nil {
+		t.Fatalf("payment read model: %v", err)
+	}
+	if readModel != app.PaymentReadModelLegacy || name != "legacy" {
+		t.Fatalf("read model = %q/%q, want legacy", readModel, name)
+	}
+}
+
+func TestPaymentReadModelFromEnvBuildsOrderAttemptReader(t *testing.T) {
+	t.Setenv("SNAILMAIL_PAYMENT_READ_MODEL", "order_attempt")
+
+	readModel, name, err := PaymentReadModelFromEnv()
+	if err != nil {
+		t.Fatalf("payment read model: %v", err)
+	}
+	if readModel != app.PaymentReadModelOrderAttempt || name != "order_attempt" {
+		t.Fatalf("read model = %q/%q, want order_attempt", readModel, name)
+	}
+}
+
+func TestPaymentReadModelFromEnvRejectsUnknownValue(t *testing.T) {
+	t.Setenv("SNAILMAIL_PAYMENT_READ_MODEL", "mailbox")
+
+	_, _, err := PaymentReadModelFromEnv()
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if err.Error() != `unknown SNAILMAIL_PAYMENT_READ_MODEL "mailbox"` {
+		t.Fatalf("error = %v", err)
+	}
+}
+
 func TestFulfillmentProviderFromEnvDefaultsToFake(t *testing.T) {
 	t.Setenv("SNAILMAIL_FULFILLMENT_PROVIDER", "")
 	t.Setenv("LOB_API_KEY", "")
