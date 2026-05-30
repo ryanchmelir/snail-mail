@@ -642,6 +642,20 @@ Slice A9: validation cost launch posture.
   failed.
 - Autocomplete remains explicitly out of scope.
 
+Slice A10: address validation cost/reuse launch readiness audit.
+
+- Added `docs/address-validation-cost-reuse-readiness-audit-2026-05-30.md`
+  against `main` at `108cf05`.
+- The audit confirms saved-recipient validation reuse, return-address
+  validation posture, explicit provider-spending paths, non-spending reuse/read
+  paths, cache/staleness rules, and the staged/production switch checklist for
+  `SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=lob`.
+- The audit found no provider-call path that would spend Lob AV requests from
+  autosave, reconnect, passive preview, account rendering, checkout,
+  fulfillment, polling, saved-recipient reuse, or usage reporting.
+- The remaining standalone verification follow-up is still the real Postgres
+  store contract with `SNAILMAIL_TEST_DATABASE_URL`.
+
 Slice F-live-readiness-audit: recipient canonicalization review.
 
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against
