@@ -62,6 +62,9 @@ func runFulfillmentAdmin(ctx context.Context, args []string, stdout io.Writer, s
 		return nil
 	}
 	if args[0] != "unknown" {
+		if args[0] == "submissions" {
+			return runFulfillmentSubmissionsAdmin(ctx, args[1:], stdout, stderr, openStore)
+		}
 		writeFulfillmentUsage(stderr)
 		return fmt.Errorf("unknown fulfillment command %q", args[0])
 	}
@@ -79,6 +82,24 @@ func runFulfillmentAdmin(ctx context.Context, args []string, stdout io.Writer, s
 	default:
 		writeUnknownUsage(stderr)
 		return fmt.Errorf("unknown fulfillment unknown command %q", args[1])
+	}
+}
+
+func runFulfillmentSubmissionsAdmin(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
+	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+		writeSubmissionsUsage(stdout)
+		return nil
+	}
+	switch args[0] {
+	case "list":
+		return runSubmissionsList(ctx, args[1:], stdout, stderr, openStore)
+	case "detail":
+		return runSubmissionsDetail(ctx, args[1:], stdout, stderr, openStore)
+	case "inspect-provider":
+		return runSubmissionsInspectProvider(ctx, args[1:], stdout, stderr, openStore)
+	default:
+		writeSubmissionsUsage(stderr)
+		return fmt.Errorf("unknown fulfillment submissions command %q", args[0])
 	}
 }
 
@@ -123,6 +144,111 @@ func runUnknownList(ctx context.Context, args []string, stdout io.Writer, stderr
 		)
 	}
 	return tw.Flush()
+}
+
+func runSubmissionsList(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
+	fs := flag.NewFlagSet("snailmail-admin fulfillment submissions list", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	statusesRaw := fs.String("status", "pending,submission_unknown,failed", "comma-separated statuses")
+	limit := fs.Int("limit", 100, "maximum rows to print")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	statuses, err := parseSubmissionStatuses(*statusesRaw)
+	if err != nil {
+		return err
+	}
+
+	handle, err := openStore(ctx)
+	if err != nil {
+		return err
+	}
+	defer handle.Close()
+
+	submissions, err := handle.Store.ListFulfillmentSubmissionsByStatus(ctx, statuses, *limit)
+	if err != nil {
+		return err
+	}
+	if len(submissions) == 0 {
+		fmt.Fprintln(stdout, "no fulfillment submissions matched")
+		return nil
+	}
+	writeSubmissionsTable(stdout, submissions)
+	return nil
+}
+
+func runSubmissionsDetail(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
+	fs := flag.NewFlagSet("snailmail-admin fulfillment submissions detail", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	submissionID := fs.String("submission-id", "", "fulfillment submission id")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	id := domain.FulfillmentSubmissionID(strings.TrimSpace(*submissionID))
+	if id == "" {
+		return errors.New("--submission-id is required")
+	}
+
+	handle, err := openStore(ctx)
+	if err != nil {
+		return err
+	}
+	defer handle.Close()
+	submission, letter, err := loadSubmissionDetail(ctx, handle.Store, id)
+	if err != nil {
+		return err
+	}
+	writeSubmissionDetail(stdout, submission, letter)
+	return nil
+}
+
+func runSubmissionsInspectProvider(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
+	fs := flag.NewFlagSet("snailmail-admin fulfillment submissions inspect-provider", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	submissionID := fs.String("submission-id", "", "fulfillment submission id")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	id := domain.FulfillmentSubmissionID(strings.TrimSpace(*submissionID))
+	if id == "" {
+		return errors.New("--submission-id is required")
+	}
+
+	handle, err := openStore(ctx)
+	if err != nil {
+		return err
+	}
+	defer handle.Close()
+
+	submission, letter, err := loadSubmissionDetail(ctx, handle.Store, id)
+	if err != nil {
+		return err
+	}
+	provider, providerName, err := runtimecfg.FulfillmentProviderFromEnv()
+	if err != nil {
+		return err
+	}
+	if provider.ProviderName() != submission.Provider {
+		return fmt.Errorf("configured fulfillment provider %q cannot inspect submission provider %q; set SNAILMAIL_FULFILLMENT_PROVIDER=%s", providerName, submission.Provider, submission.Provider)
+	}
+	service := app.NewFulfillmentService(handle.Store, provider)
+	inspection, err := service.InspectProviderSubmission(ctx, id)
+	if err != nil {
+		return err
+	}
+	writeSubmissionDetail(stdout, submission, letter)
+	fmt.Fprintln(stdout)
+	writeProviderInspection(stdout, inspection)
+	return nil
 }
 
 func runUnknownRecovery(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener, action app.FulfillmentUnknownRecoveryAction) error {
@@ -191,11 +317,13 @@ func runUnknownRecovery(ctx context.Context, args []string, stdout io.Writer, st
 }
 
 func writeAdminUsage(w io.Writer) {
-	fmt.Fprintln(w, "usage: snailmail-admin fulfillment unknown <list|release-retry|mark-failed> [flags]")
+	fmt.Fprintln(w, "usage: snailmail-admin fulfillment <unknown|submissions> ...")
 }
 
 func writeFulfillmentUsage(w io.Writer) {
-	fmt.Fprintln(w, "usage: snailmail-admin fulfillment unknown <list|release-retry|mark-failed> [flags]")
+	fmt.Fprintln(w, "usage:")
+	fmt.Fprintln(w, "  snailmail-admin fulfillment unknown <list|release-retry|mark-failed> [flags]")
+	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions <list|detail|inspect-provider> [flags]")
 }
 
 func writeUnknownUsage(w io.Writer) {
@@ -203,6 +331,117 @@ func writeUnknownUsage(w io.Writer) {
 	fmt.Fprintln(w, "  snailmail-admin fulfillment unknown list [-limit N]")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment unknown release-retry --submission-id ID --confirm-no-provider-mail")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment unknown mark-failed --submission-id ID --message MESSAGE --confirm-reconciled")
+}
+
+func writeSubmissionsUsage(w io.Writer) {
+	fmt.Fprintln(w, "usage:")
+	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions list [-status pending,submission_unknown,failed] [-limit N]")
+	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions detail --submission-id ID")
+	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions inspect-provider --submission-id ID")
+}
+
+func parseSubmissionStatuses(raw string) ([]domain.FulfillmentSubmissionStatus, error) {
+	parts := strings.Split(raw, ",")
+	statuses := make([]domain.FulfillmentSubmissionStatus, 0, len(parts))
+	for _, part := range parts {
+		status := domain.FulfillmentSubmissionStatus(strings.TrimSpace(part))
+		if status == "" {
+			continue
+		}
+		if !status.Valid() {
+			return nil, fmt.Errorf("invalid fulfillment status %q", status)
+		}
+		statuses = append(statuses, status)
+	}
+	if len(statuses) == 0 {
+		return nil, errors.New("--status must include at least one status")
+	}
+	return statuses, nil
+}
+
+func loadSubmissionDetail(ctx context.Context, store storage.Store, id domain.FulfillmentSubmissionID) (domain.FulfillmentSubmission, domain.Letter, error) {
+	submission, err := store.GetFulfillmentSubmission(ctx, id)
+	if err != nil {
+		return domain.FulfillmentSubmission{}, domain.Letter{}, err
+	}
+	letter, err := store.GetLetter(ctx, submission.LetterID)
+	if err != nil {
+		return domain.FulfillmentSubmission{}, domain.Letter{}, err
+	}
+	return submission, letter, nil
+}
+
+func writeSubmissionsTable(w io.Writer, submissions []domain.FulfillmentSubmission) {
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "ID\tLETTER\tSTATUS\tPROVIDER\tPROVIDER_SUBMISSION\tATTEMPTS\tNEXT_ATTEMPT\tLEASE\tFAILURE")
+	for _, submission := range submissions {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\n",
+			submission.ID,
+			submission.LetterID,
+			submission.Status,
+			submission.Provider,
+			emptyDash(submission.ProviderSubmissionID),
+			submission.AttemptCount,
+			formatOptionalTime(submission.NextAttemptAt),
+			leaseSummary(submission),
+			emptyDash(submission.FailureCode),
+		)
+	}
+	_ = tw.Flush()
+}
+
+func writeSubmissionDetail(w io.Writer, submission domain.FulfillmentSubmission, letter domain.Letter) {
+	fmt.Fprintf(w, "submission_id: %s\n", submission.ID)
+	fmt.Fprintf(w, "letter_id: %s\n", submission.LetterID)
+	fmt.Fprintf(w, "letter_state: %s\n", letter.State)
+	fmt.Fprintf(w, "user_id: %s\n", submission.UserID)
+	fmt.Fprintf(w, "provider: %s\n", submission.Provider)
+	fmt.Fprintf(w, "provider_submission_id: %s\n", emptyDash(submission.ProviderSubmissionID))
+	fmt.Fprintf(w, "status: %s\n", submission.Status)
+	fmt.Fprintf(w, "attempt_count: %d\n", submission.AttemptCount)
+	fmt.Fprintf(w, "last_attempt_at: %s\n", formatOptionalTime(submission.LastAttemptAt))
+	fmt.Fprintf(w, "next_attempt_at: %s\n", formatOptionalTime(submission.NextAttemptAt))
+	fmt.Fprintf(w, "lease_owner: %s\n", emptyDash(submission.LeaseOwner))
+	fmt.Fprintf(w, "lease_expires_at: %s\n", formatOptionalTime(submission.LeaseExpiresAt))
+	fmt.Fprintf(w, "failure_code: %s\n", emptyDash(submission.FailureCode))
+	fmt.Fprintf(w, "failure_message: %s\n", emptyDash(submission.FailureMessage))
+	fmt.Fprintf(w, "idempotency_key: %s\n", submission.IdempotencyKey)
+	fmt.Fprintf(w, "operator_note: %s\n", operatorNote(submission))
+}
+
+func writeProviderInspection(w io.Writer, inspection app.FulfillmentProviderInspection) {
+	fmt.Fprintf(w, "provider_inspection_supported: %t\n", inspection.Supported)
+	fmt.Fprintf(w, "provider_inspection_provider: %s\n", emptyDash(inspection.Provider))
+	fmt.Fprintf(w, "provider_inspection_lookup_mode: %s\n", emptyDash(inspection.LookupMode))
+	fmt.Fprintf(w, "provider_inspection_found: %t\n", inspection.Found)
+	fmt.Fprintf(w, "provider_inspection_match_count: %d\n", inspection.MatchCount)
+	fmt.Fprintf(w, "provider_inspection_submission_id: %s\n", emptyDash(inspection.ProviderSubmissionID))
+	fmt.Fprintf(w, "provider_inspection_raw_status: %s\n", emptyDash(inspection.RawStatus))
+	fmt.Fprintf(w, "provider_inspection_status: %s\n", emptyDash(string(inspection.Status)))
+	fmt.Fprintf(w, "provider_inspection_checked_at: %s\n", emptyDash(inspection.CheckedAt))
+	fmt.Fprintf(w, "provider_inspection_message: %s\n", emptyDash(inspection.Message))
+}
+
+func operatorNote(submission domain.FulfillmentSubmission) string {
+	switch submission.Status {
+	case domain.FulfillmentStatusSubmissionUnknown:
+		if submission.ProviderSubmissionID == "" {
+			return "inspect provider by metadata before release-retry; release only after proving no provider mailpiece exists"
+		}
+		return "inspect provider by provider_submission_id; retry release is blocked while provider_submission_id is present"
+	case domain.FulfillmentStatusPending:
+		if submission.NextAttemptAt != nil {
+			return "pending retry is scheduled; worker will not claim until next_attempt_at"
+		}
+		if submission.LeaseOwner != "" {
+			return "pending submission is leased; repeated leases without progress need worker investigation"
+		}
+		return "pending submission is due for worker claim"
+	case domain.FulfillmentStatusFailed:
+		return "terminal failed submission; inspect failure fields and provider state before any manual remediation"
+	default:
+		return "no manual recovery action is defined for this status"
+	}
 }
 
 func emptyDash(value string) string {
@@ -218,4 +457,18 @@ func formatAdminTime(t time.Time) string {
 		return "-"
 	}
 	return t.UTC().Format(time.RFC3339)
+}
+
+func formatOptionalTime(t *time.Time) string {
+	if t == nil {
+		return "-"
+	}
+	return formatAdminTime(*t)
+}
+
+func leaseSummary(submission domain.FulfillmentSubmission) string {
+	if submission.LeaseOwner == "" {
+		return "-"
+	}
+	return submission.LeaseOwner + " until " + formatOptionalTime(submission.LeaseExpiresAt)
 }

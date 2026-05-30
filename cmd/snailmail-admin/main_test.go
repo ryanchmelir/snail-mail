@@ -34,6 +34,66 @@ func TestAdminFulfillmentUnknownList(t *testing.T) {
 	}
 }
 
+func TestAdminFulfillmentSubmissionsListAndDetail(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	unknown := createAdminUnknownSubmission(t, store, "")
+	pending := createAdminPendingSubmission(t, store)
+	failed := createAdminFailedSubmission(t, store)
+
+	var listOut bytes.Buffer
+	err := runAdmin(ctx, []string{"fulfillment", "submissions", "list"}, &listOut, ioDiscard(), testStoreOpener(store))
+	if err != nil {
+		t.Fatalf("run submissions list: %v", err)
+	}
+	text := listOut.String()
+	for _, id := range []domain.FulfillmentSubmissionID{unknown.ID, pending.ID, failed.ID} {
+		if !strings.Contains(text, string(id)) {
+			t.Fatalf("list output = %q, missing %s", text, id)
+		}
+	}
+	if !strings.Contains(text, "NEXT_ATTEMPT") || !strings.Contains(text, "LEASE") {
+		t.Fatalf("list output = %q, want operational columns", text)
+	}
+
+	var detailOut bytes.Buffer
+	err = runAdmin(ctx, []string{
+		"fulfillment", "submissions", "detail",
+		"--submission-id", string(unknown.ID),
+	}, &detailOut, ioDiscard(), testStoreOpener(store))
+	if err != nil {
+		t.Fatalf("run submissions detail: %v", err)
+	}
+	detail := detailOut.String()
+	if !strings.Contains(detail, "operator_note: inspect provider by metadata") ||
+		!strings.Contains(detail, "idempotency_key:") ||
+		!strings.Contains(detail, "failure_message: provider outcome unknown") {
+		t.Fatalf("detail output = %q", detail)
+	}
+}
+
+func TestAdminFulfillmentSubmissionsInspectProvider(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	unknown := createAdminUnknownSubmission(t, store, "ltr_fake_reconciled")
+	t.Setenv("SNAILMAIL_FULFILLMENT_PROVIDER", "")
+
+	var out bytes.Buffer
+	err := runAdmin(ctx, []string{
+		"fulfillment", "submissions", "inspect-provider",
+		"--submission-id", string(unknown.ID),
+	}, &out, ioDiscard(), testStoreOpener(store))
+	if err != nil {
+		t.Fatalf("run inspect provider: %v", err)
+	}
+	text := out.String()
+	if !strings.Contains(text, "provider_inspection_supported: true") ||
+		!strings.Contains(text, "provider_inspection_found: true") ||
+		!strings.Contains(text, "provider_inspection_lookup_mode: fake_local") {
+		t.Fatalf("inspect output = %q", text)
+	}
+}
+
 func TestAdminUnknownReleaseRetryRequiresNoProviderMailConfirmation(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
@@ -168,6 +228,19 @@ func createAdminPendingSubmission(t *testing.T, store storage.Store) domain.Fulf
 	created, err := store.CreateFulfillmentSubmission(context.Background(), submission)
 	if err != nil {
 		t.Fatalf("create pending fulfillment submission: %v", err)
+	}
+	return created
+}
+
+func createAdminFailedSubmission(t *testing.T, store storage.Store) domain.FulfillmentSubmission {
+	t.Helper()
+	submission := createAdminFulfillmentSubmission(t, store, "fulfill-failed")
+	submission.Status = domain.FulfillmentStatusFailed
+	submission.FailureCode = "provider_error"
+	submission.FailureMessage = "provider rejected letter"
+	created, err := store.CreateFulfillmentSubmission(context.Background(), submission)
+	if err != nil {
+		t.Fatalf("create failed fulfillment submission: %v", err)
 	}
 	return created
 }

@@ -197,6 +197,7 @@ func TestFulfillmentProviderFromEnvBuildsLobProvider(t *testing.T) {
 	t.Setenv("SNAILMAIL_FULFILLMENT_PROVIDER", "lob")
 	t.Setenv("LOB_API_KEY", "test_lob_key")
 	t.Setenv("LOB_WEBHOOK_SECRET", "lob_whsec")
+	t.Setenv("LOB_API_BASE_URL", "http://127.0.0.1:9999")
 	t.Setenv("SNAILMAIL_RETURN_NAME", "Snail Mail")
 	t.Setenv("SNAILMAIL_RETURN_ADDRESS", "1 Return Way\nNew York, NY 10001")
 	t.Setenv("SNAILMAIL_FULFILLMENT_LIVE_SENDS", "false")
@@ -214,6 +215,9 @@ func TestFulfillmentProviderFromEnvBuildsLobProvider(t *testing.T) {
 	}
 	if lobProvider.APIKey != "test_lob_key" || lobProvider.WebhookSecret != "lob_whsec" {
 		t.Fatalf("lob provider config not passed through")
+	}
+	if lobProvider.BaseURL != "http://127.0.0.1:9999" {
+		t.Fatalf("lob base url = %q", lobProvider.BaseURL)
 	}
 	if lobProvider.AllowLiveSends {
 		t.Fatal("live sends should default false")

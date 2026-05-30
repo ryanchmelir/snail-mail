@@ -290,6 +290,16 @@ Slice 7A: fulfillment worker operations.
 - Added `cmd/snailmail-admin fulfillment unknown` to list unknown submissions,
   release a reconciled unknown back to `pending`, or mark it failed. Retry
   release requires `--confirm-no-provider-mail`.
+- Added `FulfillmentService.InspectProviderSubmission` and
+  `cmd/snailmail-admin fulfillment submissions inspect-provider` for read-only
+  provider state checks before recovery. Lob inspection can retrieve by
+  provider submission id or list by fulfillment metadata.
+- Added `cmd/snailmail-admin fulfillment submissions list/detail` so operators
+  can see unknown, pending, and failed rows with attempts, next retry, lease,
+  failure, idempotency, and recovery notes.
+- Added `FulfillmentWorkerObserver` and structured worker outcome logging for
+  claimed, submitted, retry, unknown, failed, skipped, lease conflict, and
+  submit error counts.
 - Changed `cmd/snailmail-worker` to use the app worker orchestration instead of
   directly listing and submitting pending rows.
 
@@ -363,8 +373,9 @@ false promises:
   full receipt views remain future work.
 - Worker operations: `cmd/snailmail-worker` now has storage-backed leases,
   pre-claim provider config validation, retry scheduling for due pending
-  submissions, and `cmd/snailmail-admin` recovery commands for reconciled
-  `submission_unknown` rows.
+  submissions, structured outcome logging, read-only provider inspection, and
+  `cmd/snailmail-admin` recovery commands for reconciled `submission_unknown`
+  rows.
 - Address parsing: Lob address splitting is intentionally temporary and should
   be replaced by a dedicated address validation/correction slice.
 
@@ -386,13 +397,13 @@ Current downstream role split:
 - Future work must use separate branches and worktrees: see
   `docs/worktree-operating-model.md`.
 
-- Add provider-specific reconciliation helpers for `submission_unknown` so an
-  operator can look up provider state before using the admin recovery command.
+- Add retry exhaustion policy and alert routing for always-on fulfillment
+  workers.
 - Keep checkout orchestration focused on the bridge and retry attempt model;
   account/receipt history can make retry chains easier to read later.
 - Keep extending TUI final-send/status surfaces through app read models only;
   do not add storage or provider calls to the TUI.
-- Add worker loop cadence and observability before always-on deployment.
+- Add worker loop cadence before always-on deployment.
 - Add address validation/correction before payment or fulfillment.
 - Wire saved-contact selection into compose.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment

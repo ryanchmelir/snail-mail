@@ -280,6 +280,36 @@ func TestFulfillmentServiceRecoversUnknownSubmissionAfterReconciliation(t *testi
 	})
 }
 
+func TestFulfillmentServiceInspectsProviderSubmission(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createPaidFulfillmentFixture(t, store)
+	provider := NewFakeFulfillmentProvider()
+	service := NewFulfillmentService(store, provider)
+	queued, err := service.QueuePaidLetter(ctx, fixture.letter.ID)
+	if err != nil {
+		t.Fatalf("queue: %v", err)
+	}
+	submitted, err := service.SubmitQueuedLetter(ctx, queued.ID)
+	if err != nil {
+		t.Fatalf("submit: %v", err)
+	}
+
+	inspection, err := service.InspectProviderSubmission(ctx, submitted.ID)
+	if err != nil {
+		t.Fatalf("inspect provider submission: %v", err)
+	}
+	if !inspection.Supported || !inspection.Found || inspection.Provider != FulfillmentProviderFake {
+		t.Fatalf("inspection = %#v", inspection)
+	}
+	if inspection.ProviderSubmissionID != submitted.ProviderSubmissionID {
+		t.Fatalf("provider submission id = %q, want %q", inspection.ProviderSubmissionID, submitted.ProviderSubmissionID)
+	}
+	if inspection.Status != domain.FulfillmentStatusSubmitted {
+		t.Fatalf("inspection status = %s, want submitted", inspection.Status)
+	}
+}
+
 func TestFulfillmentWorkerLeasePreventsDuplicateProviderSubmission(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
@@ -328,6 +358,47 @@ func TestFulfillmentWorkerLeasePreventsDuplicateProviderSubmission(t *testing.T)
 	}
 	if queued.AttemptCount != 1 || queued.LastAttemptAt == nil {
 		t.Fatalf("attempt count = %d last_attempt_at = %v, want one recorded worker attempt", queued.AttemptCount, queued.LastAttemptAt)
+	}
+}
+
+func TestFulfillmentWorkerObservesRunOutcome(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
+	store := memory.NewStoreWithClock(func() time.Time { return now })
+	fixture := createPaidFulfillmentFixture(t, store)
+	provider := &retryableFulfillmentProvider{}
+	service := NewFulfillmentService(store, provider)
+	if _, err := service.QueuePaidLetter(ctx, fixture.letter.ID); err != nil {
+		t.Fatalf("queue: %v", err)
+	}
+
+	var observed FulfillmentWorkerRunObservation
+	worker := NewFulfillmentWorker(store, provider, FulfillmentWorkerOptions{
+		Owner:         "worker-observed",
+		LeaseDuration: time.Minute,
+		BatchSize:     1,
+		RetryPolicy: FulfillmentRetryPolicy{
+			BaseDelay: time.Minute,
+			MaxDelay:  time.Hour,
+		},
+		Observer: FulfillmentWorkerObserverFunc(func(_ context.Context, observation FulfillmentWorkerRunObservation) {
+			observed = observation
+		}),
+	})
+	worker.now = func() time.Time { return now }
+
+	result, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatalf("worker run: %v", err)
+	}
+	if result.RetryScheduled != 1 || result.SubmitErrors != 1 {
+		t.Fatalf("result = %#v, want retry and submit error counts", result)
+	}
+	if observed.Owner != "worker-observed" || observed.Result.RetryScheduled != 1 || observed.Result.SubmitErrors != 1 || observed.Error != "" {
+		t.Fatalf("observation = %#v", observed)
+	}
+	if !observed.StartedAt.Equal(now) || !observed.FinishedAt.Equal(now) {
+		t.Fatalf("observation times = %s/%s, want %s", observed.StartedAt, observed.FinishedAt, now)
 	}
 }
 

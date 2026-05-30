@@ -51,3 +51,25 @@ func (p *FakeFulfillmentProvider) SubmitLetter(ctx context.Context, request Fulf
 func (p *FakeFulfillmentProvider) ParseWebhook(_ context.Context, _ []byte, _ Header) (FulfillmentProviderEvent, error) {
 	return FulfillmentProviderEvent{}, ErrWebhookEventUnsupported
 }
+
+func (p *FakeFulfillmentProvider) InspectFulfillmentSubmission(_ context.Context, query FulfillmentProviderInspectionQuery) (FulfillmentProviderInspection, error) {
+	submission := query.Submission
+	return FulfillmentProviderInspection{
+		Provider:             FulfillmentProviderFake,
+		Supported:            true,
+		LookupMode:           "fake_local",
+		Found:                submission.ProviderSubmissionID != "",
+		MatchCount:           boolCount(submission.ProviderSubmissionID != ""),
+		ProviderSubmissionID: submission.ProviderSubmissionID,
+		Status:               submission.Status,
+		Message:              "fake provider has no external mail state",
+		CheckedAt:            fulfillmentInspectionTime(nil),
+	}, nil
+}
+
+func boolCount(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
+}

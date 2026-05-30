@@ -7,9 +7,18 @@ worker.
 
 ## App Boundary
 
+`FulfillmentService.InspectProviderSubmission` is the app inspection boundary.
+Lob inspection is read-only: it retrieves a letter by provider submission id
+when present, or lists letters by the fulfillment metadata written at submit
+time (`letter_id`, `user_id`, and `rendered_artifact_id`) when the local row has
+no provider submission id. This follows Lob's Letters API support for retrieving
+one letter and listing letters with metadata filters:
+`https://docs.lob.com/`.
+
 `FulfillmentService.RecoverUnknownSubmission` is the app recovery boundary.
-`cmd/snailmail-admin` is the first operator-facing surface on top of it, after
-an operator has reconciled the provider outcome outside the TUI.
+`cmd/snailmail-admin` is the operator-facing surface on top of these app
+boundaries, after an operator has reconciled the provider outcome outside the
+TUI.
 
 Supported actions:
 
@@ -24,10 +33,28 @@ only updates local app state after reconciliation has already happened.
 
 ## Admin Commands
 
-List unknown submissions:
+List local submissions that need attention:
 
 ```bash
+go run ./cmd/snailmail-admin fulfillment submissions list
 go run ./cmd/snailmail-admin fulfillment unknown list
+```
+
+Inspect local detail before touching recovery:
+
+```bash
+go run ./cmd/snailmail-admin fulfillment submissions detail \
+  --submission-id fulfill_...
+```
+
+Inspect provider state before recovery. For Lob, this performs read-only API
+calls and does not require `SNAILMAIL_FULFILLMENT_LIVE_SENDS=true`:
+
+```bash
+SNAILMAIL_FULFILLMENT_PROVIDER=lob \
+LOB_API_KEY=test_... \
+go run ./cmd/snailmail-admin fulfillment submissions inspect-provider \
+  --submission-id fulfill_...
 ```
 
 Release an unknown submission for a later worker retry only after provider
@@ -48,12 +75,28 @@ go run ./cmd/snailmail-admin fulfillment unknown mark-failed \
   --confirm-reconciled
 ```
 
-The admin command opens the configured `SNAILMAIL_STORAGE` store and does not
-load fulfillment provider credentials.
+The recovery commands open the configured `SNAILMAIL_STORAGE` store. The
+provider inspection command also loads `SNAILMAIL_FULFILLMENT_PROVIDER` and the
+provider's read credentials. Fake remains the default provider.
+
+## Runbook
+
+1. Run `fulfillment submissions list` and find rows with
+   `submission_unknown`, overdue `pending`, or `failed`.
+2. Run `fulfillment submissions detail --submission-id ...` and read
+   `operator_note`, `failure_code`, `next_attempt_at`, and lease fields.
+3. For Lob rows, run `fulfillment submissions inspect-provider --submission-id
+   ...` with a Lob test key or production read credentials.
+4. If provider inspection finds a Lob letter, do not `release-retry`; wait for a
+   webhook or use `mark-failed` only after reconciliation proves the local row
+   should stop.
+5. If provider inspection and external reconciliation prove no provider
+   mailpiece exists, use `fulfillment unknown release-retry --confirm-no-provider-mail`.
+6. If the submission must stop, use `fulfillment unknown mark-failed
+   --confirm-reconciled --message ...`.
 
 ## Non-Goals
 
 - No TUI behavior in this slice.
 - No live-send behavior changes.
-- No provider-specific reconciliation API client.
 - No retry exhaustion or alerting policy.
