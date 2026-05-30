@@ -65,8 +65,13 @@ contacts persist across reconnects.
 13. Expect a fresh first-party payment link and `retry payment ready`.
 14. Expect `esc account`; press `esc` and confirm Account order focus returns.
 15. Select a paid order.
-16. Expect no `p` payment action.
-17. Return to the Account menu, select `address book`, `overview`, `access`, or
+16. Expect recent mail to show `paid` plus `paid, not queued yet` when the
+    letter is paid but has not entered the mailing queue.
+17. Expect no `p` payment action and no payment link.
+18. Open the paid order detail.
+19. Expect `Payment: paid` and `Mail: paid, not queued yet`; do not expect
+    `Action: p`, `p continue payment`, `p retry payment`, or `Payment link`.
+20. Return to the Account menu, select `address book`, `overview`, `access`, or
     `settings`, and confirm no payment action appears.
 
 ## Save Recipient
@@ -267,17 +272,22 @@ contract yet. The required backend contract is:
 10. Expect the payment screen to show `Payment: waiting` and `Reference:
    mail_...`, not `Provider`, raw provider status, or `Stored` payment ID.
 11. Expect fallback payment actions to say `backup link`, not `raw provider`.
-12. Expect the payment screen to say where `esc` returns. From Review-origin
+12. After payment succeeds, expect `Payment received`, `Payment: paid`, and a
+    clear mail state such as `Mail: paid, not queued yet` plus explanatory copy
+    that mail is waiting for the mailing queue.
+13. On paid Payment screens, expect no payment link, backup link, copy action,
+    continue payment action, or retry payment action.
+14. Expect the payment screen to say where `esc` returns. From Review-origin
     payment, it should say edits happen in Review and changes require a fresh
     payment link.
-13. Expect preview, review, and payment footers to stay focused on local
+15. Expect preview, review, and payment footers to stay focused on local
     actions; `q` should still quit from those screens, but `q quit` should not
     be repeated in the local footer.
-14. Press `a` and check Account overview.
-15. Expect identity to read like a customer state, such as `signed in`, and
+16. Press `a` and check Account overview.
+17. Expect identity to read like a customer state, such as `signed in`, and
    expect no `user_...`, `draft_...`, `autosave`, or `draft id` copy.
-16. Edit a letter while connected.
-17. Expect autosave to remain invisible in the footer; do not expect `saved`,
+18. Edit a letter while connected.
+19. Expect autosave to remain invisible in the footer; do not expect `saved`,
    `draft`, `autosave`, or a draft ID unless a future resume/discard workflow is
    visible.
 

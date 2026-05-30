@@ -1011,10 +1011,13 @@ false promises:
   provider fallback.
 - Final send UX: the checkout screen now reads fulfillment status through the
   app fulfillment read model and always shows a visible mail state for paid
-  letters, including `paid, not queued yet`. Queueing/submission controls and
-  full receipt views remain future work. Payment screens use customer-facing
-  payment labels and short `mail_...` references instead of raw stored payment
-  IDs or provider status strings.
+  letters, including `paid, not queued yet`. Payment, Account recent mail, and
+  order detail all hide checkout links plus continue/retry payment actions after
+  paid state, and paid-but-unqueued copy explains that the letter is waiting for
+  the mailing queue. Queueing/submission controls and full receipt views remain
+  future work. Payment screens use customer-facing payment labels and short
+  `mail_...` references instead of raw stored payment IDs or provider status
+  strings.
 - Worker operations: `cmd/snailmail-worker` now has storage-backed leases,
   pre-claim provider config validation, retry scheduling for due pending
   submissions, retry exhaustion escalation, structured outcome logging,

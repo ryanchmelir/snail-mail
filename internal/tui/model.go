@@ -81,7 +81,10 @@ type tuiAction struct {
 	run     func(*Model, string) tea.Cmd
 }
 
-const accountListWindowSize = 4
+const (
+	accountListWindowSize   = 4
+	mailPaidNotQueuedStatus = "paid, not queued yet"
+)
 
 type launchReadyMsg struct{}
 type paymentStatusTickMsg struct{}
@@ -943,7 +946,7 @@ func (m *Model) paymentActions() []tuiAction {
 				return m.retryPaymentCmd()
 			}),
 		)
-	} else {
+	} else if !m.currentPaymentPaid() {
 		actions = append(actions,
 			hiddenAction([]string{"p"}, func(m *Model, _ string) tea.Cmd {
 				m.checkoutStatus = "retry payment is not ready"
@@ -963,7 +966,7 @@ func (m *Model) paymentActions() []tuiAction {
 				return nil
 			}),
 		)
-	} else {
+	} else if !m.currentPaymentPaid() {
 		actions = append(actions,
 			hiddenAction([]string{"R"}, func(m *Model, _ string) tea.Cmd {
 				m.checkoutStatus = "no backup payment link available"
@@ -2566,7 +2569,10 @@ func (m *Model) paymentHeadline() string {
 func (m *Model) paymentNextStep() string {
 	switch m.paymentStatus.State {
 	case app.PaymentStatusPaid:
-		return "Payment received. Mailing status is shown below."
+		if mailStatus, ok := m.mailStatusSummary(); ok && mailStatus == mailPaidNotQueuedStatus {
+			return "Payment complete. Mail is waiting for the mailing queue."
+		}
+		return "Payment complete. Mailing status is shown above."
 	case app.PaymentStatusProcessing:
 		return "We will keep checking until payment finishes."
 	case app.PaymentStatusFailed:
@@ -2609,7 +2615,7 @@ func (m *Model) mailStatusSummary() (string, bool) {
 	if view.LetterID == letterID && (view.Status != "" || view.LetterState != "") {
 		return m.fulfillmentStatusLabel(view), true
 	}
-	return "paid, not queued yet", true
+	return mailPaidNotQueuedStatus, true
 }
 
 func (m *Model) fulfillmentStatusLabel(view app.FulfillmentStatusView) string {
@@ -2632,7 +2638,7 @@ func (m *Model) fulfillmentStatusLabel(view app.FulfillmentStatusView) string {
 
 	switch view.LetterState {
 	case domain.StatePaymentAuthorized:
-		return "paid, not queued yet"
+		return mailPaidNotQueuedStatus
 	case domain.StateQueued:
 		return "queued for mailing"
 	case domain.StateSubmittedToProvider:
@@ -2857,7 +2863,7 @@ func (m *Model) orderDetailText() string {
 	if view, ok := m.accountMail[payment.Letter.ID]; ok && (view.Status != "" || view.LetterState != "") {
 		lines = append(lines, m.kv("Mail", m.fulfillmentStatusLabel(view)))
 	} else if payment.Paid {
-		lines = append(lines, m.kv("Mail", "paid, not queued yet"))
+		lines = append(lines, m.kv("Mail", mailPaidNotQueuedStatus))
 	}
 	if addr := payment.Letter.ToAddress.String(); addr != "" {
 		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Address:"), addr)
@@ -2926,6 +2932,8 @@ func (m *Model) paymentSummary(payment app.PaymentStatusView) string {
 	parts := []string{amount.Display(), paymentReference(payment)}
 	if view, ok := m.accountMail[payment.Letter.ID]; ok && (view.Status != "" || view.LetterState != "") {
 		parts = append(parts, m.fulfillmentStatusLabel(view))
+	} else if payment.Paid {
+		parts = append(parts, mailPaidNotQueuedStatus)
 	}
 	return strings.Join(parts, " • ")
 }
