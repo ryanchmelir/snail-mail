@@ -133,9 +133,18 @@ serve non-80/443 TCP ports only when the Fly TLS handler is used, and SSH cannot
 use that handler because OpenSSH clients expect the SSH server banner and key
 exchange rather than a TLS handshake.
 
-Before handing `ssh -p 23234 invite-<redacted>@snailmail-staging.fly.dev` to Web
-Checkout from an IPv4 operator network, allocate an owner-approved dedicated
-IPv4 for the staging app:
+Current staging has satisfied this requirement:
+
+```text
+Dedicated IPv4: 137.66.13.150
+Shared IPv4: released
+Public SSH proof: snailmail-staging.fly.dev:23234 reaches Go/Wish auth path
+```
+
+For a fresh rebuild, before handing
+`ssh -p 23234 invite-<redacted>@snailmail-staging.fly.dev` to Web Checkout from
+an IPv4 operator network, allocate an owner-approved dedicated IPv4 for the
+staging app:
 
 ```bash
 flyctl ips list -a "$FLY_APP"
@@ -144,12 +153,22 @@ flyctl ips list -a "$FLY_APP"
 ```
 
 This is a paid Fly resource. Do not allocate it unless the owner approves that
-specific public SSH fix. After allocation, rerun the public SSH proof while
-tailing `flyctl logs -a "$FLY_APP"` and confirm Wish records a redacted connect
-or auth-rejection event for the public attempt.
+specific public SSH fix. If the app still has a shared IPv4 after allocation,
+release the shared IPv4 after confirming the dedicated address is attached so
+the `.fly.dev` hostname resolves to the dedicated address:
+
+```bash
+flyctl ips release -a "$FLY_APP" "<old-shared-ipv4>"
+```
+
+After DNS converges, rerun the public SSH proof while tailing
+`flyctl logs -a "$FLY_APP"` and confirm Wish records a redacted connect or
+auth-rejection event for the public attempt.
 
 See `docs/staging-ssh-public-path-investigation-2026-05-30.md` for the
-redacted investigation and root-cause notes.
+redacted investigation and root-cause notes, and
+`docs/staging-ssh-dedicated-ipv4-proof-2026-05-30.md` for the accepted
+staging fix.
 
 ## SSH Host-Key Persistence
 

@@ -1,8 +1,8 @@
 # Staging Stripe Checkout And Webhook Proof Plan
 
 Date: 2026-05-30
-Status: staging SSH/TUI entrypoint configured; public IPv4 proof requires a
-dedicated Fly IPv4 and a known invite-code secret
+Status: staging SSH/TUI entrypoint configured; public IPv4 path verified;
+operator proof requires a fresh owner-known invite-code secret
 
 This plan defines the next Web Checkout staging milestone:
 
@@ -16,10 +16,11 @@ or marketing surfaces.
 
 ## Current Staging Answer
 
-Current Fly staging can now expose the SSH/TUI checkout creation path, but an
-operator cannot complete the public IPv4 proof until Platform allocates an
-owner-approved dedicated Fly IPv4 for raw SSH/TCP and the owner sets a known
-invite-code secret.
+Current Fly staging can now expose the SSH/TUI checkout creation path over the
+public hostname. Platform allocated the owner-approved dedicated Fly IPv4 for
+raw SSH/TCP and verified that `snailmail-staging.fly.dev:23234` reaches Wish.
+An operator cannot complete the interactive checkout proof until the owner sets
+a fresh owner-known invite-code secret.
 
 The deployed staging app has:
 
@@ -29,10 +30,10 @@ The deployed staging app has:
 - active Fly process groups: `api` and `sshd`; and
 - public TCP service on port `23234` for SSH/TUI.
 
-The `sshd` process and private Fly proxy path have reached the Wish SSH stack,
-but public IPv4 currently uses a shared Fly IPv4 and closes before the app sees
-the SSH session. See
-`docs/staging-ssh-public-path-investigation-2026-05-30.md`.
+The `sshd` process and private Fly proxy path have reached the Wish SSH stack.
+The public hostname now resolves to the dedicated Fly IPv4 and reaches the
+Go/Wish SSH server before expected auth rejection. See
+`docs/staging-ssh-dedicated-ipv4-proof-2026-05-30.md`.
 
 Before the platform SSH/TUI slice, the deployed staging app did not have:
 
@@ -42,9 +43,9 @@ Before the platform SSH/TUI slice, the deployed staging app did not have:
 - an HTTP route that creates checkout sessions.
 
 The platform SSH/TUI slice adds the `sshd` process group and TCP service. The
-remaining platform/owner inputs for an operator proof are an owner-approved
-dedicated Fly IPv4 for raw SSH/TCP and a known `SNAILMAIL_INVITE_CODES` Fly
-secret value. Do not print the invite code in docs, logs, or chat.
+remaining owner input for an operator proof is a known
+`SNAILMAIL_INVITE_CODES` Fly secret value. Do not print the invite code in
+docs, logs, or chat.
 
 The create-checkout path currently lives in the SSH/TUI entrypoint. The root
 `main.go` wires durable storage, Stripe payment provider selection,
@@ -118,8 +119,7 @@ proof.
 Current owner input needed before the operator can connect:
 
 ```text
-Approve/allocate a dedicated Fly IPv4 for snailmail-staging raw SSH/TCP.
-Set SNAILMAIL_INVITE_CODES as a Fly secret to an owner-known invite code.
+Set SNAILMAIL_INVITE_CODES as a Fly secret to a fresh owner-known invite code.
 ```
 
 ## Proof Preconditions
