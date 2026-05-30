@@ -7,8 +7,8 @@ worker.
 
 ## App Boundary
 
-`FulfillmentService.RecoverUnknownSubmission` is the smallest recovery boundary
-for this slice. It is intended for a future admin or command-line surface after
+`FulfillmentService.RecoverUnknownSubmission` is the app recovery boundary.
+`cmd/snailmail-admin` is the first operator-facing surface on top of it, after
 an operator has reconciled the provider outcome outside the TUI.
 
 Supported actions:
@@ -21,6 +21,35 @@ Supported actions:
 
 The boundary does not call Lob, query a provider dashboard, or submit mail. It
 only updates local app state after reconciliation has already happened.
+
+## Admin Commands
+
+List unknown submissions:
+
+```bash
+go run ./cmd/snailmail-admin fulfillment unknown list
+```
+
+Release an unknown submission for a later worker retry only after provider
+reconciliation proves no mailpiece exists:
+
+```bash
+go run ./cmd/snailmail-admin fulfillment unknown release-retry \
+  --submission-id fulfill_... \
+  --confirm-no-provider-mail
+```
+
+Mark an unknown submission failed after reconciliation proves it should stop:
+
+```bash
+go run ./cmd/snailmail-admin fulfillment unknown mark-failed \
+  --submission-id fulfill_... \
+  --message "provider reconciliation found no safe retry" \
+  --confirm-reconciled
+```
+
+The admin command opens the configured `SNAILMAIL_STORAGE` store and does not
+load fulfillment provider credentials.
 
 ## Non-Goals
 

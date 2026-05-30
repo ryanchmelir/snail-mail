@@ -100,8 +100,16 @@ and `SNAILMAIL_RETURN_ADDRESS`. Live Lob keys are blocked unless
 pending submissions with storage-backed leases, schedules retryable pending
 errors with exponential backoff, and treats `submission_unknown` as
 provider-reconciliation-first rather than automatically retrying. The app layer
-has a manual unknown-recovery boundary for future admin tooling after provider
-reconciliation.
+has a manual unknown-recovery boundary and `snailmail-admin` exposes the
+operator command after provider reconciliation.
+
+To list and recover unknown fulfillment submissions:
+
+```bash
+go run ./cmd/snailmail-admin fulfillment unknown list
+go run ./cmd/snailmail-admin fulfillment unknown release-retry --submission-id fulfill_... --confirm-no-provider-mail
+go run ./cmd/snailmail-admin fulfillment unknown mark-failed --submission-id fulfill_... --message "provider reconciliation found no safe retry" --confirm-reconciled
+```
 
 To verify Stripe credentials against the real test-mode API without charging a
 card, run the opt-in Checkout smoke test:
@@ -169,8 +177,7 @@ The server stores an SSH host key at `.ssh/snailmail_ed25519` (created by Wish o
 
 ## Next slices (suggested)
 
-- Fulfillment provider reconciliation command/admin surface for
-  `submission_unknown`
+- Provider-specific reconciliation helpers for `submission_unknown`
 - Terminal retry controls for failed, canceled, or expired checkout attempts
 - Save recipients from compose into contacts and add full receipt/order views
 - Fulfillment queue/submission commands surfaced through app services

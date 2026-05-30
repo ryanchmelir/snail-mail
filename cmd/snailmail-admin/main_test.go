@@ -1,0 +1,216 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/ryanchmelir/snail-mail/internal/app"
+	"github.com/ryanchmelir/snail-mail/internal/domain"
+	runtimecfg "github.com/ryanchmelir/snail-mail/internal/runtime"
+	"github.com/ryanchmelir/snail-mail/internal/storage"
+	"github.com/ryanchmelir/snail-mail/internal/storage/memory"
+)
+
+func TestAdminFulfillmentUnknownList(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	unknown := createAdminUnknownSubmission(t, store, "")
+	pending := createAdminPendingSubmission(t, store)
+
+	var out bytes.Buffer
+	err := runAdmin(ctx, []string{"fulfillment", "unknown", "list"}, &out, ioDiscard(), testStoreOpener(store))
+	if err != nil {
+		t.Fatalf("run admin list: %v", err)
+	}
+	text := out.String()
+	if !strings.Contains(text, string(unknown.ID)) || !strings.Contains(text, "submission_unknown") {
+		t.Fatalf("list output = %q, want unknown submission", text)
+	}
+	if strings.Contains(text, string(pending.ID)) {
+		t.Fatalf("list output included pending submission: %q", text)
+	}
+}
+
+func TestAdminUnknownReleaseRetryRequiresNoProviderMailConfirmation(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	unknown := createAdminUnknownSubmission(t, store, "")
+
+	err := runAdmin(ctx, []string{"fulfillment", "unknown", "release-retry", "--submission-id", string(unknown.ID)}, ioDiscard(), ioDiscard(), testStoreOpener(store))
+	if err == nil || !strings.Contains(err.Error(), "--confirm-no-provider-mail") {
+		t.Fatalf("error = %v, want missing confirmation error", err)
+	}
+	got, getErr := store.GetFulfillmentSubmission(ctx, unknown.ID)
+	if getErr != nil {
+		t.Fatalf("get submission: %v", getErr)
+	}
+	if got.Status != domain.FulfillmentStatusSubmissionUnknown {
+		t.Fatalf("status = %s, want submission_unknown", got.Status)
+	}
+}
+
+func TestAdminUnknownReleaseRetryUsesRecoveryBoundary(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	unknown := createAdminUnknownSubmission(t, store, "")
+
+	var out bytes.Buffer
+	err := runAdmin(ctx, []string{
+		"fulfillment", "unknown", "release-retry",
+		"--submission-id", string(unknown.ID),
+		"--confirm-no-provider-mail",
+	}, &out, ioDiscard(), testStoreOpener(store))
+	if err != nil {
+		t.Fatalf("run release-retry: %v", err)
+	}
+	got, getErr := store.GetFulfillmentSubmission(ctx, unknown.ID)
+	if getErr != nil {
+		t.Fatalf("get submission: %v", getErr)
+	}
+	if got.Status != domain.FulfillmentStatusPending || got.FailureCode != "" || got.FailureMessage != "" {
+		t.Fatalf("recovered submission = %#v", got)
+	}
+	if !strings.Contains(out.String(), "action=retry") || !strings.Contains(out.String(), "status=pending") {
+		t.Fatalf("output = %q", out.String())
+	}
+}
+
+func TestAdminUnknownReleaseRetryRejectsKnownProviderSubmission(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	unknown := createAdminUnknownSubmission(t, store, "ltr_fake_reached_provider")
+
+	err := runAdmin(ctx, []string{
+		"fulfillment", "unknown", "release-retry",
+		"--submission-id", string(unknown.ID),
+		"--confirm-no-provider-mail",
+	}, ioDiscard(), ioDiscard(), testStoreOpener(store))
+	if !errors.Is(err, storage.ErrConflict) {
+		t.Fatalf("error = %v, want ErrConflict", err)
+	}
+	got, getErr := store.GetFulfillmentSubmission(ctx, unknown.ID)
+	if getErr != nil {
+		t.Fatalf("get submission: %v", getErr)
+	}
+	if got.Status != domain.FulfillmentStatusSubmissionUnknown {
+		t.Fatalf("status = %s, want submission_unknown", got.Status)
+	}
+}
+
+func TestAdminUnknownMarkFailedUsesRecoveryBoundary(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	unknown := createAdminUnknownSubmission(t, store, "ltr_fake_reconciled")
+
+	var out bytes.Buffer
+	err := runAdmin(ctx, []string{
+		"fulfillment", "unknown", "mark-failed",
+		"--submission-id", string(unknown.ID),
+		"--message", "provider reconciliation found no safe retry",
+		"--confirm-reconciled",
+	}, &out, ioDiscard(), testStoreOpener(store))
+	if err != nil {
+		t.Fatalf("run mark-failed: %v", err)
+	}
+	got, getErr := store.GetFulfillmentSubmission(ctx, unknown.ID)
+	if getErr != nil {
+		t.Fatalf("get submission: %v", getErr)
+	}
+	if got.Status != domain.FulfillmentStatusFailed || got.FailureCode != "submission_unknown_reconciled" {
+		t.Fatalf("recovered submission = %#v", got)
+	}
+	letter, getErr := store.GetLetter(ctx, got.LetterID)
+	if getErr != nil {
+		t.Fatalf("get letter: %v", getErr)
+	}
+	if letter.State != domain.StateFailed {
+		t.Fatalf("letter state = %s, want failed", letter.State)
+	}
+	if !strings.Contains(out.String(), "action=mark_failed") || !strings.Contains(out.String(), "status=failed") {
+		t.Fatalf("output = %q", out.String())
+	}
+}
+
+func testStoreOpener(store storage.Store) storeOpener {
+	return func(context.Context) (runtimecfg.StoreHandle, error) {
+		return runtimecfg.StoreHandle{
+			Store: store,
+			Name:  "memory",
+			Close: func() error { return nil },
+		}, nil
+	}
+}
+
+func ioDiscard() *bytes.Buffer {
+	return &bytes.Buffer{}
+}
+
+func createAdminUnknownSubmission(t *testing.T, store storage.Store, providerSubmissionID string) domain.FulfillmentSubmission {
+	t.Helper()
+	submission := createAdminFulfillmentSubmission(t, store, "fulfill-unknown-"+providerSubmissionID)
+	submission.ProviderSubmissionID = providerSubmissionID
+	submission.Status = domain.FulfillmentStatusSubmissionUnknown
+	submission.FailureCode = "submission_unknown"
+	submission.FailureMessage = "provider outcome unknown"
+	created, err := store.CreateFulfillmentSubmission(context.Background(), submission)
+	if err != nil {
+		t.Fatalf("create unknown fulfillment submission: %v", err)
+	}
+	return created
+}
+
+func createAdminPendingSubmission(t *testing.T, store storage.Store) domain.FulfillmentSubmission {
+	t.Helper()
+	submission := createAdminFulfillmentSubmission(t, store, "fulfill-pending")
+	created, err := store.CreateFulfillmentSubmission(context.Background(), submission)
+	if err != nil {
+		t.Fatalf("create pending fulfillment submission: %v", err)
+	}
+	return created
+}
+
+func createAdminFulfillmentSubmission(t *testing.T, store storage.Store, idempotencyKey string) domain.FulfillmentSubmission {
+	t.Helper()
+	ctx := context.Background()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	letter := domain.NewLetterDraft("Ada", "Grace", domain.NewAddress("123 Main St\nArlington, VA 22201"), "Hello from admin recovery.")
+	letter.UserID = user.ID
+	letter.State = domain.StateQueued
+	letter, err = store.SaveLetter(ctx, letter)
+	if err != nil {
+		t.Fatalf("save letter: %v", err)
+	}
+	artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedArtifact(
+		letter,
+		"application/pdf",
+		"admin-artifact-hash-"+idempotencyKey,
+		1,
+		[]byte("%PDF-1.4 admin test"),
+		[]string{"admin test"},
+	))
+	if err != nil {
+		t.Fatalf("create artifact: %v", err)
+	}
+	intent := domain.NewPaymentIntent(user.ID, letter.ID, artifact.ID, "payment-"+idempotencyKey)
+	intent.Provider = "fake"
+	intent.ProviderIntentID = "pi_" + idempotencyKey
+	intent.ProviderPaymentIntentID = intent.ProviderIntentID
+	intent.Status = domain.PaymentIntentSucceeded
+	intent.Currency = "USD"
+	intent.AmountCents = 299
+	intent.ArtifactHash = artifact.ContentHash
+	intent.PageCount = artifact.PageCount
+	intent, err = store.CreatePaymentIntent(ctx, intent)
+	if err != nil {
+		t.Fatalf("create payment intent: %v", err)
+	}
+	submission := domain.NewFulfillmentSubmission(user.ID, letter.ID, artifact.ID, intent.ID, idempotencyKey)
+	submission.Provider = app.FulfillmentProviderFake
+	return submission
+}

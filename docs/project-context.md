@@ -287,6 +287,9 @@ Slice 7A: fulfillment worker operations.
   have succeeded even if our process did not observe the result.
 - Added `FulfillmentService.RecoverUnknownSubmission` as the first app-layer
   boundary for post-reconciliation retry release or manual failure.
+- Added `cmd/snailmail-admin fulfillment unknown` to list unknown submissions,
+  release a reconciled unknown back to `pending`, or mark it failed. Retry
+  release requires `--confirm-no-provider-mail`.
 - Changed `cmd/snailmail-worker` to use the app worker orchestration instead of
   directly listing and submitting pending rows.
 
@@ -353,9 +356,8 @@ false promises:
   views remain future work.
 - Worker operations: `cmd/snailmail-worker` now has storage-backed leases,
   pre-claim provider config validation, retry scheduling for due pending
-  submissions, and an app-layer recovery boundary for reconciled
-  `submission_unknown` rows. It still needs an operator-facing command or admin
-  surface before unknown submissions can be retried safely outside tests.
+  submissions, and `cmd/snailmail-admin` recovery commands for reconciled
+  `submission_unknown` rows.
 - Address parsing: Lob address splitting is intentionally temporary and should
   be replaced by a dedicated address validation/correction slice.
 
@@ -377,9 +379,8 @@ Current downstream role split:
 - Future work must use separate branches and worktrees: see
   `docs/worktree-operating-model.md`.
 
-- Add an operator-facing provider reconciliation/admin surface for
-  `submission_unknown` on top of the app recovery boundary, so an operator can
-  prove whether provider mail exists before retrying.
+- Add provider-specific reconciliation helpers for `submission_unknown` so an
+  operator can look up provider state before using the admin recovery command.
 - Keep checkout orchestration focused on the bridge and retry attempt model;
   terminal retry controls belong in the TUI/UX workstream.
 - Keep extending TUI final-send/status surfaces through app read models only;
