@@ -352,6 +352,102 @@ func Run(t *testing.T, factory Factory) {
 		}
 	})
 
+	t.Run("address validation usage", func(t *testing.T) {
+		store := factory(t)
+		ctx := context.Background()
+
+		user, err := store.CreateUser(ctx)
+		if err != nil {
+			t.Fatalf("create user: %v", err)
+		}
+
+		createUsageValidation := func(provider string, purpose domain.AddressValidationPurpose, status domain.AddressValidationStatus, deliverability string, correction domain.AddressValidationCorrection, rawStatus string, approved bool) domain.AddressValidation {
+			t.Helper()
+			validation := domain.NewAddressValidation(
+				user.ID,
+				purpose,
+				"Usage Tester",
+				domain.NewAddress("10 Usage St\nBoston, MA 02110"),
+			)
+			validation.NormalizedName = "Usage Tester"
+			validation.NormalizedAddress = domain.NewAddress("10 USAGE ST\nBOSTON, MA 02110")
+			validation.Country = "US"
+			validation.Status = status
+			validation.Deliverability = deliverability
+			validation.CorrectionRequired = correction
+			validation.Provider = provider
+			validation.ProviderRawStatus = rawStatus
+			created, err := store.CreateAddressValidation(ctx, validation)
+			if err != nil {
+				t.Fatalf("create usage validation: %v", err)
+			}
+			if approved {
+				created, err = store.ApproveAddressValidation(ctx, created.ID)
+				if err != nil {
+					t.Fatalf("approve usage validation: %v", err)
+				}
+			}
+			return created
+		}
+
+		createUsageValidation("fake", domain.AddressValidationPurposeRecipient, domain.AddressValidationDeliverable, "deliverable", domain.AddressCorrectionNone, "deliverable", true)
+		createUsageValidation("lob", domain.AddressValidationPurposeRecipient, domain.AddressValidationNeedsCorrection, "deliverable_missing_unit", domain.AddressCorrectionMissingUnit, "deliverable_missing_unit", false)
+		createUsageValidation("lob", domain.AddressValidationPurposeReturn, domain.AddressValidationProviderUnavailable, "unknown", domain.AddressCorrectionUnknown, "provider_error", false)
+
+		usage, err := store.ListAddressValidationUsage(ctx, domain.AddressValidationUsageFilter{})
+		if err != nil {
+			t.Fatalf("list address validation usage: %v", err)
+		}
+		if len(usage) != 3 {
+			t.Fatalf("usage bucket count = %d, want 3: %#v", len(usage), usage)
+		}
+		usageByKey := map[string]domain.AddressValidationUsageBucket{}
+		for _, bucket := range usage {
+			usageByKey[addressValidationUsageBucketKey(bucket)] = bucket
+		}
+		fakeBucket := usageByKey["fake|recipient|deliverable|deliverable|none|deliverable"]
+		if fakeBucket.RequestCount != 1 || fakeBucket.ApprovedCount != 1 {
+			t.Fatalf("fake bucket = %#v, want one approved request", fakeBucket)
+		}
+		lobCorrectionBucket := usageByKey["lob|recipient|needs_correction|deliverable_missing_unit|missing_unit|deliverable_missing_unit"]
+		if lobCorrectionBucket.RequestCount != 1 || lobCorrectionBucket.ApprovedCount != 0 {
+			t.Fatalf("lob correction bucket = %#v, want one unapproved request", lobCorrectionBucket)
+		}
+		lobUnavailableBucket := usageByKey["lob|return|provider_unavailable|unknown|unknown|provider_error"]
+		if lobUnavailableBucket.RequestCount != 1 || lobUnavailableBucket.ApprovedCount != 0 {
+			t.Fatalf("lob unavailable bucket = %#v, want one unapproved request", lobUnavailableBucket)
+		}
+
+		lobUsage, err := store.ListAddressValidationUsage(ctx, domain.AddressValidationUsageFilter{Provider: " LOB "})
+		if err != nil {
+			t.Fatalf("list lob address validation usage: %v", err)
+		}
+		if totalAddressValidationRequests(lobUsage) != 2 {
+			t.Fatalf("lob request count = %d, want 2: %#v", totalAddressValidationRequests(lobUsage), lobUsage)
+		}
+
+		returnUsage, err := store.ListAddressValidationUsage(ctx, domain.AddressValidationUsageFilter{Purpose: domain.AddressValidationPurposeReturn})
+		if err != nil {
+			t.Fatalf("list return address validation usage: %v", err)
+		}
+		if totalAddressValidationRequests(returnUsage) != 1 || returnUsage[0].Purpose != domain.AddressValidationPurposeReturn {
+			t.Fatalf("return usage = %#v, want one return request", returnUsage)
+		}
+
+		futureUsage, err := store.ListAddressValidationUsage(ctx, domain.AddressValidationUsageFilter{Since: time.Now().UTC().Add(24 * time.Hour)})
+		if err != nil {
+			t.Fatalf("list future address validation usage: %v", err)
+		}
+		if len(futureUsage) != 0 {
+			t.Fatalf("future usage = %#v, want no buckets", futureUsage)
+		}
+
+		_, err = store.ListAddressValidationUsage(ctx, domain.AddressValidationUsageFilter{Purpose: domain.AddressValidationPurpose("billing")})
+		if !errors.Is(err, storage.ErrInvalidArgument) {
+			t.Fatalf("invalid purpose error = %v, want ErrInvalidArgument", err)
+		}
+	})
+
 	t.Run("letter events", func(t *testing.T) {
 		store := factory(t)
 		ctx := context.Background()
@@ -1253,4 +1349,21 @@ func createStoreTestAddressValidation(t *testing.T, ctx context.Context, store s
 		t.Fatalf("create address validation: %v", err)
 	}
 	return created
+}
+
+func addressValidationUsageBucketKey(bucket domain.AddressValidationUsageBucket) string {
+	return bucket.Provider + "|" +
+		string(bucket.Purpose) + "|" +
+		string(bucket.Status) + "|" +
+		bucket.Deliverability + "|" +
+		string(bucket.CorrectionRequired) + "|" +
+		bucket.ProviderRawStatus
+}
+
+func totalAddressValidationRequests(buckets []domain.AddressValidationUsageBucket) int {
+	total := 0
+	for _, bucket := range buckets {
+		total += bucket.RequestCount
+	}
+	return total
 }

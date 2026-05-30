@@ -87,9 +87,9 @@ implementation detail.
   matches instead of revalidating the same input.
 - Keep the fake provider as the default for local development, tests, demos, and
   any environment where real deliverability is not being intentionally checked.
-- Before public launch, add observability for validation request counts,
-  provider, purpose, result status, and rough cost attribution per sent letter.
-  Do not log full addresses.
+- Use `snailmail-admin address validations usage` for validation request
+  counts, provider, purpose, result status, and rough Lob cost estimates. Do
+  not log full addresses.
 - Treat autocomplete as a separate paid product decision. Do not add it as a
   convenience layer unless pricing, rate limits, and UX value are explicitly
   accepted.
@@ -447,6 +447,39 @@ exact-checks `return_addresses.address_validation_id` when present, and passes
 the canonical return address through `FulfillmentRequest`. The Lob fulfillment
 adapter uses request-supplied return-address data and keeps its live-send guard
 unchanged.
+
+## Slice A7: Address Validation Cost And Usage Observability
+
+Track address-validation usage from persisted snapshots, not provider logs.
+One snapshot equals one explicit validation request, including provider errors
+and unknown provider statuses that fail closed.
+
+Acceptance:
+
+- Operators can report validation request counts by provider, purpose, local
+  status, deliverability, correction, and raw provider status.
+- The report exposes Lob request counts and an estimated USD cost from an
+  operator-supplied `--lob-unit-cost-cents` value.
+- Reports do not include full names or postal address lines.
+- The reporting path is read-only and does not construct or call an address
+  validation provider.
+- Storage parity covers memory and Postgres aggregate behavior.
+- Autocomplete remains out of scope unless separately approved as a paid feature
+  decision.
+
+### A7 Implementation Notes
+
+`domain.AddressValidationUsageBucket` is a provider-safe aggregate read model.
+Memory and Postgres stores implement `ListAddressValidationUsage` by grouping
+existing `address_validations` rows; the query deliberately selects only
+provider, purpose, status, deliverability, correction, raw status, counts, and
+timestamps.
+
+`app.AddressValidationUsageService` turns those buckets into totals and Lob
+spend estimates. `snailmail-admin address validations usage` is the operator
+surface, with optional time/provider/purpose filters and no provider dependency.
+The companion runbook is
+`docs/address-validation-usage-observability.md`.
 
 ## Non-Goals
 

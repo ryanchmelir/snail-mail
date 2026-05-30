@@ -237,8 +237,9 @@ The prototype is intentionally small:
   accepted correction direction is implemented for recipients: approved
   normalized addresses become canonical render/payment/fulfillment input.
   Account return addresses now have the same explicit validation, approval, and
-  canonicalization boundary. The remaining production gaps are validation cost
-  observability and broader end-to-end hardening.
+  canonicalization boundary. Aggregate validation usage/cost observability is
+  available through the admin command. The remaining production gaps are broader
+  end-to-end hardening and launch approval.
 
 This is a useful proof of concept. It is not yet an application architecture.
 Right now the TUI is the product, the domain layer, and the workflow engine all
@@ -601,7 +602,7 @@ Production readiness checks:
 - Completed: add basic TUI update tests.
 - Completed: keep README/go.mod Go version requirements aligned.
 - Remaining: address preview overflow, field-level correction UX, and
-  validation usage observability before any paid flow feels production-ready.
+  broader launch hardening before any paid flow feels production-ready.
 
 ### Slice 1: Add A Domain Core
 

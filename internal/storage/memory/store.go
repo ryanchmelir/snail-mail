@@ -601,6 +601,85 @@ func (s *Store) ListAddressValidations(ctx context.Context, userID domain.UserID
 	return validations, nil
 }
 
+func (s *Store) ListAddressValidationUsage(ctx context.Context, filter domain.AddressValidationUsageFilter) ([]domain.AddressValidationUsageBucket, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	filter = domain.NormalizeAddressValidationUsageFilter(filter)
+	if !filter.Valid() {
+		return nil, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	type usageKey struct {
+		provider           string
+		purpose            domain.AddressValidationPurpose
+		status             domain.AddressValidationStatus
+		deliverability     string
+		correctionRequired domain.AddressValidationCorrection
+		providerRawStatus  string
+	}
+
+	bucketsByKey := make(map[usageKey]domain.AddressValidationUsageBucket)
+	for _, validation := range s.addressValidations {
+		provider := strings.ToLower(strings.TrimSpace(validation.Provider))
+		if filter.Provider != "" && provider != filter.Provider {
+			continue
+		}
+		if filter.Purpose != "" && validation.Purpose != filter.Purpose {
+			continue
+		}
+		if !filter.Since.IsZero() && validation.CreatedAt.Before(filter.Since) {
+			continue
+		}
+		if !filter.Until.IsZero() && !validation.CreatedAt.Before(filter.Until) {
+			continue
+		}
+
+		key := usageKey{
+			provider:           provider,
+			purpose:            validation.Purpose,
+			status:             validation.Status,
+			deliverability:     strings.TrimSpace(validation.Deliverability),
+			correctionRequired: validation.CorrectionRequired,
+			providerRawStatus:  strings.TrimSpace(validation.ProviderRawStatus),
+		}
+		bucket := bucketsByKey[key]
+		if bucket.RequestCount == 0 {
+			bucket = domain.AddressValidationUsageBucket{
+				Provider:           key.provider,
+				Purpose:            key.purpose,
+				Status:             key.status,
+				Deliverability:     key.deliverability,
+				CorrectionRequired: key.correctionRequired,
+				ProviderRawStatus:  key.providerRawStatus,
+				FirstCreatedAt:     validation.CreatedAt,
+				LastCreatedAt:      validation.CreatedAt,
+			}
+		}
+		bucket.RequestCount++
+		if validation.Approved {
+			bucket.ApprovedCount++
+		}
+		if validation.CreatedAt.Before(bucket.FirstCreatedAt) {
+			bucket.FirstCreatedAt = validation.CreatedAt
+		}
+		if validation.CreatedAt.After(bucket.LastCreatedAt) {
+			bucket.LastCreatedAt = validation.CreatedAt
+		}
+		bucketsByKey[key] = bucket
+	}
+
+	buckets := make([]domain.AddressValidationUsageBucket, 0, len(bucketsByKey))
+	for _, bucket := range bucketsByKey {
+		buckets = append(buckets, bucket)
+	}
+	sortAddressValidationUsageBuckets(buckets)
+	return buckets, nil
+}
+
 func (s *Store) ApproveAddressValidation(ctx context.Context, id domain.AddressValidationID) (domain.AddressValidation, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.AddressValidation{}, err
@@ -2344,6 +2423,29 @@ func cloneAddressValidation(validation domain.AddressValidation) domain.AddressV
 		validation.ApprovedAt = &approvedAt
 	}
 	return validation
+}
+
+func sortAddressValidationUsageBuckets(buckets []domain.AddressValidationUsageBucket) {
+	sort.Slice(buckets, func(i, j int) bool {
+		left := buckets[i]
+		right := buckets[j]
+		if left.Provider != right.Provider {
+			return left.Provider < right.Provider
+		}
+		if left.Purpose != right.Purpose {
+			return left.Purpose < right.Purpose
+		}
+		if left.Status != right.Status {
+			return left.Status < right.Status
+		}
+		if left.Deliverability != right.Deliverability {
+			return left.Deliverability < right.Deliverability
+		}
+		if left.CorrectionRequired != right.CorrectionRequired {
+			return left.CorrectionRequired < right.CorrectionRequired
+		}
+		return left.ProviderRawStatus < right.ProviderRawStatus
+	})
 }
 
 func artifactStorageKey(letterID domain.LetterID, contentHash string) string {

@@ -4,6 +4,14 @@
 
 ### Added
 
+- Added aggregate address-validation usage observability over durable snapshots,
+  plus `app.AddressValidationUsageService` and
+  `snailmail-admin address validations usage` for provider/purpose/outcome
+  counts and operator-supplied Lob spend estimates without printing full
+  addresses.
+- Added `docs/address-validation-usage-observability.md` with the operator
+  command, cost controls, no-background-validation contract, and Lob test-mode
+  deliverability caveat.
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` to document
   the fulfillment review of recipient canonicalization against `main` at
   `41801ad`.

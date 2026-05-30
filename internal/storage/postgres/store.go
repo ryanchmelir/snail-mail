@@ -625,6 +625,84 @@ func (s *Store) ListAddressValidations(ctx context.Context, userID domain.UserID
 	return validations, nil
 }
 
+func (s *Store) ListAddressValidationUsage(ctx context.Context, filter domain.AddressValidationUsageFilter) ([]domain.AddressValidationUsageBucket, error) {
+	filter = domain.NormalizeAddressValidationUsageFilter(filter)
+	if !filter.Valid() {
+		return nil, storage.ErrInvalidArgument
+	}
+
+	where := []string{"1=1"}
+	args := make([]any, 0, 4)
+	addFilter := func(condition string, value any) {
+		args = append(args, value)
+		where = append(where, fmt.Sprintf(condition, len(args)))
+	}
+	if filter.Provider != "" {
+		addFilter("LOWER(provider) = $%d", filter.Provider)
+	}
+	if filter.Purpose != "" {
+		addFilter("purpose = $%d", filter.Purpose)
+	}
+	if !filter.Since.IsZero() {
+		addFilter("created_at >= $%d", filter.Since)
+	}
+	if !filter.Until.IsZero() {
+		addFilter("created_at < $%d", filter.Until)
+	}
+
+	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`
+		SELECT
+			LOWER(provider),
+			purpose,
+			status,
+			deliverability,
+			correction_required,
+			provider_raw_status,
+			COUNT(*),
+			COALESCE(SUM(CASE WHEN approved THEN 1 ELSE 0 END), 0),
+			MIN(created_at),
+			MAX(created_at)
+		FROM address_validations
+		WHERE %s
+		GROUP BY LOWER(provider), purpose, status, deliverability, correction_required, provider_raw_status
+		ORDER BY LOWER(provider), purpose, status, deliverability, correction_required, provider_raw_status
+	`, strings.Join(where, " AND ")), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var buckets []domain.AddressValidationUsageBucket
+	for rows.Next() {
+		var (
+			bucket        domain.AddressValidationUsageBucket
+			requestCount  int64
+			approvedCount int64
+		)
+		if err := rows.Scan(
+			&bucket.Provider,
+			&bucket.Purpose,
+			&bucket.Status,
+			&bucket.Deliverability,
+			&bucket.CorrectionRequired,
+			&bucket.ProviderRawStatus,
+			&requestCount,
+			&approvedCount,
+			&bucket.FirstCreatedAt,
+			&bucket.LastCreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		bucket.RequestCount = int(requestCount)
+		bucket.ApprovedCount = int(approvedCount)
+		buckets = append(buckets, bucket)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return buckets, nil
+}
+
 func (s *Store) ApproveAddressValidation(ctx context.Context, id domain.AddressValidationID) (domain.AddressValidation, error) {
 	if id == "" {
 		return domain.AddressValidation{}, storage.ErrInvalidArgument

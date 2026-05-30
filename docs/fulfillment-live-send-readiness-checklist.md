@@ -24,9 +24,10 @@ Known blockers:
   API, but test mode proves request shape only.
 - Address validation foundation, Lob verification, app-layer gates, recipient
   TUI correction/approval, approved recipient correction canonicalization, and
-  return-address account validation UX exist, but address-validation cost
-  controls and the live-send operator run need final verification on the exact
-  release commit.
+  return-address account validation UX exist. Validation usage observability is
+  now available through `snailmail-admin address validations usage`; the
+  live-send operator run still needs final verification on the exact release
+  commit.
 - Alert delivery is structured logs only; routed alerts need either a real sink
   or an explicit written operational exception.
 - Principal/product approval for live mail has not been granted.
@@ -69,9 +70,9 @@ checked off.
 - [x] Real Lob Address Verification calls happen only on explicit
   user/operator validation actions; autosave, reconnect, preview rendering,
   checkout, account display, fulfillment, and polling reuse snapshots only.
-- [ ] Validation request counts and outcomes are observable before public launch,
+- [x] Validation request counts and outcomes are observable before public launch,
   without logging full addresses.
-- [ ] Address autocomplete is either explicitly out of scope or separately
+- [x] Address autocomplete is either explicitly out of scope or separately
   approved with pricing/rate-limit awareness.
 
 ### Payment And Artifact Integrity

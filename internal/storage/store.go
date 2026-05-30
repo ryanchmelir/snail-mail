@@ -39,6 +39,7 @@ type Store interface {
 	CreateAddressValidation(ctx context.Context, validation domain.AddressValidation) (domain.AddressValidation, error)
 	GetAddressValidation(ctx context.Context, id domain.AddressValidationID) (domain.AddressValidation, error)
 	ListAddressValidations(ctx context.Context, userID domain.UserID, purpose domain.AddressValidationPurpose, limit int) ([]domain.AddressValidation, error)
+	ListAddressValidationUsage(ctx context.Context, filter domain.AddressValidationUsageFilter) ([]domain.AddressValidationUsageBucket, error)
 	ApproveAddressValidation(ctx context.Context, id domain.AddressValidationID) (domain.AddressValidation, error)
 
 	SaveLetter(ctx context.Context, letter domain.Letter) (domain.Letter, error)

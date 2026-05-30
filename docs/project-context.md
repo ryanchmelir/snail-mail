@@ -564,6 +564,21 @@ Slice A6: return-address/account validation UX.
   provider config, exact-checks the stored return validation ID when present,
   and passes the canonical return address into provider submission requests.
 
+Slice A7: address validation cost and usage observability.
+
+- Added aggregate validation usage buckets over durable validation snapshots so
+  one explicit address check is counted as one request without reading or
+  printing full address lines.
+- Added `app.AddressValidationUsageService` and
+  `snailmail-admin address validations usage` with provider, purpose, and time
+  filters plus operator-supplied Lob unit-cost estimates.
+- The reporting path is read-only and does not instantiate or call an address
+  validation provider; autosave, reconnect, account display, preview,
+  fulfillment, and polling remain snapshot-only/passive.
+- Documented the operator runbook in
+  `docs/address-validation-usage-observability.md`, including that Lob test
+  mode verifies request shape rather than real deliverability.
+
 Slice F-live-readiness-audit: recipient canonicalization review.
 
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against
@@ -573,8 +588,8 @@ Slice F-live-readiness-audit: recipient canonicalization review.
   readiness separates completed recipient and return-address validation work
   from remaining hard blockers: live sends stay disabled, routed alerting needs
   a real sink or explicit exception, exact-commit preflight is still required,
-  validation cost observability remains open, and principal/product approval has
-  not been granted.
+  validation cost observability was still open at that point, and
+  principal/product approval has not been granted.
 
 Slice 7H: operator checklist for order/payment-attempt backfill rollout.
 
@@ -669,9 +684,9 @@ false promises:
   `q quit` labels while preserving those shortcuts.
 - Address validation: fake and Lob provider adapters, persisted snapshots,
   app-layer checkout/fulfillment gates, recipient TUI validation/approval,
-  approved correction canonicalization, and return-address account
-  validation/approval exist. Remaining product gaps are cost/usage
-  observability, address autocomplete as a separate paid-product decision, and
+  approved correction canonicalization, return-address account
+  validation/approval, and aggregate usage/cost observability exist. Remaining
+  product gaps are address autocomplete as a separate paid-product decision and
   broader live-send verification. Normal TUI copy should describe this as an
   address check with `check address` / `use address` actions; avoid exposing
   validation, approval, snapshot, or provider terminology on customer surfaces.

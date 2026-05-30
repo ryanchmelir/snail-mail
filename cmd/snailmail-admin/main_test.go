@@ -208,6 +208,52 @@ func TestAdminFulfillmentLobVerifyTestSubmitRequiresConfirmAndTestKey(t *testing
 	}
 }
 
+func TestAdminAddressValidationUsageReportsCountsWithoutAddresses(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	createAdminAddressUsageSnapshot(t, store, user.ID, "lob", domain.AddressValidationPurposeRecipient, domain.AddressValidationDeliverable, "deliverable", domain.AddressCorrectionNone, "deliverable", true)
+	createAdminAddressUsageSnapshot(t, store, user.ID, "lob", domain.AddressValidationPurposeReturn, domain.AddressValidationProviderUnavailable, "unknown", domain.AddressCorrectionUnknown, "provider_error", false)
+	createAdminAddressUsageSnapshot(t, store, user.ID, "fake", domain.AddressValidationPurposeRecipient, domain.AddressValidationUndeliverable, "undeliverable", domain.AddressCorrectionUnknown, "undeliverable", false)
+
+	var out bytes.Buffer
+	err = runAdmin(ctx, []string{
+		"address", "validations", "usage",
+		"--provider", "lob",
+		"--lob-unit-cost-cents", "3",
+	}, &out, ioDiscard(), testStoreOpener(store))
+	if err != nil {
+		t.Fatalf("run address validation usage: %v", err)
+	}
+	text := out.String()
+	for _, want := range []string{
+		"address_validation_usage=true",
+		"provider_filter: lob",
+		"total_requests: 2",
+		"approved_requests: 1",
+		"lob_requests: 2",
+		"lob_estimated_cost_usd: 0.0600",
+		"PROVIDER",
+		"provider_unavailable",
+		"provider_error",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("usage output = %q, missing %q", text, want)
+		}
+	}
+	for _, leaked := range []string{"123 Sensitive", "Arlington", "VA 22201"} {
+		if strings.Contains(text, leaked) {
+			t.Fatalf("usage output leaked address text %q: %q", leaked, text)
+		}
+	}
+	if strings.Contains(text, "undeliverable") || strings.Contains(text, "fake") {
+		t.Fatalf("usage output included filtered fake bucket: %q", text)
+	}
+}
+
 func TestAdminFulfillmentSubmissionsReleaseRetryExhausted(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
@@ -408,6 +454,30 @@ func testStoreOpener(store storage.Store) storeOpener {
 
 func ioDiscard() *bytes.Buffer {
 	return &bytes.Buffer{}
+}
+
+func createAdminAddressUsageSnapshot(t *testing.T, store storage.Store, userID domain.UserID, provider string, purpose domain.AddressValidationPurpose, status domain.AddressValidationStatus, deliverability string, correction domain.AddressValidationCorrection, rawStatus string, approved bool) domain.AddressValidation {
+	t.Helper()
+	validation := domain.NewAddressValidation(userID, purpose, "Usage Recipient", domain.NewAddress("123 Sensitive Lane\nArlington, VA 22201"))
+	validation.NormalizedName = "Usage Recipient"
+	validation.NormalizedAddress = domain.NewAddress("123 SENSITIVE LANE\nARLINGTON, VA 22201")
+	validation.Country = "US"
+	validation.Provider = provider
+	validation.Status = status
+	validation.Deliverability = deliverability
+	validation.CorrectionRequired = correction
+	validation.ProviderRawStatus = rawStatus
+	created, err := store.CreateAddressValidation(context.Background(), validation)
+	if err != nil {
+		t.Fatalf("create address usage snapshot: %v", err)
+	}
+	if approved {
+		created, err = store.ApproveAddressValidation(context.Background(), created.ID)
+		if err != nil {
+			t.Fatalf("approve address usage snapshot: %v", err)
+		}
+	}
+	return created
 }
 
 func createAdminUnknownSubmission(t *testing.T, store storage.Store, providerSubmissionID string) domain.FulfillmentSubmission {

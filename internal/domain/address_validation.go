@@ -10,6 +10,26 @@ type AddressValidationPurpose string
 type AddressValidationStatus string
 type AddressValidationCorrection string
 
+type AddressValidationUsageFilter struct {
+	Since    time.Time
+	Until    time.Time
+	Provider string
+	Purpose  AddressValidationPurpose
+}
+
+type AddressValidationUsageBucket struct {
+	Provider           string
+	Purpose            AddressValidationPurpose
+	Status             AddressValidationStatus
+	Deliverability     string
+	CorrectionRequired AddressValidationCorrection
+	ProviderRawStatus  string
+	RequestCount       int
+	ApprovedCount      int
+	FirstCreatedAt     time.Time
+	LastCreatedAt      time.Time
+}
+
 const (
 	AddressValidationPurposeRecipient AddressValidationPurpose = "recipient"
 	AddressValidationPurposeReturn    AddressValidationPurpose = "return"
@@ -111,4 +131,27 @@ func (c AddressValidationCorrection) Valid() bool {
 	default:
 		return false
 	}
+}
+
+func NormalizeAddressValidationUsageFilter(filter AddressValidationUsageFilter) AddressValidationUsageFilter {
+	filter.Provider = strings.ToLower(strings.TrimSpace(filter.Provider))
+	filter.Purpose = AddressValidationPurpose(strings.TrimSpace(string(filter.Purpose)))
+	if !filter.Since.IsZero() {
+		filter.Since = filter.Since.UTC()
+	}
+	if !filter.Until.IsZero() {
+		filter.Until = filter.Until.UTC()
+	}
+	return filter
+}
+
+func (f AddressValidationUsageFilter) Valid() bool {
+	f = NormalizeAddressValidationUsageFilter(f)
+	if f.Purpose != "" && !f.Purpose.Valid() {
+		return false
+	}
+	if !f.Since.IsZero() && !f.Until.IsZero() && !f.Until.After(f.Since) {
+		return false
+	}
+	return true
 }
