@@ -429,6 +429,10 @@
   address book, recent mail, access, and settings sections. Address book and
   recent mail now open from the menu into one active list or detail view instead
   of showing multiple selected panels at once.
+- Changed normal TUI customer surfaces to hide raw user, draft, payment, and
+  artifact identifiers. Preview, review, payment, and Account order surfaces now
+  use short `mail_...` references and quieter draft-save copy instead of
+  internal IDs, hashes, and provider-shaped status rows.
 
 ### Fixed
 

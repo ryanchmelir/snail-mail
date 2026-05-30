@@ -85,6 +85,8 @@ focus model makes that obvious.
 
 ## Internal IDs And Dev Strings
 
+Status: initial customer-copy pass landed for normal TUI surfaces.
+
 Customer-facing TUI surfaces should not expose long internal IDs, raw provider
 IDs, artifact IDs, payment row IDs, user IDs, or implementation-shaped status
 strings unless the user explicitly opens a support/debug view.
@@ -99,7 +101,17 @@ queued for mailing
 
 Admin/support tooling can expose precise internal IDs.
 
+Implemented so far:
+
+- Normal Account, preview/review, payment, and recent-mail surfaces use short
+  `mail_...` references instead of raw user, draft, payment, or artifact IDs.
+- Preview no longer labels customer-facing metadata as `Artifact`, `Bytes`, or
+  `Hash`.
+- Exact support/debug ID reveal remains future work.
+
 ## Draft And Autosave UX
+
+Status: quieted until there is a real resume/discard workflow.
 
 The product mentions draft/autosave, but the user value is not yet obvious.
 
@@ -113,6 +125,13 @@ Either make it a coherent workflow:
 or keep autosave quiet until the feature has visible recovery and discard
 behavior.
 
+Implemented so far:
+
+- Normal Account/welcome/session surfaces no longer show `draft id` or
+  `autosave` rows.
+- While editing, the footer can say `saved`; it does not expose the durable
+  draft ID.
+
 ## Proposed Future Slice
 
 TUI/UX Account And Focus Model Polish:
@@ -122,8 +141,9 @@ TUI/UX Account And Focus Model Polish:
   Account footer pass.
 - Ensure only one active selection indicator is visually dominant.
 - Propose recipient picker key behavior before implementation.
-- Hide internal IDs and dev strings from customer surfaces.
-- Clarify or hide draft/autosave UX until it is product-real.
+- Continue hiding internal IDs unless an explicit support/debug view is added.
+- Add real draft resume/discard/recovery before making draft persistence
+  prominent.
 
 The app-level address validation/correction contract is now stable enough for
 the recipient preview flow. Future address UX polish should keep using that app

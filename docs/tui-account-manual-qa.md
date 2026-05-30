@@ -35,14 +35,16 @@ contacts persist across reconnects.
 5. Use up/down to select a recent mail row.
 6. Press `enter`.
 7. Expect an in-account `order detail` screen with recipient, amount, payment,
-   mail status when available, address, and order id.
+   mail status when available, address, and a short `mail_...` reference.
 8. Expect no navigation to Checkout and no explanatory implementation copy.
-9. Press up/down.
-10. Expect the detail view to stay open while moving to the previous/next order.
-11. Press `esc` or left arrow.
-12. Expect to return to the recent-mail list.
-13. Press `esc` or left arrow again.
-14. Expect to return to the Account menu with `recent mail` still selected.
+9. Expect no raw payment row ID, user ID, draft ID, artifact hash, or provider
+   status string on the normal Account surface.
+10. Press up/down.
+11. Expect the detail view to stay open while moving to the previous/next order.
+12. Press `esc` or left arrow.
+13. Expect to return to the recent-mail list.
+14. Press `esc` or left arrow again.
+15. Expect to return to the Account menu with `recent mail` still selected.
 
 ## Payment Actions
 
@@ -163,6 +165,22 @@ contract yet. The required backend contract is:
 13. Expect Preview to open.
 14. On the payment screen, expect no `enter close` footer action; quitting
     should remain explicit through `q`.
+
+## Customer Copy Regression
+
+1. Open Write preview with a complete draft.
+2. Expect the approval panel to show `Letter`, pages, words, price, and a short
+   `mail_...` reference.
+3. Expect no `Artifact`, `Bytes`, `Hash`, raw artifact ID, or long provider ID.
+4. Create a payment.
+5. Expect the payment screen to show `Payment: waiting` and `Reference:
+   mail_...`, not `Provider`, raw provider status, or `Stored` payment ID.
+6. Press `a` and check Account overview.
+7. Expect identity to read like a customer state, such as `signed in`, and
+   expect no `user_...`, `draft_...`, `autosave`, or `draft id` copy.
+8. Edit a draft while connected.
+9. Expect the footer to say only `saved` while editing; do not expect a draft ID
+   unless a future resume/discard workflow is visible.
 
 ## Edge Cases
 
