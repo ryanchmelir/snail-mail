@@ -92,6 +92,112 @@ func TestLobFulfillmentProviderValidatesReturnConfig(t *testing.T) {
 	}
 }
 
+func TestLobFulfillmentProviderInspectsLetterByProviderID(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	var sawRequest bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawRequest = true
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/letters/ltr_lob_123" {
+			t.Fatalf("request = %s %s", r.Method, r.URL.Path)
+		}
+		username, password, ok := r.BasicAuth()
+		if !ok || username != "test_lob_key" || password != "" {
+			t.Fatalf("basic auth = %q/%q/%v", username, password, ok)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"ltr_lob_123","status":"rendered"}`))
+	}))
+	defer server.Close()
+
+	provider := NewLobFulfillmentProvider(LobConfig{
+		APIKey:  "test_lob_key",
+		BaseURL: server.URL,
+		Now:     func() time.Time { return now },
+	})
+	inspection, err := provider.InspectFulfillmentSubmission(context.Background(), FulfillmentProviderInspectionQuery{
+		Submission: lobInspectionSubmission("ltr_lob_123"),
+	})
+	if err != nil {
+		t.Fatalf("inspect fulfillment submission: %v", err)
+	}
+	if !sawRequest {
+		t.Fatal("test server did not see request")
+	}
+	if !inspection.Supported || !inspection.Found || inspection.LookupMode != "provider_submission_id" {
+		t.Fatalf("inspection = %#v", inspection)
+	}
+	if inspection.ProviderSubmissionID != "ltr_lob_123" || inspection.RawStatus != "rendered" || inspection.Status != domain.FulfillmentStatusAccepted {
+		t.Fatalf("inspection = %#v", inspection)
+	}
+	if inspection.CheckedAt != "2023-11-14T22:13:20Z" {
+		t.Fatalf("checked at = %q", inspection.CheckedAt)
+	}
+}
+
+func TestLobFulfillmentProviderInspectsLetterByMetadata(t *testing.T) {
+	var sawRequest bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawRequest = true
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/letters" {
+			t.Fatalf("request = %s %s", r.Method, r.URL.Path)
+		}
+		query := r.URL.Query()
+		if got := query.Get("metadata[letter_id]"); got != "letter_1" {
+			t.Fatalf("metadata letter id = %q", got)
+		}
+		if got := query.Get("metadata[user_id]"); got != "user_1" {
+			t.Fatalf("metadata user id = %q", got)
+		}
+		if got := query.Get("metadata[rendered_artifact_id]"); got != "artifact_1" {
+			t.Fatalf("metadata artifact id = %q", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"ltr_lob_meta","status":"processed"}]}`))
+	}))
+	defer server.Close()
+
+	provider := NewLobFulfillmentProvider(LobConfig{
+		APIKey:  "test_lob_key",
+		BaseURL: server.URL,
+	})
+	inspection, err := provider.InspectFulfillmentSubmission(context.Background(), FulfillmentProviderInspectionQuery{
+		Submission: lobInspectionSubmission(""),
+	})
+	if err != nil {
+		t.Fatalf("inspect fulfillment submission: %v", err)
+	}
+	if !sawRequest {
+		t.Fatal("test server did not see request")
+	}
+	if !inspection.Found || inspection.LookupMode != "metadata" || inspection.MatchCount != 1 {
+		t.Fatalf("inspection = %#v", inspection)
+	}
+	if inspection.ProviderSubmissionID != "ltr_lob_meta" || inspection.Status != domain.FulfillmentStatusSubmitted {
+		t.Fatalf("inspection = %#v", inspection)
+	}
+}
+
+func TestLobFulfillmentProviderInspectNotFound(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+
+	provider := NewLobFulfillmentProvider(LobConfig{
+		APIKey:  "test_lob_key",
+		BaseURL: server.URL,
+	})
+	inspection, err := provider.InspectFulfillmentSubmission(context.Background(), FulfillmentProviderInspectionQuery{
+		Submission: lobInspectionSubmission("ltr_lob_missing"),
+	})
+	if err != nil {
+		t.Fatalf("inspect fulfillment submission: %v", err)
+	}
+	if !inspection.Supported || inspection.Found || inspection.ProviderSubmissionID != "ltr_lob_missing" {
+		t.Fatalf("inspection = %#v", inspection)
+	}
+}
+
 func TestLobFulfillmentProviderParsesSignedWebhook(t *testing.T) {
 	secret := "lob_whsec"
 	now := time.Unix(1_700_000_000, 0)
@@ -152,6 +258,13 @@ func TestLobFulfillmentProviderIgnoresUnsupportedSignedWebhook(t *testing.T) {
 	if !errors.Is(err, ErrWebhookEventUnsupported) {
 		t.Fatalf("error = %v, want ErrWebhookEventUnsupported", err)
 	}
+}
+
+func lobInspectionSubmission(providerSubmissionID string) domain.FulfillmentSubmission {
+	submission := domain.NewFulfillmentSubmission("user_1", "letter_1", "artifact_1", "pay_1", "fulfill-key")
+	submission.Provider = FulfillmentProviderLob
+	submission.ProviderSubmissionID = providerSubmissionID
+	return submission
 }
 
 func lobFulfillmentRequest() FulfillmentRequest {

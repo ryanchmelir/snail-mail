@@ -136,6 +136,13 @@
   post-reconciliation retry release or manual failure.
 - Added `cmd/snailmail-admin fulfillment unknown` commands to list unknown
   submissions, release a reconciled unknown for retry, or mark it failed.
+- Added read-only fulfillment provider inspection through
+  `FulfillmentService.InspectProviderSubmission`, fake-provider inspection, and
+  Lob lookup by provider submission id or fulfillment metadata.
+- Added `cmd/snailmail-admin fulfillment submissions` list, detail, and
+  inspect-provider commands for operator-facing fulfillment triage.
+- Added `FulfillmentWorkerObserver` and stable worker outcome logging fields
+  for claimed/submitted/retry/unknown/failed/lease-conflict/submit-error counts.
 - Added `docs/fulfillment-worker-operations.md` to define lease behavior,
   retry scheduling, and provider-reconciliation-first handling for
   `submission_unknown`.
@@ -265,6 +272,8 @@
   attempts rather than provider webhook updates.
 - Changed unknown-submission retry release to require an explicit
   `--confirm-no-provider-mail` operator confirmation in the admin command.
+- Changed Lob runtime config to accept optional `LOB_API_BASE_URL` for local
+  inspection tests without changing the default Lob API endpoint.
 
 ### Fixed
 

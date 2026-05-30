@@ -12,6 +12,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -174,6 +175,18 @@ func (p *LobFulfillmentProvider) SubmitLetter(ctx context.Context, request Fulfi
 	}, nil
 }
 
+func (p *LobFulfillmentProvider) InspectFulfillmentSubmission(ctx context.Context, query FulfillmentProviderInspectionQuery) (FulfillmentProviderInspection, error) {
+	apiKey := strings.TrimSpace(p.APIKey)
+	if apiKey == "" {
+		return FulfillmentProviderInspection{}, fmt.Errorf("%w: lob api key is required", ErrFulfillmentConfigurationInvalid)
+	}
+	submission := query.Submission
+	if strings.TrimSpace(submission.ProviderSubmissionID) != "" {
+		return p.inspectLobLetterByID(ctx, submission.ProviderSubmissionID)
+	}
+	return p.inspectLobLetterByMetadata(ctx, submission)
+}
+
 func (p *LobFulfillmentProvider) ParseWebhook(_ context.Context, payload []byte, headers Header) (FulfillmentProviderEvent, error) {
 	if p.WebhookSecret == "" || headers == nil {
 		return FulfillmentProviderEvent{}, ErrWebhookSignatureInvalid
@@ -217,6 +230,122 @@ func (p *LobFulfillmentProvider) ParseWebhook(_ context.Context, payload []byte,
 		Message:              eventType,
 		RawPayloadRedacted:   string(redacted),
 	}, nil
+}
+
+func (p *LobFulfillmentProvider) inspectLobLetterByID(ctx context.Context, providerSubmissionID string) (FulfillmentProviderInspection, error) {
+	providerSubmissionID = strings.TrimSpace(providerSubmissionID)
+	if providerSubmissionID == "" {
+		return FulfillmentProviderInspection{}, storage.ErrInvalidArgument
+	}
+	reqURL := strings.TrimRight(lobBaseURL(p.BaseURL), "/") + "/v1/letters/" + url.PathEscape(providerSubmissionID)
+	respBody, statusCode, err := p.doLobReadRequest(ctx, reqURL)
+	if err != nil {
+		return FulfillmentProviderInspection{}, err
+	}
+	if statusCode == http.StatusNotFound {
+		return FulfillmentProviderInspection{
+			Provider:             FulfillmentProviderLob,
+			Supported:            true,
+			LookupMode:           "provider_submission_id",
+			Found:                false,
+			ProviderSubmissionID: providerSubmissionID,
+			Message:              "no Lob letter found for provider submission id",
+			CheckedAt:            fulfillmentInspectionTime(p.Now),
+		}, nil
+	}
+	if statusCode < 200 || statusCode >= 300 {
+		return FulfillmentProviderInspection{}, parseLobAPIError(statusCode, respBody)
+	}
+	var letter lobLetterResponse
+	if err := json.Unmarshal(respBody, &letter); err != nil {
+		return FulfillmentProviderInspection{}, err
+	}
+	if letter.ID == "" {
+		return FulfillmentProviderInspection{}, storage.ErrInvalidArgument
+	}
+	return lobInspectionFromLetter(letter, "provider_submission_id", 1, "found Lob letter by provider submission id", p.Now), nil
+}
+
+func (p *LobFulfillmentProvider) inspectLobLetterByMetadata(ctx context.Context, submission domain.FulfillmentSubmission) (FulfillmentProviderInspection, error) {
+	if submission.LetterID == "" || submission.UserID == "" || submission.ArtifactID == "" {
+		return FulfillmentProviderInspection{}, storage.ErrInvalidArgument
+	}
+	req, err := url.Parse(strings.TrimRight(lobBaseURL(p.BaseURL), "/") + "/v1/letters")
+	if err != nil {
+		return FulfillmentProviderInspection{}, err
+	}
+	values := req.Query()
+	values.Set("limit", "10")
+	values.Set("metadata[letter_id]", string(submission.LetterID))
+	values.Set("metadata[user_id]", string(submission.UserID))
+	values.Set("metadata[rendered_artifact_id]", string(submission.ArtifactID))
+	req.RawQuery = values.Encode()
+
+	respBody, statusCode, err := p.doLobReadRequest(ctx, req.String())
+	if err != nil {
+		return FulfillmentProviderInspection{}, err
+	}
+	if statusCode < 200 || statusCode >= 300 {
+		return FulfillmentProviderInspection{}, parseLobAPIError(statusCode, respBody)
+	}
+	var list lobLetterListResponse
+	if err := json.Unmarshal(respBody, &list); err != nil {
+		return FulfillmentProviderInspection{}, err
+	}
+	if len(list.Data) == 0 {
+		return FulfillmentProviderInspection{
+			Provider:   FulfillmentProviderLob,
+			Supported:  true,
+			LookupMode: "metadata",
+			Found:      false,
+			MatchCount: 0,
+			Message:    "no Lob letters found by fulfillment metadata",
+			CheckedAt:  fulfillmentInspectionTime(p.Now),
+		}, nil
+	}
+	message := "found Lob letter by fulfillment metadata"
+	if len(list.Data) > 1 {
+		message = "multiple Lob letters matched fulfillment metadata; inspect provider state before recovery"
+	}
+	return lobInspectionFromLetter(list.Data[0], "metadata", len(list.Data), message, p.Now), nil
+}
+
+func (p *LobFulfillmentProvider) doLobReadRequest(ctx context.Context, reqURL string) ([]byte, int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	req.SetBasicAuth(strings.TrimSpace(p.APIKey), "")
+	client := p.HTTPClient
+	if client == nil {
+		client = http.DefaultClient
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, 0, err
+	}
+	return respBody, resp.StatusCode, nil
+}
+
+func lobInspectionFromLetter(letter lobLetterResponse, lookupMode string, matchCount int, message string, now func() time.Time) FulfillmentProviderInspection {
+	status := lobLetterStatus(letter.Status)
+	return FulfillmentProviderInspection{
+		Provider:             FulfillmentProviderLob,
+		Supported:            true,
+		LookupMode:           lookupMode,
+		Found:                true,
+		MatchCount:           matchCount,
+		ProviderSubmissionID: letter.ID,
+		RawStatus:            strings.TrimSpace(letter.Status),
+		Status:               status,
+		Message:              message,
+		CheckedAt:            fulfillmentInspectionTime(now),
+	}
 }
 
 func VerifyLobWebhookSignature(payload []byte, signatureHeader string, timestampHeader string, secret string, tolerance time.Duration, now func() time.Time) error {
@@ -385,6 +514,10 @@ func parseLobEventType(raw json.RawMessage) string {
 type lobLetterResponse struct {
 	ID     string `json:"id"`
 	Status string `json:"status"`
+}
+
+type lobLetterListResponse struct {
+	Data []lobLetterResponse `json:"data"`
 }
 
 type lobWebhookPayload struct {

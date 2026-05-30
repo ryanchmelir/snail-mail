@@ -14,6 +14,7 @@ type FulfillmentWorkerOptions struct {
 	BatchSize     int
 	LeaseDuration time.Duration
 	RetryPolicy   FulfillmentRetryPolicy
+	Observer      FulfillmentWorkerObserver
 }
 
 type FulfillmentRetryPolicy struct {
@@ -28,6 +29,29 @@ type FulfillmentWorkerResult struct {
 	Unknown        int
 	Failed         int
 	Skipped        int
+	LeaseConflicts int
+	SubmitErrors   int
+}
+
+type FulfillmentWorkerRunObservation struct {
+	Owner      string
+	StartedAt  time.Time
+	FinishedAt time.Time
+	Duration   time.Duration
+	Result     FulfillmentWorkerResult
+	Error      string
+}
+
+type FulfillmentWorkerObserver interface {
+	ObserveFulfillmentWorkerRun(ctx context.Context, observation FulfillmentWorkerRunObservation)
+}
+
+type FulfillmentWorkerObserverFunc func(ctx context.Context, observation FulfillmentWorkerRunObservation)
+
+func (f FulfillmentWorkerObserverFunc) ObserveFulfillmentWorkerRun(ctx context.Context, observation FulfillmentWorkerRunObservation) {
+	if f != nil {
+		f(ctx, observation)
+	}
 }
 
 type FulfillmentWorker struct {
@@ -47,7 +71,24 @@ func NewFulfillmentWorker(store storage.Store, provider FulfillmentProvider, opt
 	}
 }
 
-func (w *FulfillmentWorker) RunOnce(ctx context.Context) (FulfillmentWorkerResult, error) {
+func (w *FulfillmentWorker) RunOnce(ctx context.Context) (result FulfillmentWorkerResult, err error) {
+	startedAt := fulfillmentWorkerNow(w)
+	defer func() {
+		if w != nil && w.options.Observer != nil {
+			finishedAt := fulfillmentWorkerNow(w)
+			observation := FulfillmentWorkerRunObservation{
+				Owner:      w.options.Owner,
+				StartedAt:  startedAt,
+				FinishedAt: finishedAt,
+				Duration:   finishedAt.Sub(startedAt),
+				Result:     result,
+			}
+			if err != nil {
+				observation.Error = err.Error()
+			}
+			w.options.Observer.ObserveFulfillmentWorkerRun(ctx, observation)
+		}
+	}()
 	if w == nil || w.store == nil || w.service == nil || w.options.Owner == "" {
 		return FulfillmentWorkerResult{}, storage.ErrInvalidArgument
 	}
@@ -65,11 +106,12 @@ func (w *FulfillmentWorker) RunOnce(ctx context.Context) (FulfillmentWorkerResul
 		return FulfillmentWorkerResult{}, err
 	}
 
-	result := FulfillmentWorkerResult{Claimed: len(claimed)}
+	result = FulfillmentWorkerResult{Claimed: len(claimed)}
 	for _, submission := range claimed {
 		attempted, err := w.store.MarkFulfillmentSubmissionAttempted(ctx, submission.ID, w.options.Owner)
 		if err != nil {
 			if errors.Is(err, storage.ErrConflict) {
+				result.LeaseConflicts++
 				result.Skipped++
 				continue
 			}
@@ -80,6 +122,7 @@ func (w *FulfillmentWorker) RunOnce(ctx context.Context) (FulfillmentWorkerResul
 			result.Submitted++
 			continue
 		}
+		result.SubmitErrors++
 		if workerFatalSubmitError(err) {
 			return result, err
 		}
@@ -105,6 +148,13 @@ func (w *FulfillmentWorker) RunOnce(ctx context.Context) (FulfillmentWorkerResul
 		}
 	}
 	return result, nil
+}
+
+func fulfillmentWorkerNow(w *FulfillmentWorker) time.Time {
+	if w != nil && w.now != nil {
+		return w.now()
+	}
+	return time.Now()
 }
 
 func (w *FulfillmentWorker) validateSubmitConfig() error {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"strings"
+	"time"
 
 	"github.com/ryanchmelir/snail-mail/internal/domain"
 	"github.com/ryanchmelir/snail-mail/internal/storage"
@@ -45,6 +46,10 @@ type FulfillmentProvider interface {
 	ParseWebhook(ctx context.Context, payload []byte, headers Header) (FulfillmentProviderEvent, error)
 }
 
+type FulfillmentProviderInspector interface {
+	InspectFulfillmentSubmission(ctx context.Context, query FulfillmentProviderInspectionQuery) (FulfillmentProviderInspection, error)
+}
+
 type FulfillmentSubmitConfigValidator interface {
 	ValidateSubmitConfig() error
 }
@@ -83,6 +88,23 @@ type FulfillmentUnknownRecoveryRequest struct {
 	SubmissionID domain.FulfillmentSubmissionID
 	Action       FulfillmentUnknownRecoveryAction
 	Message      string
+}
+
+type FulfillmentProviderInspectionQuery struct {
+	Submission domain.FulfillmentSubmission
+}
+
+type FulfillmentProviderInspection struct {
+	Provider             string
+	Supported            bool
+	LookupMode           string
+	Found                bool
+	MatchCount           int
+	ProviderSubmissionID string
+	RawStatus            string
+	Status               domain.FulfillmentSubmissionStatus
+	Message              string
+	CheckedAt            string
 }
 
 type FulfillmentService struct {
@@ -393,6 +415,40 @@ func (s *FulfillmentService) RecoverUnknownSubmission(ctx context.Context, reque
 	}
 }
 
+func (s *FulfillmentService) InspectProviderSubmission(ctx context.Context, submissionID domain.FulfillmentSubmissionID) (FulfillmentProviderInspection, error) {
+	if s.store == nil || s.provider == nil || submissionID == "" {
+		return FulfillmentProviderInspection{}, storage.ErrInvalidArgument
+	}
+	submission, err := s.store.GetFulfillmentSubmission(ctx, submissionID)
+	if err != nil {
+		return FulfillmentProviderInspection{}, err
+	}
+	if submission.Provider != s.provider.ProviderName() {
+		return FulfillmentProviderInspection{}, storage.ErrInvalidArgument
+	}
+	inspector, ok := s.provider.(FulfillmentProviderInspector)
+	if !ok {
+		return FulfillmentProviderInspection{
+			Provider:  submission.Provider,
+			Supported: false,
+			Message:   "provider does not support fulfillment inspection",
+			CheckedAt: fulfillmentInspectionTime(nil),
+		}, nil
+	}
+	inspection, err := inspector.InspectFulfillmentSubmission(ctx, FulfillmentProviderInspectionQuery{Submission: submission})
+	if err != nil {
+		return FulfillmentProviderInspection{}, err
+	}
+	inspection.Provider = strings.TrimSpace(inspection.Provider)
+	if inspection.Provider == "" {
+		inspection.Provider = submission.Provider
+	}
+	if inspection.CheckedAt == "" {
+		inspection.CheckedAt = fulfillmentInspectionTime(nil)
+	}
+	return inspection, nil
+}
+
 func (s *FulfillmentService) latestPaidPaymentIntent(ctx context.Context, letter domain.Letter) (domain.PaymentIntent, error) {
 	intents, err := s.store.ListPaymentIntents(ctx, letter.UserID)
 	if err != nil {
@@ -415,6 +471,13 @@ func (s *FulfillmentService) latestPaidPaymentIntent(ctx context.Context, letter
 		return domain.PaymentIntent{}, storage.ErrNotFound
 	}
 	return latest, nil
+}
+
+func fulfillmentInspectionTime(now func() time.Time) string {
+	if now == nil {
+		now = time.Now
+	}
+	return now().UTC().Format(time.RFC3339)
 }
 
 func (s *FulfillmentService) recordFulfillmentEvent(ctx context.Context, from domain.FulfillmentSubmission, to domain.FulfillmentSubmission, providerEventID, eventType, message, rawPayloadRedacted string) (domain.FulfillmentEvent, error) {

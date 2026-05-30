@@ -63,6 +63,38 @@ external reconciliation, an operator-facing command can use it to either:
 
 See `docs/fulfillment-unknown-recovery.md` for the design note and non-goals.
 
+## Provider Inspection
+
+`FulfillmentService.InspectProviderSubmission` gives admin tooling a read-only
+provider inspection boundary before recovery. The fake provider reports local
+fake state. The Lob adapter supports:
+
+- `GET /v1/letters/{id}` when `provider_submission_id` is known
+- `GET /v1/letters` with metadata filters when the local row has no provider id
+
+These inspection calls do not submit mail and do not require
+`SNAILMAIL_FULFILLMENT_LIVE_SENDS=true`. Recovery still requires the explicit
+admin confirmation flags described above.
+
+## Observability
+
+`FulfillmentWorkerOptions.Observer` accepts a
+`FulfillmentWorkerObserver`. Each `RunOnce` emits one structured observation
+with owner, started/finished timestamps, duration, result counters, and any
+fatal error string.
+
+The worker result counters include:
+
+- `claimed`, `submitted`, `retry_scheduled`, `unknown`, `failed`, and `skipped`
+- `lease_conflicts` for rows claimed earlier but no longer owned by this worker
+- `submit_errors` for submission attempts that returned an error before the row
+  reached a clean submitted state
+
+`cmd/snailmail-worker` logs these fields in a stable key/value-shaped line.
+Alerting should watch for nonzero `unknown`, repeated `lease_conflicts`,
+repeated `submit_errors`, and `pending` rows whose `next_attempt_at` is overdue.
+Retry exhaustion is still a later policy slice.
+
 ## Live Send Safety
 
 The worker still requires:

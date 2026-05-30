@@ -184,6 +184,7 @@ func FulfillmentProviderFromEnv() (app.FulfillmentProvider, string, error) {
 		return app.NewLobFulfillmentProvider(app.LobConfig{
 			APIKey:         apiKey,
 			WebhookSecret:  String("LOB_WEBHOOK_SECRET", ""),
+			BaseURL:        String("LOB_API_BASE_URL", ""),
 			AllowLiveSends: Bool("SNAILMAIL_FULFILLMENT_LIVE_SENDS", false),
 			ReturnName:     returnName,
 			ReturnAddress:  domain.NewAddress(returnAddress),
