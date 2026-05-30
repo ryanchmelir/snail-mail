@@ -28,8 +28,6 @@ type home struct {
 	Command string
 	Tagline string
 	Intro   string
-	Steps   []string
-	Note    string
 }
 
 type section struct {
@@ -61,15 +59,7 @@ var publicPages = map[string]page{
 		Home: home{
 			Command: "ssh stamps.sh",
 			Tagline: "Real mail, sent like code.",
-			Intro:   "stamps.sh is an SSH app for writing one physical letter, previewing the page, paying through Stripe, and sending it through USPS-compatible fulfillment.",
-			Steps: []string{
-				"Run ssh stamps.sh.",
-				"Write a letter.",
-				"Preview the page.",
-				"Pay in the browser.",
-				"Real mail gets sent.",
-			},
-			Note: "The website is the front porch. The product lives in your terminal.",
+			Intro:   "Write something worth mailing. stamps.sh turns a terminal session into a real letter.",
 		},
 	},
 	"/pricing": {
@@ -387,36 +377,8 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
       font-size: 1.05rem;
     }
 
-    .home-note,
     footer {
       color: var(--muted);
-    }
-
-    .home-note {
-      margin-top: 1.75rem;
-    }
-
-    .steps {
-      counter-reset: step;
-      list-style: none;
-      max-width: 28rem;
-      margin: 2rem 0 0;
-      padding: 0;
-    }
-
-    .steps li {
-      counter-increment: step;
-      position: relative;
-      padding: 0.28rem 0 0.28rem 2rem;
-    }
-
-    .steps li::before {
-      content: counter(step) ".";
-      position: absolute;
-      left: 0;
-      color: var(--accent);
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-      font-weight: 700;
     }
 
     section {
@@ -500,10 +462,6 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
         <p class="command"><code>{{.Home.Command}}</code></p>
         <h1>{{.Home.Tagline}}</h1>
         <p class="lead">{{.Home.Intro}}</p>
-        <ol class="steps">
-          {{range .Home.Steps}}<li>{{.}}</li>{{end}}
-        </ol>
-        <p class="home-note">{{.Home.Note}}</p>
       {{else}}
         <h1 class="page-title">{{.Title}}</h1>
         {{range .Lead}}<p class="lead">{{.}}</p>{{end}}

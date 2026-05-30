@@ -17,7 +17,7 @@ func TestPublicPagesRender(t *testing.T) {
 	}{
 		{
 			path: "/",
-			want: []string{"ssh stamps.sh", "Real mail, sent like code.", "The website is the front porch."},
+			want: []string{"ssh stamps.sh", "Real mail, sent like code.", "Write something worth mailing."},
 		},
 		{
 			path: "/pricing",
@@ -85,6 +85,28 @@ func TestPublicPagesDoNotExposePrivateOperationalData(t *testing.T) {
 			if strings.Contains(body, forbidden) {
 				t.Fatalf("%s body exposed forbidden value %q", path, forbidden)
 			}
+		}
+	}
+}
+
+func TestHomepageKeepsCopyMinimal(t *testing.T) {
+	mux := http.NewServeMux()
+	RegisterPublicRoutes(mux)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	mux.ServeHTTP(rec, req)
+
+	body := rec.Body.String()
+	for _, removed := range []string{
+		"Preview the page.",
+		"Pay in the browser.",
+		"USPS-compatible fulfillment",
+		"The website is the front porch.",
+		"<ol",
+	} {
+		if strings.Contains(body, removed) {
+			t.Fatalf("homepage still contains %q", removed)
 		}
 	}
 }
