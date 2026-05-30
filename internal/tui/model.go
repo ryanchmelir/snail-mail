@@ -167,6 +167,7 @@ type Model struct {
 	accountFocus    accountFocus
 	accountSection  accountSection
 	editingContact  domain.ContactID
+	activeContact   domain.ContactID
 	returnField     int
 
 	fromName           textinput.Model
@@ -196,6 +197,7 @@ type Model struct {
 	accountPayments        []app.PaymentStatusView
 	accountMail            map[domain.LetterID]app.FulfillmentStatusView
 	accountContacts        []domain.Contact
+	contactValidations     map[domain.ContactID]app.AddressValidationReview
 	returnAddressView      app.ReturnAddressView
 	accountStatus          string
 	contactStatus          string
@@ -627,7 +629,11 @@ func (m *Model) currentActions() []tuiAction {
 		actions = append(actions, m.recipientActions()...)
 	case stepAddress:
 		actions = append(actions,
-			action("tab/ctrl+n letter", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+			action("tab letter", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
+				m.next()
+				return nil
+			}),
+			hiddenAction([]string{"ctrl+n"}, func(m *Model, _ string) tea.Cmd {
 				m.next()
 				return nil
 			}),
@@ -642,10 +648,15 @@ func (m *Model) currentActions() []tuiAction {
 		}))
 	case stepBody:
 		actions = append(actions,
-			action("ctrl+n preview", []string{"ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+			action("tab preview", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
 				m.next()
 				return m.refreshRecipientAddressValidationCmd()
 			}),
+			hiddenAction([]string{"ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+				m.next()
+				return m.refreshRecipientAddressValidationCmd()
+			}),
+			action("enter newline", nil, nil),
 		)
 		if m.draftSaveAvailable() {
 			actions = append(actions, m.saveDraftAction())
@@ -724,7 +735,17 @@ func (m *Model) saveDraftAction() tuiAction {
 }
 
 func (m *Model) enterReviewAction() tuiAction {
-	return action("enter review", []string{"enter", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+	return action("tab review", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
+		m.sendReview = m.buildSendReview()
+		m.checkoutStatus = ""
+		m.returnStep = stepPreview
+		m.step = stepReview
+		return nil
+	})
+}
+
+func (m *Model) hiddenReviewAction() tuiAction {
+	return hiddenAction([]string{"enter", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
 		m.sendReview = m.buildSendReview()
 		m.checkoutStatus = ""
 		m.returnStep = stepPreview
@@ -737,34 +758,34 @@ func (m *Model) senderActions() []tuiAction {
 	actions := []tuiAction{}
 	if m.senderField == senderFieldReceipt {
 		actions = append(actions,
-			action("enter/tab recipient", []string{"enter", "tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+			action("tab recipient", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
 				m.next()
 				return nil
 			}),
-			action("shift+tab back", []string{"shift+tab"}, func(m *Model, _ string) tea.Cmd {
-				m.focusSenderPrevious()
+			hiddenAction([]string{"ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+				m.next()
 				return nil
 			}),
 		)
 	} else if m.senderField == senderFieldReturnAddress {
 		actions = append(actions,
-			action("tab/ctrl+n receipt", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+			action("tab receipt", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
 				m.focusSenderReceipt()
 				return nil
 			}),
-			action("shift+tab name", []string{"shift+tab"}, func(m *Model, _ string) tea.Cmd {
-				m.focusSenderName()
+			hiddenAction([]string{"ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+				m.focusSenderReceipt()
 				return nil
 			}),
 			action("enter newline", nil, nil),
 		)
 	} else {
-		nextLabel := "enter/tab receipt"
+		nextLabel := "tab receipt"
 		if m.senderProfileNeedsAttention() {
-			nextLabel = "enter/tab return address"
+			nextLabel = "tab return address"
 		}
 		actions = append(actions,
-			action(nextLabel, []string{"enter", "tab"}, func(m *Model, _ string) tea.Cmd {
+			action(nextLabel, []string{"tab"}, func(m *Model, _ string) tea.Cmd {
 				m.focusSenderNext()
 				return nil
 			}),
@@ -782,7 +803,7 @@ func (m *Model) senderActions() []tuiAction {
 	if m.senderField == senderFieldReturnAddress {
 		actions = append(actions, m.returnAddressPersistenceActions()...)
 	}
-	if m.draftSaveAvailable() {
+	if m.senderField != senderFieldReturnAddress && m.draftSaveAvailable() {
 		actions = append(actions, m.saveDraftAction())
 	}
 	backKeys := []string{"esc", "ctrl+p"}
@@ -812,7 +833,7 @@ func (m *Model) recipientActions() []tuiAction {
 				m.applySelectedContact()
 				return nil
 			}),
-			action("tab address", []string{"tab", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+			action("tab address", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
 				m.focusRecipientAddress()
 				return nil
 			}),
@@ -823,11 +844,11 @@ func (m *Model) recipientActions() []tuiAction {
 		)
 	} else if m.recipientField == recipientFieldAddress {
 		actions = append(actions,
-			action("tab/shift+tab name", []string{"tab", "shift+tab"}, func(m *Model, _ string) tea.Cmd {
-				m.focusRecipientName()
+			action("tab letter", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
+				m.next()
 				return nil
 			}),
-			action("ctrl+n letter", []string{"ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+			hiddenAction([]string{"ctrl+n"}, func(m *Model, _ string) tea.Cmd {
 				m.next()
 				return nil
 			}),
@@ -841,7 +862,7 @@ func (m *Model) recipientActions() []tuiAction {
 		}
 	} else {
 		actions = append(actions,
-			action("enter/tab address", []string{"enter", "tab"}, func(m *Model, _ string) tea.Cmd {
+			action("tab address", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
 				m.next()
 				return nil
 			}),
@@ -854,7 +875,7 @@ func (m *Model) recipientActions() []tuiAction {
 				}),
 			)
 		}
-		actions = append(actions, action("ctrl+n address", []string{"ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+		actions = append(actions, hiddenAction([]string{"ctrl+n"}, func(m *Model, _ string) tea.Cmd {
 			m.next()
 			return nil
 		}))
@@ -863,7 +884,7 @@ func (m *Model) recipientActions() []tuiAction {
 		actions = append(actions, m.saveRecipientAction())
 	}
 	if m.recipientField == recipientFieldName {
-		actions = append(actions, action("esc/shift+tab back", []string{"esc", "shift+tab", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
+		actions = append(actions, action("esc back", []string{"esc", "shift+tab", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
 			m.back()
 			return nil
 		}))
@@ -913,7 +934,13 @@ func (m *Model) previewActions() []tuiAction {
 	if m.draftPreview().Complete() {
 		if m.returnAddressRequired() && !m.returnAddressView.Ready {
 			actions = append(actions,
-				action("enter sender profile", []string{"enter", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
+				action("tab sender profile", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
+					m.returnAddressStatus = m.returnAddressValidationSummary()
+					m.step = stepFrom
+					m.focusSenderReturnAddress()
+					return nil
+				}),
+				hiddenAction([]string{"enter", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
 					m.returnAddressStatus = m.returnAddressValidationSummary()
 					m.step = stepFrom
 					m.focusSenderReturnAddress()
@@ -940,6 +967,7 @@ func (m *Model) previewActions() []tuiAction {
 			}
 			if m.recipientAddressValidationReady() {
 				actions = append(actions, m.enterReviewAction())
+				actions = append(actions, m.hiddenReviewAction())
 			} else {
 				actions = append(actions,
 					hiddenAction([]string{"enter", "ctrl+n"}, func(m *Model, _ string) tea.Cmd {
@@ -950,6 +978,7 @@ func (m *Model) previewActions() []tuiAction {
 			}
 		} else {
 			actions = append(actions, m.enterReviewAction())
+			actions = append(actions, m.hiddenReviewAction())
 		}
 	}
 	actions = append(actions,
@@ -1048,6 +1077,19 @@ func (m *Model) paymentBackLabel() string {
 		return "account"
 	}
 	return "review"
+}
+
+func (m *Model) paymentBackHelp() string {
+	if m.currentPaymentPaid() {
+		if m.paymentFromAccount {
+			return "Esc returns to Account; paid mail cannot be edited from this payment."
+		}
+		return "Esc returns to review; paid mail cannot be edited from this payment."
+	}
+	if m.paymentFromAccount {
+		return "Esc returns to Account; editing the letter later needs a fresh payment link."
+	}
+	return "Esc returns to review; edits after this point need a fresh payment link."
 }
 
 func (m *Model) accountActions() []tuiAction {
@@ -1219,7 +1261,7 @@ func (m *Model) returnAddressPersistenceActions() []tuiAction {
 	if m.returnAddressComplete() {
 		actions = append(actions,
 			action("ctrl+s save profile", []string{"ctrl+s"}, func(m *Model, _ string) tea.Cmd {
-				m.returnAddressStatus = "saving return address"
+				m.returnAddressStatus = "saving sender profile"
 				return m.saveReturnAddressCmd()
 			}),
 			action("ctrl+v check address", []string{"ctrl+v"}, func(m *Model, _ string) tea.Cmd {
@@ -1230,7 +1272,7 @@ func (m *Model) returnAddressPersistenceActions() []tuiAction {
 	}
 	if m.returnValidationMatchesCurrent() && m.returnAddressView.Validation.CanApprove {
 		actions = append(actions, action("ctrl+y use address", []string{"ctrl+y"}, func(m *Model, _ string) tea.Cmd {
-			m.returnAddressStatus = "saving return address"
+			m.returnAddressStatus = "saving checked return address"
 			return m.approveReturnAddressCmd()
 		}))
 	}
@@ -1532,6 +1574,9 @@ func (m *Model) senderView() string {
 
 func (m *Model) senderProfilePanel() string {
 	lines := []string{
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("One saved sender profile for mail you send."),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Saving stores the profile; checking verifies the address."),
+		"",
 		m.kv("sender", m.valueOr(m.fromName.Value(), m.senderProfileNameSummary())),
 		m.kv("profile receipt", m.senderProfileReceiptSummary()),
 	}
@@ -1623,7 +1668,7 @@ func (m *Model) savedContactListText() string {
 		}
 		lines = append(lines, style.Render(prefix+contact.Name))
 		if firstLine := contactAddressFirstLine(contact); firstLine != "" {
-			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("  "+firstLine))
+			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("  "+m.contactAddressLine(contact, firstLine)))
 		}
 	}
 	if end < len(m.accountContacts) {
@@ -1883,6 +1928,7 @@ func (m *Model) clearRecipientValidation() {
 	m.recipientValidation = app.AddressValidationReview{}
 	m.recipientValidationKey = ""
 	m.addressStatus = ""
+	m.activeContact = ""
 }
 
 func (m *Model) clearRecipientValidationIfChanged(beforeKey string) {
@@ -1913,6 +1959,7 @@ func (m *Model) applyRecipientValidationReview(key string, review app.AddressVal
 	m.recipientValidationKey = m.currentRecipientValidationKey()
 	m.addressStatus = addressCheckMessage(review.Message)
 	if review.CanUseForMail {
+		m.persistActiveContactValidation(review)
 		m.saveDraft()
 	}
 }
@@ -1932,6 +1979,50 @@ func (m *Model) applyCanonicalRecipientAddress(review app.AddressValidationRevie
 	if !address.Empty() {
 		m.address.SetValue(address.String())
 	}
+}
+
+func (m *Model) persistActiveContactValidation(review app.AddressValidationReview) {
+	if m.activeContact == "" || m.contactService == nil || m.userID == "" || !review.CanUseForMail {
+		return
+	}
+	contact, ok := m.contactByID(m.activeContact)
+	if !ok {
+		m.activeContact = ""
+		return
+	}
+	name := strings.TrimSpace(m.toName.Value())
+	address := strings.TrimSpace(m.address.Value())
+	if name == "" || address == "" {
+		return
+	}
+	if strings.TrimSpace(contact.Name) == name &&
+		contact.Address.String() == domain.NewAddress(address).String() {
+		m.refreshContactValidations()
+		return
+	}
+	updated, err := m.contactService.SaveContact(context.Background(), m.userID, contact.ID, app.ContactInput{
+		Name:    name,
+		Address: address,
+	})
+	if err != nil {
+		return
+	}
+	m.refreshContacts()
+	m.selectContact(updated.ID)
+	m.activeContact = updated.ID
+	m.contactStatus = "Saved checked address for " + updated.Name + "."
+}
+
+func (m *Model) contactByID(id domain.ContactID) (domain.Contact, bool) {
+	if id == "" {
+		return domain.Contact{}, false
+	}
+	for _, contact := range m.accountContacts {
+		if contact.ID == id {
+			return contact, true
+		}
+	}
+	return domain.Contact{}, false
 }
 
 func (m *Model) refreshRecipientAddressValidationCmd() tea.Cmd {
@@ -2294,8 +2385,10 @@ func (m *Model) reviewText() string {
 		review = m.buildSendReview()
 	}
 
-	text := m.widePanel("Review", lipgloss.JoinVertical(
+	text := m.widePanel("order review", lipgloss.JoinVertical(
 		lipgloss.Left,
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Final order summary before payment."),
+		"",
 		m.kv("To", review.Preview.DisplayToName()),
 		m.kv("Pages", fmt.Sprintf("%d", review.Quote.PageCount)),
 		m.kv("Price", review.Quote.Total.Display()),
@@ -2346,6 +2439,9 @@ func (m *Model) sentText() string {
 		lines = append(lines, m.kv("Attempt", attempt))
 	}
 	lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.paymentNextStep()))
+	if help := m.paymentBackHelp(); help != "" {
+		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(help))
+	}
 	if m.checkoutStatus != "" {
 		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.checkoutStatus))
 	}
@@ -2669,7 +2765,7 @@ func (m *Model) accountAddressBookText() string {
 			}
 			lines = append(lines, style.Render(prefix+contact.Name))
 			if firstLine := contactAddressFirstLine(contact); firstLine != "" {
-				lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("  "+firstLine))
+				lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("  "+m.contactAddressLine(contact, firstLine)))
 			}
 		}
 		if end < len(m.accountContacts) {
@@ -2850,6 +2946,7 @@ func (m *Model) contactDetailText() string {
 	}
 	lines := []string{
 		m.kv("Name", contact.Name),
+		m.kv("Address check", m.contactAddressCheckLabel(contact)),
 		"",
 		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Address:"),
 		contact.Address.String(),
@@ -3117,6 +3214,8 @@ func (m *Model) applySelectedContact() {
 	m.toName.SetValue(contact.Name)
 	m.address.SetValue(contact.Address.String())
 	m.clearRecipientValidation()
+	m.activeContact = contact.ID
+	m.applyContactValidation(contact)
 	m.focusRecipientAddress()
 	m.saveDraft()
 	m.contactStatus = "Applied " + contact.Name + "."
@@ -3252,6 +3351,20 @@ func contactAddressFirstLine(contact domain.Contact) string {
 		return ""
 	}
 	return lines[0]
+}
+
+func (m *Model) contactAddressLine(contact domain.Contact, firstLine string) string {
+	if m.contactAddressCheckLabel(contact) == "checked" {
+		return firstLine + " · checked"
+	}
+	return firstLine
+}
+
+func (m *Model) contactAddressCheckLabel(contact domain.Contact) string {
+	if review, ok := m.contactValidations[contact.ID]; ok && review.CanUseForMail {
+		return "checked"
+	}
+	return "not checked"
 }
 
 func (m *Model) navBar() string {
@@ -3755,6 +3868,7 @@ func (m *Model) refreshAccount() {
 		m.accountPayments = nil
 		m.accountMail = nil
 		m.accountContacts = nil
+		m.contactValidations = nil
 		m.returnAddressView = app.ReturnAddressView{}
 		m.returnValidationKey = ""
 		m.accountStatus = "local session"
@@ -3810,6 +3924,7 @@ func (m *Model) refreshContacts() {
 	if m.userID == "" || m.contactService == nil {
 		if m.userID == "" {
 			m.accountContacts = nil
+			m.contactValidations = nil
 		}
 		return
 	}
@@ -3822,8 +3937,55 @@ func (m *Model) refreshContacts() {
 		} else {
 			m.accountContacts = contacts
 			m.selectedContact = clamp(m.selectedContact, 0, max(0, len(m.accountContacts)-1))
+			m.refreshContactValidations()
 		}
 	}
+}
+
+func (m *Model) refreshContactValidations() {
+	m.contactValidations = nil
+	if m.addressValidation == nil || m.userID == "" || len(m.accountContacts) == 0 {
+		return
+	}
+	reviews := make(map[domain.ContactID]app.AddressValidationReview, len(m.accountContacts))
+	for _, contact := range m.accountContacts {
+		review, ok := m.reviewContactValidation(contact)
+		if ok {
+			reviews[contact.ID] = review
+		}
+	}
+	m.contactValidations = reviews
+}
+
+func (m *Model) reviewContactValidation(contact domain.Contact) (app.AddressValidationReview, bool) {
+	if m.addressValidation == nil || m.userID == "" || contact.ID == "" || strings.TrimSpace(contact.Name) == "" || contact.Address.Empty() {
+		return app.AddressValidationReview{}, false
+	}
+	review, err := m.addressValidation.ReviewAddressValidation(context.Background(), app.AddressValidationInput{
+		UserID:  m.userID,
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    contact.Name,
+		Address: contact.Address,
+		Country: "US",
+	})
+	if err != nil {
+		return app.AddressValidationReview{}, false
+	}
+	return review, true
+}
+
+func (m *Model) applyContactValidation(contact domain.Contact) {
+	review, ok := m.reviewContactValidation(contact)
+	if !ok {
+		return
+	}
+	if m.contactValidations == nil {
+		m.contactValidations = map[domain.ContactID]app.AddressValidationReview{}
+	}
+	m.contactValidations[contact.ID] = review
+	m.recipientValidation = review
+	m.recipientValidationKey = m.currentRecipientValidationKey()
+	m.addressStatus = addressCheckMessage(review.Message)
 }
 
 func (m *Model) openAccount() {

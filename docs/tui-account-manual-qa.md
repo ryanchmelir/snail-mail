@@ -106,6 +106,22 @@ contacts persist across reconnects.
 14. Press `u`.
 15. Expect Write recipient compose to open with the selected name and address.
 
+## Saved Recipient Address Checks
+
+1. Use a saved recipient in Write.
+2. Continue to Preview and run `v check address`.
+3. If a suggested address appears, press `y use address`.
+4. Expect Preview to show `Address check: address ready`.
+5. Return to Account or the saved-recipient picker.
+6. Expect the saved recipient to show `checked` when the approved address still
+   matches the recipient.
+7. Start a new letter and use the same saved recipient.
+8. Expect the checked state to be reused without another passive provider call;
+   only pressing `v check address` should run a fresh address check.
+9. Edit that saved recipient.
+10. Expect changed name/address data to lose the checked state until it is
+    checked again.
+
 ## Edit Recipient
 
 1. Press `a`, open `address book`, and select a saved recipient.
@@ -113,12 +129,14 @@ contacts persist across reconnects.
 3. Expect Write recipient compose to open with the selected name/address filled
    and footer copy showing `ctrl+s update recipient`.
 4. Change the name and press `enter`.
-5. Expect focus to move to the address field without reverting the changed name
-   to the saved value.
-6. Change the address if needed.
-7. Press `ctrl+s`.
-8. Expect an `Updated ...` status.
-9. Return to Account and confirm the address book shows one updated row, not a
+5. Expect focus to stay on the name field without reverting the changed name to
+   the saved value.
+6. Press `tab`.
+7. Expect focus to move to the address field.
+8. Change the address if needed.
+9. Press `ctrl+s`.
+10. Expect an `Updated ...` status.
+11. Return to Account and confirm the address book shows one updated row, not a
    duplicate.
 
 ## Delete Recipient
@@ -158,17 +176,21 @@ contract yet. The required backend contract is:
 3. Expect focus to move to `receipt email`, not leave Write.
 4. If the sender profile is missing, unchecked, or stale, press `tab`.
 5. Expect focus to move to the promoted return-address field inside `write /
-   sender`; `tab` or `ctrl+n` then moves to `receipt email`.
-6. Press `shift+tab`.
+   sender`; `tab` then moves to `receipt email`.
+6. Press `esc`.
 7. Expect focus to move back through the active sender fields without leaving
-   Write.
+   Write; the footer should not advertise `shift+tab` or `ctrl+n` duplicates.
 8. Press `esc` until the Write welcome surface appears.
-9. Go to the letter body and press `tab`.
-10. Expect the body to stay active.
-11. Press `ctrl+n`.
-12. Expect Preview to open.
-13. On the payment screen, expect no `enter close` footer action; quitting
-    should remain explicit through `q`.
+9. Go to the recipient name field and press `enter`.
+10. Expect focus to stay on the name field. Press `tab`.
+11. Expect focus to move to recipient address. In the multiline address field,
+    `enter` inserts a newline and `tab` moves to the letter body.
+12. Go to the letter body and press `enter`.
+13. Expect a newline in the body. Press `tab`.
+14. Expect Preview to open; the footer should show `tab review` only when the
+    letter is complete and address checks allow review.
+15. On the payment screen, expect no `enter close` footer action; `esc` should
+    explain where it returns and whether edits need a fresh payment link.
 
 ## Sender Profile
 

@@ -31,6 +31,9 @@ Current status:
   as hidden app-level shortcuts.
 - Preview, review, and payment footers no longer repeat `q quit`; the shortcut
   still works as hidden global behavior on non-editing screens.
+- Write footers now advertise one forward path: `tab` for field/step
+  progression, `esc` for back, `enter` for activation or multiline newlines,
+  and `ctrl+s` for save-only actions.
 - Broader footer cleanup remains for other surfaces where local actions still
   feel dense or mixed.
 

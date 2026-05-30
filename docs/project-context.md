@@ -639,9 +639,17 @@ false promises:
   `ContactService.SaveFromDraft`, Account shows the durable address book, and
   saved recipients can be used from compose only after the user explicitly
   moves right into the saved-recipient picker, or reused from Account. `tab`
-  stays within the manual recipient fields, and left/esc returns from the
-  picker to the form without applying anything. There is visible list windowing
-  for over-capacity address books. Repeated saves of the same
+  now moves the manual Write flow forward from recipient name to address to
+  letter, while right enters the picker and left/esc returns from the picker to
+  the form without applying anything. Approved address checks are reused through
+  the app address-validation read model, and saved recipients show `checked`
+  when the approved address still matches. If approval canonicalizes the
+  address for a recipient that was selected from the address book, the TUI
+  saves that canonical name/address back through `ContactService.SaveContact`.
+  There is still no contact-level validation ID attachment contract; adding
+  that requires an app/storage contact validation boundary rather than hidden
+  TUI state. There is visible list windowing for
+  over-capacity address books. Repeated saves of the same
   normalized recipient are treated as already saved in the TUI. Account can edit
   a selected recipient through `ContactService.SaveContact` with the
   existing contact ID. Delete is intentionally not wired yet because there is no
@@ -673,8 +681,11 @@ false promises:
   Sender back navigation, removed `tab` as the letter-body preview command, and
   dropped the noisy payment-screen `enter close` footer action. Account-origin
   payment surfaces now use `esc account` and return to Account instead of
-  Review. Recipient compose now keeps `tab` on manual fields and uses
-  right/left for the saved-recipient picker boundary. Sender compose now
+  Review. Write progression now advertises `tab` as the single forward key,
+  `esc` as the back key, `enter` only for focused activation or multiline
+  newlines, and `ctrl+s` only for save actions; ordinary `ctrl+n` progress
+  remains hidden compatibility only. Recipient compose uses right/left for the
+  saved-recipient picker boundary. Sender compose now
   promotes the saved sender profile/return-address check inside `write /
   sender` when needed and keeps the Write breadcrumb focused on the current
   step. The planned Account navigation polish now uses one active Account
