@@ -2,9 +2,11 @@
 
 This is the design note for replacing the current beta retry model with an
 explicit order/payment-attempt boundary. The schema foundation now exists in
-`migrations/0015_mail_orders_payment_attempts.sql`, but checkout runtime paths
-still use the legacy `payment_intents` model until the coordinator, webhooks,
-checkout links, and fulfillment paths are deliberately flipped.
+`migrations/0015_mail_orders_payment_attempts.sql`. Checkout creation, retry,
+and payment webhooks now dual-write `MailOrder` and `PaymentAttempt` records,
+but terminal/API read models, checkout links, payment events, and fulfillment
+still use the legacy `payment_intents` model until each read path is
+deliberately flipped.
 
 ## Why Split The Model
 
@@ -209,10 +211,30 @@ unique(provider, provider_checkout_session_id) where provider_checkout_session_i
 unique(provider, provider_payment_intent_id) where provider_payment_intent_id <> ''
 ```
 
-Checkout link, payment event, and fulfillment foreign keys remain legacy until
-the runtime flip/backfill slice. They should keep their existing
-`payment_intent_id` columns during transition and add new attempt/order
-references only when dual-write/backfill is implemented.
+Checkout link, payment event, and fulfillment foreign keys remain legacy during
+the first dual-write phase. They should keep their existing `payment_intent_id`
+columns during transition and add new attempt/order references only when the
+corresponding read path is ready to consume them.
+
+## Current Dual-Write Foundation
+
+New checkout creation now writes a legacy `payment_intents` row and a matching
+`MailOrder` plus `PaymentAttempt`. In the Stripe coordinator path, the attempt
+exists before the hosted Checkout Session is created, then receives the provider
+Session/PaymentIntent references and checkout URL after Stripe responds. Retry
+creates the next attempt under the same order and marks the previous unpaid
+attempt `superseded` with `superseded_by_attempt_id`.
+
+Stripe webhook ingestion remains idempotent through the existing
+`payment_events` provider-event key. After the legacy payment intent is updated,
+the webhook path updates the matching payment attempt by provider reference and
+rolls payment state up to the order. Browser return pages remain
+non-authoritative; webhook/provider state is still the payment truth.
+
+The TUI, `/pay/{token}` read behavior, payment history, checkout links,
+payment events, and fulfillment queueing still read legacy payment-intent
+records. This keeps the bridge behavior stable while new orders/attempts are
+populated for the future read-model flip.
 
 ## Service Boundary Changes
 
@@ -271,7 +293,9 @@ references only when dual-write/backfill is implemented.
 
 ## Migration Strategy
 
-The foundation migration has completed step 1 only.
+The foundation migration has completed step 1, and new checkout/webhook writes
+now perform step 7 for forward traffic. Existing historical rows still need a
+separate backfill before reads can flip.
 
 1. Add `mail_orders` and `payment_attempts` alongside existing tables.
 2. Backfill one order per existing `(user_id, letter_id, rendered_artifact_id)`
@@ -284,8 +308,8 @@ The foundation migration has completed step 1 only.
 5. Backfill `payment_events.payment_attempt_id` and later `mail_order_id`.
 6. Backfill fulfillment submissions with `order_id` and paid
    `payment_attempt_id`.
-7. Dual-write new checkout and retry paths to the new tables while old
-   read paths remain available.
+7. Dual-write new checkout, retry, and webhook paths to the new tables while
+   old read paths remain available.
 8. Flip app reads to the order/attempt model with legacy fallback.
 9. Remove or archive legacy `payment_intents` only after webhook, TUI, API, and
    fulfillment paths no longer require it.

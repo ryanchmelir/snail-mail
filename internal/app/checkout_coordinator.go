@@ -69,6 +69,9 @@ func (c *CheckoutCoordinator) StartCheckout(ctx context.Context, userID domain.U
 		if existing.CheckoutURL == "" {
 			return c.completeProviderCheckout(ctx, review, existing)
 		}
+		if _, _, err := syncPaymentAttemptForIntent(ctx, c.store, existing, paymentAttemptSyncOptions{}); err != nil {
+			return CheckoutReview{}, err
+		}
 		checkoutReview := checkoutReviewFromStored(review, existing)
 		c.attachCheckoutPresentation(ctx, &checkoutReview, existing, time.Time{})
 		return checkoutReview, nil
@@ -106,6 +109,9 @@ func (c *CheckoutCoordinator) StartCheckout(ctx context.Context, userID domain.U
 			if getErr == nil && existing.ArtifactHash == artifact.ContentHash && existing.AmountCents == review.Quote.Total.Cents {
 				if existing.CheckoutURL == "" {
 					return c.completeProviderCheckout(ctx, review, existing)
+				}
+				if _, _, err := syncPaymentAttemptForIntent(ctx, c.store, existing, paymentAttemptSyncOptions{}); err != nil {
+					return CheckoutReview{}, err
 				}
 				checkoutReview := checkoutReviewFromStored(review, existing)
 				c.attachCheckoutPresentation(ctx, &checkoutReview, existing, time.Time{})
@@ -156,7 +162,15 @@ func (c *CheckoutCoordinator) RetryCheckout(ctx context.Context, userID domain.U
 		return CheckoutReview{}, storage.ErrNotFound
 	}
 
+	_, previousAttempt, err := syncPaymentAttemptForIntent(ctx, c.store, previous, paymentAttemptSyncOptions{})
+	if err != nil {
+		return CheckoutReview{}, err
+	}
 	if err := c.expireCheckoutLink(ctx, previous.ID); err != nil {
+		return CheckoutReview{}, err
+	}
+	previousAttempt, err = expirePaymentAttemptForRetry(ctx, c.store, previousAttempt)
+	if err != nil {
 		return CheckoutReview{}, err
 	}
 
@@ -165,6 +179,13 @@ func (c *CheckoutCoordinator) RetryCheckout(ctx context.Context, userID domain.U
 	if existing, err := c.store.GetPaymentIntentByIdempotencyKey(ctx, userID, idempotencyKey); err == nil {
 		if existing.LetterID != previous.LetterID || existing.ArtifactID != previous.ArtifactID || existing.ArtifactHash != previous.ArtifactHash || existing.AmountCents != previous.AmountCents {
 			return CheckoutReview{}, storage.ErrConflict
+		}
+		_, retryAttempt, err := syncPaymentAttemptForIntent(ctx, c.store, existing, paymentAttemptSyncOptions{RetryOfAttemptID: previousAttempt.ID})
+		if err != nil {
+			return CheckoutReview{}, err
+		}
+		if _, err := supersedePaymentAttempt(ctx, c.store, previousAttempt, retryAttempt.ID); err != nil {
+			return CheckoutReview{}, err
 		}
 		if existing.CheckoutURL == "" {
 			return c.completeProviderCheckout(ctx, review, existing)
@@ -192,6 +213,13 @@ func (c *CheckoutCoordinator) RetryCheckout(ctx context.Context, userID domain.U
 		if errors.Is(err, storage.ErrConflict) {
 			existing, getErr := c.store.GetPaymentIntentByIdempotencyKey(ctx, userID, idempotencyKey)
 			if getErr == nil && existing.LetterID == previous.LetterID && existing.ArtifactID == previous.ArtifactID && existing.ArtifactHash == previous.ArtifactHash && existing.AmountCents == previous.AmountCents {
+				_, retryAttempt, err := syncPaymentAttemptForIntent(ctx, c.store, existing, paymentAttemptSyncOptions{RetryOfAttemptID: previousAttempt.ID})
+				if err != nil {
+					return CheckoutReview{}, err
+				}
+				if _, err := supersedePaymentAttempt(ctx, c.store, previousAttempt, retryAttempt.ID); err != nil {
+					return CheckoutReview{}, err
+				}
 				if existing.CheckoutURL == "" {
 					return c.completeProviderCheckout(ctx, review, existing)
 				}
@@ -205,6 +233,14 @@ func (c *CheckoutCoordinator) RetryCheckout(ctx context.Context, userID domain.U
 		return CheckoutReview{}, err
 	}
 
+	_, retryAttempt, err := syncPaymentAttemptForIntent(ctx, c.store, stored, paymentAttemptSyncOptions{RetryOfAttemptID: previousAttempt.ID})
+	if err != nil {
+		return CheckoutReview{}, err
+	}
+	if _, err := supersedePaymentAttempt(ctx, c.store, previousAttempt, retryAttempt.ID); err != nil {
+		return CheckoutReview{}, err
+	}
+
 	checkoutReview, err := c.completeProviderCheckout(ctx, review, stored)
 	if err != nil {
 		return CheckoutReview{}, err
@@ -215,6 +251,9 @@ func (c *CheckoutCoordinator) RetryCheckout(ctx context.Context, userID domain.U
 }
 
 func (c *CheckoutCoordinator) completeProviderCheckout(ctx context.Context, review SendReview, stored domain.PaymentIntent) (CheckoutReview, error) {
+	if _, _, err := syncPaymentAttemptForIntent(ctx, c.store, stored, paymentAttemptSyncOptions{}); err != nil {
+		return CheckoutReview{}, err
+	}
 	linkView, err := c.links.CreateOrReuseForPaymentIntent(ctx, stored.UserID, stored.ID, time.Time{})
 	if err != nil {
 		return CheckoutReview{}, err
@@ -252,6 +291,9 @@ func (c *CheckoutCoordinator) completeProviderCheckout(ctx context.Context, revi
 		providerIntent.Amount.Cents,
 	)
 	if err != nil {
+		return CheckoutReview{}, err
+	}
+	if _, _, err := syncPaymentAttemptForIntent(ctx, c.store, stored, paymentAttemptSyncOptions{ExpiresAt: providerIntent.CheckoutExpiresAt}); err != nil {
 		return CheckoutReview{}, err
 	}
 	if providerCheckoutSessionID != "" {

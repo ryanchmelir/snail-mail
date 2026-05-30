@@ -642,6 +642,13 @@ func Run(t *testing.T, factory Factory) {
 		if gotOrder.ID != order.ID {
 			t.Fatalf("order idempotency lookup id = %s, want %s", gotOrder.ID, order.ID)
 		}
+		gotOrder, err = store.GetMailOrderByArtifact(ctx, user.ID, letter.ID, artifact.ID)
+		if err != nil {
+			t.Fatalf("get mail order by artifact: %v", err)
+		}
+		if gotOrder.ID != order.ID {
+			t.Fatalf("order artifact lookup id = %s, want %s", gotOrder.ID, order.ID)
+		}
 		orders, err := store.ListMailOrders(ctx, user.ID)
 		if err != nil {
 			t.Fatalf("list mail orders: %v", err)

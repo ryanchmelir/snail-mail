@@ -47,6 +47,20 @@ func TestPaymentWebhookServiceUpdatesIntentAndAuthorizesLetter(t *testing.T) {
 	if result.Letter.State != domain.StatePaymentAuthorized {
 		t.Fatalf("letter state = %s, want %s", result.Letter.State, domain.StatePaymentAuthorized)
 	}
+	order, err := store.GetMailOrderByArtifact(ctx, user.ID, result.PaymentIntent.LetterID, result.PaymentIntent.ArtifactID)
+	if err != nil {
+		t.Fatalf("get dual-write order: %v", err)
+	}
+	if order.Status != domain.MailOrderPaid || order.PaidAttemptID == "" {
+		t.Fatalf("dual-write order = %#v", order)
+	}
+	attempts, err := store.ListPaymentAttemptsByOrder(ctx, order.ID)
+	if err != nil {
+		t.Fatalf("list dual-write attempts: %v", err)
+	}
+	if len(attempts) != 1 || attempts[0].Status != domain.PaymentAttemptPaid || attempts[0].ID != order.PaidAttemptID {
+		t.Fatalf("dual-write attempts = %#v, order = %#v", attempts, order)
+	}
 
 	events, err := store.ListMailEvents(ctx, result.Letter.ID)
 	if err != nil {
@@ -99,6 +113,17 @@ func TestPaymentWebhookServiceIsIdempotentForDuplicateProviderEvents(t *testing.
 	}
 	if second.Event.ID != first.Event.ID {
 		t.Fatalf("duplicate event id = %s, want %s", second.Event.ID, first.Event.ID)
+	}
+	order, err := store.GetMailOrderByArtifact(ctx, user.ID, first.PaymentIntent.LetterID, first.PaymentIntent.ArtifactID)
+	if err != nil {
+		t.Fatalf("get duplicate dual-write order: %v", err)
+	}
+	attempts, err := store.ListPaymentAttemptsByOrder(ctx, order.ID)
+	if err != nil {
+		t.Fatalf("list duplicate dual-write attempts: %v", err)
+	}
+	if len(attempts) != 1 || attempts[0].Status != domain.PaymentAttemptPaid {
+		t.Fatalf("duplicate dual-write attempts = %#v", attempts)
 	}
 
 	events, err := store.ListMailEvents(ctx, first.Letter.ID)
@@ -204,6 +229,17 @@ func TestPaymentWebhookServiceLinksStripeCheckoutSessionToPaymentIntentEvents(t 
 	if completed.Letter.State != domain.StatePaymentAuthorized {
 		t.Fatalf("letter state = %s, want %s", completed.Letter.State, domain.StatePaymentAuthorized)
 	}
+	order, err := store.GetMailOrderByArtifact(ctx, user.ID, completed.PaymentIntent.LetterID, completed.PaymentIntent.ArtifactID)
+	if err != nil {
+		t.Fatalf("get checkout session order: %v", err)
+	}
+	attempts, err := store.ListPaymentAttemptsByOrder(ctx, order.ID)
+	if err != nil {
+		t.Fatalf("list checkout session attempts: %v", err)
+	}
+	if order.Status != domain.MailOrderPaid || len(attempts) != 1 || attempts[0].Status != domain.PaymentAttemptPaid || attempts[0].ProviderPaymentIntentID != "pi_test_456" {
+		t.Fatalf("checkout session dual-write order = %#v attempts = %#v", order, attempts)
+	}
 
 	followup, err := webhooks.Ingest(ctx, PaymentWebhookEvent{
 		Provider:                PaymentProviderStripe,
@@ -226,6 +262,82 @@ func TestPaymentWebhookServiceLinksStripeCheckoutSessionToPaymentIntentEvents(t 
 	}
 	if len(mailEvents) != 1 {
 		t.Fatalf("mail event count = %d, want 1", len(mailEvents))
+	}
+}
+
+func TestPaymentWebhookServiceMarksCheckoutSessionExpiredAttempt(t *testing.T) {
+	store := memory.NewStore()
+	checkout := NewPersistentCheckoutService(
+		store,
+		DefaultPricingPolicy(),
+		staticCheckoutSessionProvider{checkoutSessionID: "cs_test_expired"},
+	)
+	webhooks := NewPaymentWebhookService(store)
+	ctx := context.Background()
+
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	review, err := checkout.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 Main St",
+		Body:     "Hello through an expired hosted Checkout.",
+	})
+	if err != nil {
+		t.Fatalf("checkout: %v", err)
+	}
+
+	result, err := webhooks.Ingest(ctx, PaymentWebhookEvent{
+		Provider:                  PaymentProviderStripe,
+		ProviderEventID:           "evt_checkout_expired",
+		ProviderIntentID:          "cs_test_expired",
+		ProviderCheckoutSessionID: "cs_test_expired",
+		EventType:                 "checkout.session.expired",
+		Status:                    PaymentIntentCanceled,
+	})
+	if err != nil {
+		t.Fatalf("ingest checkout expiration: %v", err)
+	}
+	if result.PaymentIntent.Status != domain.PaymentIntentCanceled {
+		t.Fatalf("legacy payment status = %s, want canceled", result.PaymentIntent.Status)
+	}
+
+	order, err := store.GetMailOrderByArtifact(ctx, user.ID, review.StoredPaymentIntent.LetterID, review.StoredPaymentIntent.ArtifactID)
+	if err != nil {
+		t.Fatalf("get expired order: %v", err)
+	}
+	attempts, err := store.ListPaymentAttemptsByOrder(ctx, order.ID)
+	if err != nil {
+		t.Fatalf("list expired attempts: %v", err)
+	}
+	if order.Status != domain.MailOrderPaymentRequired || order.PaidAttemptID != "" {
+		t.Fatalf("expired order = %#v", order)
+	}
+	if len(attempts) != 1 || attempts[0].Status != domain.PaymentAttemptExpired || attempts[0].ExpiredAt.IsZero() {
+		t.Fatalf("expired attempt = %#v", attempts)
+	}
+	again, err := webhooks.Ingest(ctx, PaymentWebhookEvent{
+		Provider:                  PaymentProviderStripe,
+		ProviderEventID:           "evt_checkout_expired",
+		ProviderIntentID:          "cs_test_expired",
+		ProviderCheckoutSessionID: "cs_test_expired",
+		EventType:                 "checkout.session.expired",
+		Status:                    PaymentIntentCanceled,
+	})
+	if err != nil {
+		t.Fatalf("ingest duplicate checkout expiration: %v", err)
+	}
+	if !again.Duplicate {
+		t.Fatal("duplicate checkout expiration should be marked duplicate")
+	}
+	attempts, err = store.ListPaymentAttemptsByOrder(ctx, order.ID)
+	if err != nil {
+		t.Fatalf("list duplicate expired attempts: %v", err)
+	}
+	if len(attempts) != 1 || attempts[0].Status != domain.PaymentAttemptExpired {
+		t.Fatalf("duplicate expired attempt = %#v", attempts)
 	}
 }
 

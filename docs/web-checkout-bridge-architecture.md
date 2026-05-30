@@ -151,13 +151,15 @@ the service supports a key ring. Before rotating in production, either let open
 Checkout Sessions expire or add primary/secondary secret support that can
 resolve old token hashes while minting new links with the primary secret.
 
-Near-term, the link points at the existing `payment_intents` table. The beta
-retry model treats each `payment_intents` row as a local payment attempt: a
-failed, canceled, or expired attempt can create a new row for the same
-letter/artifact with a new provider Checkout Session and checkout link.
+Near-term, the link still points at the existing `payment_intents` table so
+current TUI/API reads stay stable. New checkout, retry, and webhook writes now
+also create and update explicit `MailOrder` and `PaymentAttempt` records. Until
+the backfill/read-model flip lands, the beta read model still treats each
+`payment_intents` row as a local payment attempt: a failed, canceled, or
+expired attempt can create a new row for the same letter/artifact with a new
+provider Checkout Session and checkout link.
 
-Before public scale, consider renaming or splitting this into an explicit
-`payment_attempts` model:
+The explicit order/attempt model is the public-scale target:
 
 - One letter/order can have many payment attempts.
 - Each attempt owns exactly one provider Checkout Session.
@@ -199,8 +201,9 @@ Rules:
 - This remains beta-scale. Before public account history/support tooling, move
   from payment-row-as-attempt to an explicit order/payment-attempt model.
   The current design proposal lives in
-  `docs/order-payment-attempt-schema-design.md`; the schema foundation exists,
-  but checkout runtime behavior is still on legacy payment intents.
+  `docs/order-payment-attempt-schema-design.md`; the schema foundation and
+  forward dual-write exist, but payment status and checkout-link reads still use
+  legacy payment intents.
 
 ## Token Policy
 
