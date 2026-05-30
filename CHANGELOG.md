@@ -284,6 +284,10 @@
 - Changed launch planning to drop invite-only, whitelist, and mailed-invite
   mechanics from the MVP roadmap. Existing access-code support remains only as
   an optional local/operator control.
+- Added `docs/address-correction-canonicalization-design.md` to define the
+  principal invariant that approved normalized corrections become the canonical
+  address used for preview, rendering, pricing, payment audit, and fulfillment,
+  while preserving entered and normalized forms for support.
 - Added checkout/webhook dual-write for new `MailOrder` and `PaymentAttempt`
   records while keeping legacy `payment_intents` as the active TUI/API read
   model.
