@@ -11,9 +11,16 @@ future work can resume without reconstructing the whole conversation.
 - Product/domain naming: `stamps.sh` is available and plausible, but not final.
 - Initial audience: developers attracted by novelty, taste, and terminal-native
   workflows; personal mail is the first real use case.
-- Launch style: invite-only.
-- Signature launch loop: invites are delivered by mail, initiated from the
-  terminal.
+- Business posture: novelty-first microbusiness. Optimize for delight,
+  shareability, one-off sends, low operating cost, and sober safety around
+  payment/private content/real mail. Do not build toward professional mail,
+  CRM, marketing, sales, accounting, bulk-send, or WYSIWYG workflows unless
+  post-launch demand clearly pulls the product there.
+- Launch style: private beta for capacity, safety, and live-mail control, not
+  permanent artificial scarcity.
+- Signature launch loop: mailed invites are an optional scarce ritual/founder
+  batch, not the default acquisition funnel. Digital invite codes are the cheap
+  default.
 - Payment default: Stripe.
 - Mail provider default: Lob, unless evaluation reveals a better fit.
 
@@ -687,7 +694,12 @@ Current downstream role split:
 - Keep Postgres `BYTEA` artifact storage for local/invite beta; revisit
   encrypted object storage before public paid scale.
 - Add invite creation from the TUI and deliver those invites through the mail
-  flow once fulfillment exists.
+  flow only as an optional launch ritual; keep digital invite codes as the
+  default low-cost beta path.
 - Add account recovery/re-linking for revoked or rotated SSH keys.
 - Add visible recovery for autosave failures.
 - Keep the TUI calling app services; do not let it talk directly to storage.
+- Do not add professional-platform features such as bulk sends, CRM/accounting
+  integrations, team reporting, or WYSIWYG document design before launch. This
+  product should win by being a delightful terminal-native one-off send, not by
+  pretending to replace professional mailing workflows.

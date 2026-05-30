@@ -32,14 +32,13 @@ take money, store private content, and mail physical documents.
 
 ## 2. Audience
 
-The first audience is not "everyone who sends mail." It is people who already
-feel identity and agency inside terminals:
+The first audience is not "everyone who sends mail" or "everyone who needs to
+send professional mail." It is people who already feel identity and agency
+inside terminals:
 
 - Developers who enjoy high-quality CLI/TUI products.
 - Founders, builders, and indie hackers who like novel distribution surfaces.
 - Technical operators who prefer keyboard-native workflows.
-- Civic, legal-adjacent, and administrative power users who repeatedly send
-  formal letters.
 - People who love using software that makes the internet feel weird and alive.
 
 The product sells because it gives these users three feelings at once:
@@ -49,6 +48,36 @@ The product sells because it gives these users three feelings at once:
 3. Proof: "A real thing happened in the real world."
 
 The novelty earns the first session. Reliability earns the second.
+
+### Business Scope Decision
+
+Treat this as a novelty-first microbusiness unless real post-launch demand
+proves otherwise.
+
+The SSH interface is the product's charm and its market constraint. Professional
+mail senders who live in Salesforce, QuickBooks, CRMs, marketing suites, legal
+workflows, or existing Lob/PostGrid-style tooling do not need an SSH-only mail
+tool. Trying to win those workflows would push the product toward templates,
+bulk sends, WYSIWYG editing, uploads, CRM/accounting integrations, team
+permissions, reporting, and compliance features that are already better served
+elsewhere.
+
+For launch, the honest target is a delightful one-off send: a developer or
+terminal fan finds the product, smiles, sends a real letter, maybe shares the
+experience, and may or may not return. Build for that loop. Keep the operating
+cost low, the irreversible path safe, and the experience memorable.
+
+Do not pursue professional mail-platform features before launch:
+
+- bulk or mass-send workflows;
+- CRM, accounting, marketing, or sales integrations;
+- enterprise/team permissions and reporting;
+- WYSIWYG document design;
+- generic mail automation APIs as the primary product.
+
+Small scripting, templates, or API affordances can be reconsidered only after
+launch if users pull the product there. They should remain extensions of the
+terminal novelty, not a pivot into competing with professional mailing tools.
 
 ## 3. Experience Principles
 
@@ -646,7 +675,8 @@ Production readiness checks:
 - Add rate limits and abuse controls.
 - Add admin/support tooling.
 - Add monitoring and runbooks.
-- Invite a small group of terminal-native users.
+- Invite a small group of terminal-native users. Use invite gating for capacity
+  and live-mail safety, not as a permanent growth gimmick.
 
 ## 16. Product Bar For Private Beta
 
@@ -670,6 +700,12 @@ Do not charge real users until these are true:
   bridge that makes SSH checkout feel first-party.
 - Do not build a generic document-mailing platform first. Build the best
   terminal-native letter sender first.
+- Spend and scope like a novelty microbusiness: enough engineering to protect
+  users, money, private content, and real mail, but no professional-platform
+  expansion until the market earns it.
+- Treat mailed invites as an optional launch ritual or founder batch, not the
+  default acquisition funnel. Digital invite codes should be the cheap default
+  during beta.
 - Preserve the command-line romance, but make the irreversible moments sober.
 - Choose a narrow first mailing format and make it flawless.
 - Make receipts and timelines beautiful. They are the emotional proof that the

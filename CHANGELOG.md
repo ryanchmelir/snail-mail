@@ -278,6 +278,9 @@
 - Added address-validation cost-control guidance: real Lob validation must stay
   explicit, snapshot-backed, and observable, with no provider calls from
   autosave, reconnect, preview rendering, account pages, or polling.
+- Added a novelty-first business scope decision: optimize for delightful
+  one-off terminal sends and low operating cost, not professional mail,
+  CRM/accounting integrations, bulk-send workflows, or WYSIWYG document design.
 - Added checkout/webhook dual-write for new `MailOrder` and `PaymentAttempt`
   records while keeping legacy `payment_intents` as the active TUI/API read
   model.
