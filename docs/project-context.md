@@ -323,6 +323,10 @@ Slice 7A: fulfillment worker operations.
 - Added `FulfillmentAlertSink` and structured alert records so alerts can be
   delivered to logs now and later routed to Slack, PagerDuty, or email without
   moving provider logic into commands or the TUI.
+- Added a minimal routed HTTPS webhook implementation behind
+  `FulfillmentAlertSink`. `SNAILMAIL_FULFILLMENT_ALERT_SINK=webhook` preserves
+  structured log delivery and also posts redacted alert JSON to
+  `SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_URL`.
 - Added opt-in `cmd/snailmail-worker` loop mode with configurable interval,
   jitter, worker-error backoff, graceful signal shutdown, and loop-level
   alerting when submit errors repeat across consecutive runs.
@@ -340,6 +344,19 @@ Slice 7A: fulfillment worker operations.
   validation/correction is wired into payment and fulfillment, routed alerting
   exists or receives an explicit exception, a one-shot pilot is scoped, and
   principal/product approval is recorded.
+- Added `docs/fulfillment-live-send-preflight-runbook-2026-05-30.md` for the
+  exact-command preflight. The runbook requires the final merge/integration
+  owner to set the target release commit from the actual approval commit, then
+  covers commit verification, Lob test-mode submit verification, an isolated
+  fake-provider one-shot worker startup, target admin list/detail/provider
+  inspection checks, and stop/rollback procedure while keeping
+  `SNAILMAIL_FULFILLMENT_LIVE_SENDS=false`.
+- Added `docs/fulfillment-alert-routing-decision.md` to frame the pending
+  choice between implementing a real `FulfillmentAlertSink` delivery target and
+  approving a written log-only pilot exception. Without one of those decisions,
+  alert routing remains a live-send blocker.
+  The webhook sink is now implemented, so the remaining decision is target
+  webhook verification versus an explicit log-only pilot exception.
 - Changed `cmd/snailmail-worker` to use the app worker orchestration instead of
   directly listing and submitting pending rows.
 
@@ -564,6 +581,53 @@ Slice A6: return-address/account validation UX.
   provider config, exact-checks the stored return validation ID when present,
   and passes the canonical return address into provider submission requests.
 
+Slice A7: address validation cost and usage observability.
+
+- Added aggregate validation usage buckets over durable validation snapshots so
+  one explicit address check is counted as one request without reading or
+  printing full address lines.
+- Added `app.AddressValidationUsageService` and
+  `snailmail-admin address validations usage` with provider, purpose, and time
+  filters plus operator-supplied Lob unit-cost estimates.
+- The reporting path is read-only and does not instantiate or call an address
+  validation provider; autosave, reconnect, account display, preview,
+  fulfillment, and polling remain snapshot-only/passive.
+- Documented the operator runbook in
+  `docs/address-validation-usage-observability.md`, including that Lob test
+  mode verifies request shape rather than real deliverability.
+
+Slice A8: saved-recipient validation reuse.
+
+- Added recipient-validation metadata to saved contacts: approved validation
+  ID, checked timestamp, and a hashed fingerprint for the canonical saved
+  name/address.
+- `app.ContactService` can attach an already-approved matching recipient
+  validation to a saved contact and clears metadata on normal saved-recipient
+  edits.
+- Applying a checked saved recipient hydrates the existing
+  `AddressValidationService` review model from the durable snapshot, so checkout
+  can reuse the approval without a provider call.
+- The SSH saved-recipient picker and Account address-book detail surfaces now
+  label saved recipients as `checked` or `needs check` from stored metadata.
+- No autocomplete or passive/background Lob validation was introduced.
+
+Slice A9: validation cost launch posture.
+
+- Added `docs/address-validation-cost-launch-posture.md` to record the Lob AV
+  unit-cost source/date for pilot estimates: Lob's public AV pricing page,
+  accessed May 30, 2026, using the Developer monthly US verification overage
+  rate of `$0.050` per additional request.
+- Updated the operator usage command example to pass
+  `--lob-unit-cost-cents 5`.
+- Defined pilot warning/hard-stop thresholds for too many Lob address checks:
+  warn over 25/day, hard stop over 50/day, hard stop over 100 total pilot
+  checks, or hard stop over 3 checks per intended pilot mailpiece after
+  excluding one-time return-address setup.
+- Checked `SNAILMAIL_TEST_DATABASE_URL` again on May 30, 2026; it was still not
+  present, so the real Postgres store contract remains pending rather than
+  failed.
+- Autocomplete remains explicitly out of scope.
+
 Slice F-live-readiness-audit: recipient canonicalization review.
 
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against
@@ -573,8 +637,8 @@ Slice F-live-readiness-audit: recipient canonicalization review.
   readiness separates completed recipient and return-address validation work
   from remaining hard blockers: live sends stay disabled, routed alerting needs
   a real sink or explicit exception, exact-commit preflight is still required,
-  validation cost observability remains open, and principal/product approval has
-  not been granted.
+  validation cost observability was still open at that point, and
+  principal/product approval has not been granted.
 
 Slice 7H: operator checklist for order/payment-attempt backfill rollout.
 
@@ -605,6 +669,55 @@ Slice 7J: real staging order/payment-attempt backfill dry-run blocker.
   no Supabase projects available; the only discovered snail-mail env pointed at
   local Postgres.
 - No `--apply` command was run, and no TUI/API/payment read model was flipped.
+
+Slice P1: platform staging/release foundation.
+
+- Added `docs/staging-release-foundation.md` as the minimum staging target and
+  environment contract for unblocking Web Checkout's real backfill dry-run.
+- The recommended target follows the existing Fly.io deployment direction, but
+  no real staging app, database, or backup source is currently provisioned or
+  discoverable from this repo/session.
+- Added `docs/staging-order-attempt-backfill-run-record-template.md` so
+  operators have an exact place to record the release commit, target, redacted
+  database source, backup/snapshot source and ID, safety flags, and dry-run
+  output.
+- Staging remains blocked on owner-side inputs: app target, Postgres target,
+  restorable backup/snapshot, test-mode Stripe/Lob secrets as needed, and log
+  retention access.
+- No `--apply` command was run, no read model was flipped, and
+  `SNAILMAIL_FULFILLMENT_LIVE_SENDS` remains blocked.
+
+Slice P2: concrete Fly staging provisioning proposal.
+
+- Added `docs/fly-staging-provisioning.md` plus
+  `deploy/fly/staging/fly.toml` and `deploy/fly/staging/Dockerfile` as the
+  reviewable Fly staging proposal.
+- Proposed exact names: Fly app `snailmail-staging`, Managed Postgres cluster
+  `snailmail-staging-pg`, primary region `iad`, and database secret
+  `SNAILMAIL_DATABASE_URL`.
+- The active Fly config runs only the API process group and packages
+  `snailmail-admin` for one-shot in-environment operator commands. SSH/TUI and
+  worker process groups remain intentionally absent until separately approved.
+- Documented owner-approved Postgres create/attach steps, secret names only,
+  Managed Postgres backup capture/list commands, first no-op verification, and
+  the exact Web Checkout dry-run command path.
+- No Fly apps, databases, deploys, secrets, `--apply`, read-model flips, or
+  fulfillment enablement were performed.
+
+Slice P3: Fly staging cost checkpoint.
+
+- Added `docs/fly-staging-cost-note.md` as the owner approval checkpoint before
+  provisioning.
+- Current estimate for the exact proposed staging footprint is roughly
+  `$43/month`: one always-on `shared-cpu-1x` 256MB API Machine in `iad`, plus
+  Fly Managed Postgres Basic and 10GB storage.
+- The note calls out that Managed Postgres is the immediate cost center, while
+  SSH/TUI, worker, Lob smoke, dedicated IPs, custom domains, support plans, and
+  extra services can be deferred.
+- Documented a cheaper single-node unmanaged Fly Postgres fallback at roughly
+  `$5.50/month`, with explicit support/backup/restore tradeoffs.
+- No Fly resources, secrets, deploys, `--apply`, read-model flips, or
+  fulfillment enablement were performed.
 
 ## UI/Backend Gaps
 
@@ -638,17 +751,19 @@ false promises:
 - Saved recipients: recipient compose can save the current recipient via
   `ContactService.SaveFromDraft`, Account shows the durable address book, and
   saved recipients can be used from compose only after the user explicitly
-  moves right into the saved-recipient picker, or reused from Account. `tab`
-  now moves the manual Write flow forward from recipient name to address to
-  letter, while right enters the picker and left/esc returns from the picker to
-  the form without applying anything. Approved address checks are reused through
-  the app address-validation read model, and saved recipients show `checked`
-  when the approved address still matches. If approval canonicalizes the
-  address for a recipient that was selected from the address book, the TUI
-  saves that canonical name/address back through `ContactService.SaveContact`.
-  There is still no contact-level validation ID attachment contract; adding
-  that requires an app/storage contact validation boundary rather than hidden
-  TUI state. There is visible list windowing for
+	  moves right into the saved-recipient picker, or reused from Account. `tab`
+	  now moves the manual Write flow forward from recipient name to address to
+	  letter, while right enters the picker and left/esc returns from the picker to
+	  the form without applying anything. Approved address checks are reused through
+	  durable contact validation metadata, and saved recipients show `checked`
+	  when the approved address still matches. If approval happens after selecting
+	  a saved recipient, the TUI keeps the source contact ID, calls
+	  `ContactService.AttachApprovedAddressValidation`, refreshes contacts, and
+	  reuses that checked state without passive provider calls. If approval
+	  canonicalizes the recipient, the selected contact is updated through
+	  `ContactService.SaveContact` with `AddressValidationID` only when the
+	  validation still corresponds to the original source contact. There is
+	  visible list windowing for
   over-capacity address books. Repeated saves of the same
   normalized recipient are treated as already saved in the TUI. Account can edit
   a selected recipient through `ContactService.SaveContact` with the
@@ -672,36 +787,40 @@ false promises:
   work.
 - Navigation/keymap direction: use `docs/tui-navigation-keymap-contract.md` as
   the source of truth before adding more TUI keybindings. The accepted model is
-  fewer global controls, explicit focus states, `enter` for activation/progress,
-  `tab` for focus movement, and `ctrl+s` for save only. The first
+  fewer global controls, explicit focus states, `tab` for Write progression,
+  `enter` for visible activation or multiline newlines, and `ctrl+s` for save
+  only. The first
   implementation slice added a shared TUI action model used by both key
   dispatch and footer rendering. The next slice added explicit saved-recipient
-  picker focus and moved preview/review progression to `enter`/`ctrl+n` so
-  `ctrl+s` no longer advances payment flow. The follow-up slice tightened
+  picker focus so `enter` applies a recipient only after intentional picker
+  focus. The follow-up slice tightened
   Sender back navigation, removed `tab` as the letter-body preview command, and
   dropped the noisy payment-screen `enter close` footer action. Account-origin
   payment surfaces now use `esc account` and return to Account instead of
   Review. Write progression now advertises `tab` as the single forward key,
   `esc` as the back key, `enter` only for focused activation or multiline
-  newlines, and `ctrl+s` only for save actions; ordinary `ctrl+n` progress
-  remains hidden compatibility only. Recipient compose uses right/left for the
-  saved-recipient picker boundary. Sender compose now
+  newlines, and `ctrl+s` only for save actions. Recipient compose uses
+  right/left for the saved-recipient picker boundary. Sender compose now
   promotes the saved sender profile/return-address check inside `write /
   sender` when needed and keeps the Write breadcrumb focused on the current
-  step. The planned Account navigation polish now uses one active Account
-  focus at a time: menu selection, address-book list, recent-mail list, or one
-  detail view. Account footers stay local and hide repeated global `w write` /
+  step. The planned Account navigation polish now uses one active Account focus
+  at a time: menu selection, address-book list, recent-mail list, or one detail
+  view. Account footers stay local and hide repeated global `w write` /
   `q quit` labels while preserving those shortcuts. Preview, review, and
   payment footers now follow the same rule for `q quit`: it remains a hidden
-  non-editing shortcut, not local footer copy.
+  non-editing shortcut, not local footer copy. The latest Write keymap cleanup
+  removes hidden `ctrl+n`/`enter` progression aliases from ordinary compose
+  fields, Preview, and Review; `tab` is now the forward Write key, `esc` is
+  back, `enter` selects or inserts newlines, and `ctrl+s` saves.
 - Address validation: fake and Lob provider adapters, persisted snapshots,
   app-layer checkout/fulfillment gates, recipient TUI validation/approval,
-  approved correction canonicalization, and return-address account
-  validation/approval exist. Remaining product gaps are cost/usage
-  observability, address autocomplete as a separate paid-product decision, and
-  broader live-send verification. Normal TUI copy should describe this as an
-  address check with `check address` / `use address` actions; avoid exposing
-  validation, approval, snapshot, or provider terminology on customer surfaces.
+  approved correction canonicalization, return-address account
+  validation/approval, aggregate usage/cost observability, and saved-recipient
+  validation reuse exist. Remaining product gaps are address autocomplete as a
+  separate paid-product decision and broader live-send verification. Normal TUI
+  copy should describe this as an address check with `check address` /
+  `use address` actions; avoid exposing validation, approval, snapshot, or
+  provider terminology on customer surfaces.
 - Checkout/payment navigation: Checkout is not a true top-level tab. Payment is
   contextual to a completed draft, active payment attempt, or relevant Account
   order. Ambient `c checkout` behavior has been removed from the TUI nav and
@@ -732,14 +851,16 @@ false promises:
 - Worker operations: `cmd/snailmail-worker` now has storage-backed leases,
   pre-claim provider config validation, retry scheduling for due pending
   submissions, retry exhaustion escalation, structured outcome logging,
-  structured alert log delivery, opt-in loop cadence/backoff, read-only
-  provider inspection, and `cmd/snailmail-admin` recovery commands for
-  reconciled `submission_unknown` and operator-reviewed `retry_exhausted` rows.
+  structured alert log delivery, optional routed webhook alert delivery, opt-in
+  loop cadence/backoff, read-only provider inspection, and `cmd/snailmail-admin`
+  recovery commands for reconciled `submission_unknown` and operator-reviewed
+  `retry_exhausted` rows.
 - Lob verification: `cmd/snailmail-admin fulfillment lob verify-test-submit`
   can create a synthetic Lob test-mode letter with a `test_...` key while
   rejecting live keys and avoiding storage/worker queues.
 - Live sends: not approved. The readiness checklist requires address
-  validation/correction product gating and explicit principal/product approval
+  validation cost/usage observability, exact-release preflight, alert routing
+  or an explicit operational exception, and explicit principal/product approval
   before live Lob mail can be submitted.
 - Address parsing: Lob address splitting is intentionally temporary and should
   be replaced by a dedicated address validation/correction slice.

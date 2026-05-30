@@ -11,8 +11,9 @@ when the focused object can actually perform them.
   current focus only.
 - Printable characters belong to focused text fields. Global one-letter
   commands win only when no editable field has focus.
-- `enter` activates or advances. `tab` moves focus. `ctrl+s` saves. These
-  meanings should not drift by screen.
+- `tab` moves forward through Write fields and steps. `enter` activates a
+  visible selection/action or inserts a newline. `ctrl+s` saves. These meanings
+  should not drift by screen.
 - Payment is contextual to a draft, order, or payment attempt. It is not a
   global cart.
 - Details stay in their product area. Account order detail stays in Account;
@@ -54,8 +55,8 @@ Field consumption rules:
 - When a text input or textarea is focused, printable characters are field
   input. This includes `a`, `c`, `w`, `q`, `p`, `e`, `u`, and `s`.
 - Global navigation wins while editing only for non-printable control keys:
-  `ctrl+c`, `esc`, `tab`, `shift+tab`, `ctrl+n`, `ctrl+p`, and valid save
-  chords such as `ctrl+s`.
+  `ctrl+c`, `esc`, `tab`, `shift+tab`, `ctrl+p`, and valid save chords such as
+  `ctrl+s`.
 - Bare one-letter actions such as `w`, `a`, `p`, `u`, or `e` are never allowed
   to steal focus from an active text field.
 
@@ -130,9 +131,8 @@ Primary next action:
   name -> recipient address -> letter -> preview. It does not submit payment.
 - `enter` activates a visibly focused action, uses a selected list item, or
   inserts a newline in multiline fields. It is not generic next-page behavior.
-- `ctrl+n` is not advertised for ordinary Write progression. It may remain as
-  a hidden compatibility accelerator only where removing it would strand
-  existing keyboard users, but it must not appear in footer copy.
+- `ctrl+n` is not a Write progression key. Do not keep hidden `ctrl+n`
+  compatibility for ordinary compose, preview, or review progression.
 - `ctrl+s` means save. It may save/update a recipient, save a draft, or save a
   future setting. It must not mean generic progress, review, confirm, pay, or
   send.
@@ -143,13 +143,13 @@ Allowed key meanings by workflow:
 
 | Context | `enter` | `tab` | `ctrl+n` | `ctrl+s` |
 | --- | --- | --- | --- | --- |
-| Welcome | Start Write because the start action is focused | Start Write | Hidden compatibility only | No save action unless a draft exists. |
-| Sender name/profile/email | Text input behavior only | Move to next sender field or Recipient after final sender field | Hidden compatibility only | Save draft or sender profile only when the focused state supports it. |
-| Recipient name/address | Newline only in multiline address; otherwise text input behavior | Move name -> address -> letter | Hidden compatibility only | Save/update recipient when complete and identified. |
-| Saved-recipient picker | Use selected recipient | Return to manual address field | Hidden compatibility only after leaving picker | No picker save action. |
-| Letter body | Insert newline | Preview | Hidden compatibility only | Save draft. |
-| Preview | Open Review only when an explicit review/payment action is shown | No generic field movement unless preview controls are introduced | Hidden compatibility only | Save draft/artifact only, not review. |
-| Review | Create/open payment because the payment action is focused | No generic field movement unless review controls are introduced | Hidden compatibility only | Save draft/artifact only, not payment. |
+| Welcome | Start Write because the start action is focused | No generic field movement before compose fields | No-op | No save action unless a draft exists. |
+| Sender name/profile/email | Text input behavior only | Move to next sender field or Recipient after final sender field | No-op | Save draft or sender profile only when the focused state supports it. |
+| Recipient name/address | Newline only in multiline address; otherwise text input behavior | Move name -> address -> letter | No-op | Save/update recipient when complete and identified. |
+| Saved-recipient picker | Use selected recipient | Return to manual address field | No-op | No picker save action. |
+| Letter body | Insert newline | Preview | No-op | Save draft. |
+| Preview | Select/apply only when a visible preview action owns `enter`; otherwise no-op | Review only when checks allow it, or sender profile when required | No-op | Save draft/artifact only, not review. |
+| Review | Create/open payment because the payment action is focused | No generic field movement unless review controls are introduced | No-op | Save draft/artifact only, not payment. |
 | Payment | Open/copy/refresh focused payment action | Move payment controls if present | No generic next | No save action unless saving receipt preferences exists. |
 | Confirmation | Close or return to Account, depending focused action | Move available actions | No generic next | No save action. |
 
@@ -164,17 +164,20 @@ Sender profile copy:
 
 Saved-recipient address-check persistence:
 
-- Recipient compose should reuse approved address validations through the app
-  address-validation read model. Passive review must not call the provider.
-- When a saved recipient is used and a matching approved validation exists, the
-  UI can show `checked` and allow payment review without another provider call.
-- Persistently attaching a validation ID to a contact is not currently exposed
-  by `ContactService` or `domain.Contact`. The missing app contract is a
-  contact/address-book read model or method that can associate and clear
-  recipient validation metadata on a contact, for example:
-  `ContactService.AttachAddressValidation(ctx, userID, contactID,
-  validationID)` plus automatic clearing when `SaveContact` changes name or
-  address. Until that exists, the TUI must not invent hidden contact metadata.
+- Recipient compose should reuse approved address validations through contact
+  metadata exposed by `domain.Contact` and `ContactService`.
+- When a saved recipient is used, keep the source contact ID. If the user checks
+  and approves that same recipient in Preview, attach the approved validation
+  with `ContactService.AttachApprovedAddressValidation(ctx, userID, contactID,
+  validationID)` and refresh contacts.
+- If approval canonicalizes the saved recipient, update the selected contact
+  through `ContactService.SaveContact` with `AddressValidationID` only when the
+  approved validation still corresponds to the original source contact.
+- Future uses rely on `ContactService.ListContacts` plus
+  `AddressValidationService.ReviewSavedRecipientValidation`; passive reuse must
+  not call the provider.
+- Manual edits to a recipient clear the source contact ID and validation state,
+  so the TUI cannot attach validation metadata to the wrong contact.
 
 ## Focus Model
 
@@ -309,10 +312,10 @@ Local/unauthenticated sessions:
 3. Add an explicit saved-recipient picker focus in recipient compose. Saved
    recipients remain visible, but `enter` only applies one after the user moves
    focus into the picker.
-4. Normalize Write progression: `tab` is the visible next field/step key,
+4. Normalize Write progression: `tab` is the only ordinary next field/step key,
    `enter` activates focused actions or inserts newlines, `esc` goes back, and
-   `ctrl+s` is save-only. Keep any `ctrl+n` compatibility hidden from footer
-   copy.
+   `ctrl+s` is save-only. Remove hidden `ctrl+n` and hidden `enter`
+   progression aliases from ordinary Write fields, Preview, and Review.
 5. Rebuild Account footer actions from focused section state so payment actions
    appear only on unpaid/retryable order focus and never on saved recipients,
    paid orders, or dashboard.

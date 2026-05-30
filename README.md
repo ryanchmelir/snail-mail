@@ -132,7 +132,9 @@ has a manual unknown-recovery boundary and `snailmail-admin` exposes the
 operator command after provider reconciliation. Loop mode uses
 `SNAILMAIL_FULFILLMENT_WORKER_LOOP_INTERVAL_SECONDS`, optional loop jitter,
 worker-error backoff, and structured fulfillment alert log lines for unknown
-submissions, retry exhaustion, worker errors, and repeated submit failures.
+submissions, retry exhaustion, worker errors, and repeated submit failures. Set
+`SNAILMAIL_FULFILLMENT_ALERT_SINK=webhook` plus the webhook URL to also route
+redacted alert records to an HTTPS endpoint while preserving the log lines.
 
 To list and recover unknown fulfillment submissions:
 
@@ -232,6 +234,14 @@ Optional environment variables:
 - `SNAILMAIL_FULFILLMENT_WORKER_LOOP_ERROR_BASE_SECONDS` (default `60`)
 - `SNAILMAIL_FULFILLMENT_WORKER_LOOP_ERROR_MAX_SECONDS` (default `300`)
 - `SNAILMAIL_FULFILLMENT_ALERT_SUBMIT_ERROR_RUNS` (default `3`)
+- `SNAILMAIL_FULFILLMENT_ALERT_SINK` (`log` or `webhook`; default `log`.
+  `webhook` still keeps structured log delivery and also posts redacted alerts
+  to the configured HTTPS URL)
+- `SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_URL` (required when alert sink is
+  `webhook`)
+- `SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TOKEN` (optional Bearer token for the
+  alert webhook)
+- `SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TIMEOUT_SECONDS` (default `5`)
 - `LOB_API_KEY` (required when `SNAILMAIL_FULFILLMENT_PROVIDER=lob`)
 - `LOB_API_BASE_URL` (optional; defaults to Lob's production API and is useful
   for local tests)
@@ -267,6 +277,13 @@ for the safe Lob test-mode submission runbook.
 See [`docs/fulfillment-live-send-readiness-checklist.md`](docs/fulfillment-live-send-readiness-checklist.md)
 for the gated checklist that must be completed before any live Lob send.
 
+See [`docs/fulfillment-live-send-preflight-runbook-2026-05-30.md`](docs/fulfillment-live-send-preflight-runbook-2026-05-30.md)
+for the exact operator preflight commands to run before requesting a controlled
+live-send pilot.
+
+See [`docs/fulfillment-alert-routing-decision.md`](docs/fulfillment-alert-routing-decision.md)
+for the routed-alert versus log-only pilot exception decision.
+
 See [`docs/fulfillment-worker-operations.md`](docs/fulfillment-worker-operations.md)
 for worker lease, retry, and `submission_unknown` recovery policy.
 
@@ -287,5 +304,9 @@ decisions, principal defaults, deployment direction, and next-slice context.
 
 See [`docs/postgres-smoke-test.md`](docs/postgres-smoke-test.md) for running the
 durable storage path locally.
+
+See [`docs/staging-release-foundation.md`](docs/staging-release-foundation.md)
+for the minimum staging target, environment requirements, and Web Checkout
+backfill dry-run path.
 
 See [`CHANGELOG.md`](CHANGELOG.md) for brief change history.

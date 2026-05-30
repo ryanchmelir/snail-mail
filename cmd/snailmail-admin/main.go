@@ -48,6 +48,8 @@ func runAdmin(ctx context.Context, args []string, stdout io.Writer, stderr io.Wr
 		return nil
 	}
 	switch args[0] {
+	case "address":
+		return runAddressAdmin(ctx, args[1:], stdout, stderr, openStore)
 	case "fulfillment":
 		return runFulfillmentAdmin(ctx, args[1:], stdout, stderr, openStore)
 	case "payments":
@@ -56,6 +58,81 @@ func runAdmin(ctx context.Context, args []string, stdout io.Writer, stderr io.Wr
 		writeAdminUsage(stderr)
 		return fmt.Errorf("unknown command %q", args[0])
 	}
+}
+
+func runAddressAdmin(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
+	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+		writeAddressUsage(stdout)
+		return nil
+	}
+	if args[0] != "validations" {
+		writeAddressUsage(stderr)
+		return fmt.Errorf("unknown address command %q", args[0])
+	}
+	if len(args) < 2 || args[1] == "help" || args[1] == "-h" || args[1] == "--help" {
+		writeAddressValidationsUsage(stdout)
+		return nil
+	}
+	switch args[1] {
+	case "usage":
+		return runAddressValidationUsage(ctx, args[2:], stdout, stderr, openStore)
+	default:
+		writeAddressValidationsUsage(stderr)
+		return fmt.Errorf("unknown address validations command %q", args[1])
+	}
+}
+
+func runAddressValidationUsage(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
+	fs := flag.NewFlagSet("snailmail-admin address validations usage", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	sinceRaw := fs.String("since", "", "UTC lower bound as YYYY-MM-DD or RFC3339")
+	untilRaw := fs.String("until", "", "UTC upper bound as YYYY-MM-DD or RFC3339; date-only values include that whole UTC day")
+	provider := fs.String("provider", "", "optional provider filter, for example lob or fake")
+	purposeRaw := fs.String("purpose", "", "optional purpose filter: recipient or return")
+	lobUnitCostCents := fs.Float64("lob-unit-cost-cents", 0, "current Lob address-validation unit cost in cents for spend estimation")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	if *lobUnitCostCents < 0 {
+		return errors.New("--lob-unit-cost-cents must be greater than or equal to zero")
+	}
+	since, err := parseAdminTimeBoundary(*sinceRaw, false)
+	if err != nil {
+		return fmt.Errorf("--since: %w", err)
+	}
+	until, err := parseAdminTimeBoundary(*untilRaw, true)
+	if err != nil {
+		return fmt.Errorf("--until: %w", err)
+	}
+	purpose := domain.AddressValidationPurpose(strings.TrimSpace(*purposeRaw))
+	if purpose != "" && !purpose.Valid() {
+		return fmt.Errorf("--purpose must be %q or %q", domain.AddressValidationPurposeRecipient, domain.AddressValidationPurposeReturn)
+	}
+	if !since.IsZero() && !until.IsZero() && !until.After(since) {
+		return errors.New("--until must be after --since")
+	}
+
+	handle, err := openStore(ctx)
+	if err != nil {
+		return err
+	}
+	defer handle.Close()
+
+	report, err := app.NewAddressValidationUsageService(handle.Store).Report(ctx, app.AddressValidationUsageOptions{
+		Since:            since,
+		Until:            until,
+		Provider:         *provider,
+		Purpose:          purpose,
+		LobUnitCostCents: *lobUnitCostCents,
+	})
+	if err != nil {
+		return fmt.Errorf("address validation usage: %w", err)
+	}
+	writeAddressValidationUsageReport(stdout, report)
+	return nil
 }
 
 func runPaymentsAdmin(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
@@ -483,8 +560,20 @@ func runUnknownRecovery(ctx context.Context, args []string, stdout io.Writer, st
 
 func writeAdminUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage:")
+	fmt.Fprintln(w, "  snailmail-admin address validations usage [flags]")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment <unknown|submissions|lob> ...")
 	fmt.Fprintln(w, "  snailmail-admin payments order-attempts backfill [--dry-run|--apply] [--limit N]")
+}
+
+func writeAddressUsage(w io.Writer) {
+	fmt.Fprintln(w, "usage:")
+	fmt.Fprintln(w, "  snailmail-admin address validations usage [flags]")
+}
+
+func writeAddressValidationsUsage(w io.Writer) {
+	fmt.Fprintln(w, "usage:")
+	fmt.Fprintln(w, "  snailmail-admin address validations usage [--since YYYY-MM-DD|RFC3339] [--until YYYY-MM-DD|RFC3339] [--provider NAME] [--purpose recipient|return] [--lob-unit-cost-cents N]")
+	fmt.Fprintln(w, "reports aggregate persisted validation snapshots only; it does not call an address provider")
 }
 
 func writeFulfillmentUsage(w io.Writer) {
@@ -644,6 +733,43 @@ func writeOrderAttemptBackfillReport(w io.Writer, report app.OrderAttemptBackfil
 	_ = tw.Flush()
 }
 
+func writeAddressValidationUsageReport(w io.Writer, report app.AddressValidationUsageReport) {
+	fmt.Fprintln(w, "address_validation_usage=true")
+	fmt.Fprintf(w, "generated_at: %s\n", formatAdminTime(report.GeneratedAt))
+	fmt.Fprintf(w, "window_since: %s\n", formatAdminTime(report.Filter.Since))
+	fmt.Fprintf(w, "window_until: %s\n", formatAdminTime(report.Filter.Until))
+	fmt.Fprintf(w, "provider_filter: %s\n", emptyDash(report.Filter.Provider))
+	fmt.Fprintf(w, "purpose_filter: %s\n", emptyDash(string(report.Filter.Purpose)))
+	fmt.Fprintf(w, "total_requests: %d\n", report.TotalRequests)
+	fmt.Fprintf(w, "approved_requests: %d\n", report.ApprovedRequests)
+	fmt.Fprintf(w, "lob_requests: %d\n", report.LobRequests)
+	fmt.Fprintf(w, "lob_unit_cost_cents: %.4f\n", report.LobUnitCostCents)
+	fmt.Fprintf(w, "lob_estimated_cost_usd: %.4f\n", report.LobEstimatedCostUSD)
+	fmt.Fprintln(w, "operator_note: counts come from persisted validation snapshots; no address text is included")
+	if len(report.Buckets) == 0 {
+		fmt.Fprintln(w, "no address validation usage matched")
+		return
+	}
+
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "PROVIDER\tPURPOSE\tSTATUS\tDELIVERABILITY\tCORRECTION\tRAW_STATUS\tREQUESTS\tAPPROVED\tFIRST_CREATED_AT\tLAST_CREATED_AT")
+	for _, bucket := range report.Buckets {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%d\t%s\t%s\n",
+			emptyDash(bucket.Provider),
+			emptyDash(string(bucket.Purpose)),
+			emptyDash(string(bucket.Status)),
+			emptyDash(bucket.Deliverability),
+			emptyDash(string(bucket.CorrectionRequired)),
+			emptyDash(bucket.ProviderRawStatus),
+			bucket.RequestCount,
+			bucket.ApprovedCount,
+			formatAdminTime(bucket.FirstCreatedAt),
+			formatAdminTime(bucket.LastCreatedAt),
+		)
+	}
+	_ = tw.Flush()
+}
+
 func writeLobTestVerification(w io.Writer, result app.LobTestSubmissionVerificationResult) {
 	fmt.Fprintln(w, "lob_test_submission_verified=true")
 	fmt.Fprintf(w, "provider: %s\n", result.Provider)
@@ -704,6 +830,24 @@ func formatOptionalTime(t *time.Time) string {
 		return "-"
 	}
 	return formatAdminTime(*t)
+}
+
+func parseAdminTimeBoundary(raw string, includeDate bool) (time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}, nil
+	}
+	if parsed, err := time.Parse("2006-01-02", raw); err == nil {
+		if includeDate {
+			parsed = parsed.Add(24 * time.Hour)
+		}
+		return parsed.UTC(), nil
+	}
+	parsed, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalid time %q; use YYYY-MM-DD or RFC3339", raw)
+	}
+	return parsed.UTC(), nil
 }
 
 func leaseSummary(submission domain.FulfillmentSubmission) string {

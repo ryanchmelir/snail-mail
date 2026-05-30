@@ -407,6 +407,69 @@ func TestTabAdvancesFromTextareaSteps(t *testing.T) {
 	}
 }
 
+func TestWriteProgressionUsesTabOnlyForOrdinarySteps(t *testing.T) {
+	m := newTestModel()
+	m.step = stepTo
+	m.recipientField = recipientFieldName
+	m.focusRecipientName()
+
+	updateForTest(t, m, controlKey(tea.KeyEnter))
+	if m.step != stepTo || m.recipientField != recipientFieldName {
+		t.Fatalf("enter from recipient name = step %v field %d, want name field", m.step, m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyCtrlN))
+	if m.step != stepTo || m.recipientField != recipientFieldName {
+		t.Fatalf("ctrl+n from recipient name = step %v field %d, want name field", m.step, m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.step != stepTo || m.recipientField != recipientFieldAddress {
+		t.Fatalf("tab from recipient name = step %v field %d, want address field", m.step, m.recipientField)
+	}
+
+	m.address.Focus()
+	updateForTest(t, m, controlKey(tea.KeyEnter))
+	if m.step != stepTo || m.recipientField != recipientFieldAddress || !strings.Contains(m.address.Value(), "\n") {
+		t.Fatalf("enter in recipient address should insert newline and stay on address, step=%v field=%d value=%q", m.step, m.recipientField, m.address.Value())
+	}
+	updateForTest(t, m, controlKey(tea.KeyCtrlN))
+	if m.step != stepTo || m.recipientField != recipientFieldAddress {
+		t.Fatalf("ctrl+n from recipient address = step %v field %d, want address field", m.step, m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.step != stepBody {
+		t.Fatalf("tab from recipient address = step %v, want letter body", m.step)
+	}
+
+	m.body.Focus()
+	updateForTest(t, m, controlKey(tea.KeyEnter))
+	if m.step != stepBody || !strings.Contains(m.body.Value(), "\n") {
+		t.Fatalf("enter in letter body should insert newline and stay on body, step=%v value=%q", m.step, m.body.Value())
+	}
+	updateForTest(t, m, controlKey(tea.KeyCtrlN))
+	if m.step != stepBody {
+		t.Fatalf("ctrl+n from letter body = step %v, want body", m.step)
+	}
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.step != stepPreview {
+		t.Fatalf("tab from letter body = step %v, want preview", m.step)
+	}
+
+	fillCompleteDraft(m)
+	m.step = stepPreview
+	updateForTest(t, m, controlKey(tea.KeyEnter))
+	if m.step != stepPreview {
+		t.Fatalf("enter from preview = step %v, want preview", m.step)
+	}
+	updateForTest(t, m, controlKey(tea.KeyCtrlN))
+	if m.step != stepPreview {
+		t.Fatalf("ctrl+n from preview = step %v, want preview", m.step)
+	}
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.step != stepReview {
+		t.Fatalf("tab from preview = step %v, want review", m.step)
+	}
+}
+
 func TestTabFromPreviewTransitionsToReview(t *testing.T) {
 	m := newTestModel()
 	m.step = stepPreview
@@ -548,8 +611,8 @@ func TestSavedRecipientApprovalPersistsCheckedAddressForReuse(t *testing.T) {
 	if provider.calls != 0 {
 		t.Fatalf("loading contacts should passively review saved recipients without provider calls, got %d", provider.calls)
 	}
-	if status := m.contactAddressCheckLabel(contact); status != "not checked" {
-		t.Fatalf("initial contact check status = %q, want not checked", status)
+	if status := m.contactAddressCheckLabel(contact); status != "needs check" {
+		t.Fatalf("initial contact check status = %q, want needs check", status)
 	}
 
 	m.step = stepTo
@@ -582,6 +645,9 @@ func TestSavedRecipientApprovalPersistsCheckedAddressForReuse(t *testing.T) {
 	}
 	if updated.Address.String() != "123 NEEDS-CORRECTION ST\nARLINGTON, VA 22201" {
 		t.Fatalf("saved recipient address = %q, want approved canonical address", updated.Address.String())
+	}
+	if updated.AddressValidationID == "" || !updated.HasReusableRecipientAddressValidation() {
+		t.Fatalf("saved recipient validation metadata = %#v, want reusable approved metadata", updated)
 	}
 	if status := m.contactAddressCheckLabel(updated); status != "checked" {
 		t.Fatalf("saved recipient check status = %q, want checked", status)
@@ -1320,6 +1386,73 @@ func TestAccountAddressBookCanUseSavedRecipient(t *testing.T) {
 	}
 	if got := m.address.Value(); !strings.Contains(got, "Arlington, VA 22201") {
 		t.Fatalf("recipient address = %q", got)
+	}
+}
+
+func TestAccountAddressBookReusesCheckedSavedRecipient(t *testing.T) {
+	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	addressValidation := app.NewAddressValidationService(store, provider)
+	contacts := app.NewContactService(store)
+
+	validation, err := addressValidation.ValidateRecipientAddress(context.Background(), user.ID, "Checked Recipient", domain.NewAddress("123 Main St\nArlington, VA 22201"), "US")
+	if err != nil {
+		t.Fatalf("validate recipient: %v", err)
+	}
+	validation, err = addressValidation.ApproveAddressValidation(context.Background(), user.ID, validation.ID)
+	if err != nil {
+		t.Fatalf("approve recipient: %v", err)
+	}
+	canonical, ok := app.ApprovedCanonicalAddress(validation)
+	if !ok {
+		t.Fatal("approved validation should produce canonical address")
+	}
+	if _, err := contacts.SaveContact(context.Background(), user.ID, "", app.ContactInput{
+		Name:                canonical.Name,
+		Address:             canonical.Address.String(),
+		AddressValidationID: validation.ID,
+	}); err != nil {
+		t.Fatalf("save checked contact: %v", err)
+	}
+	if _, err := contacts.SaveContact(context.Background(), user.ID, "", app.ContactInput{
+		Name:    "Needs Check",
+		Address: "456 New St\nArlington, VA 22201",
+	}); err != nil {
+		t.Fatalf("save unchecked contact: %v", err)
+	}
+	if provider.calls != 1 {
+		t.Fatalf("setup provider calls = %d, want 1 explicit validation", provider.calls)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithContactService(contacts),
+		WithAddressValidationService(addressValidation),
+	)
+
+	openAccountMenuSection(t, m, accountSectionRecipients)
+	view := m.View()
+	if !strings.Contains(view, "address check: checked") || !strings.Contains(view, "address check: needs check") {
+		t.Fatalf("address book should show checked and needs-check states: %q", view)
+	}
+	if provider.calls != 1 {
+		t.Fatalf("rendering saved recipients provider calls = %d, want no passive calls", provider.calls)
+	}
+
+	updateForTest(t, m, runeKey('u'))
+	if provider.calls != 1 {
+		t.Fatalf("using checked saved recipient provider calls = %d, want no new calls", provider.calls)
+	}
+	if !m.recipientAddressValidationReady() {
+		t.Fatalf("checked saved recipient should reuse approved validation: %#v", m.recipientValidation)
+	}
+	if m.recipientValidation.ValidationID != validation.ID {
+		t.Fatalf("reused validation id = %s, want %s", m.recipientValidation.ValidationID, validation.ID)
 	}
 }
 

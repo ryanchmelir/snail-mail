@@ -182,14 +182,21 @@ contract yet. The required backend contract is:
    Write; the footer should not advertise `shift+tab` or `ctrl+n` duplicates.
 8. Press `esc` until the Write welcome surface appears.
 9. Go to the recipient name field and press `enter`.
-10. Expect focus to stay on the name field. Press `tab`.
-11. Expect focus to move to recipient address. In the multiline address field,
+10. Expect focus to stay on the name field. Press `ctrl+n`.
+11. Expect focus to still stay on the name field. Press `tab`.
+12. Expect focus to move to recipient address. In the multiline address field,
     `enter` inserts a newline and `tab` moves to the letter body.
-12. Go to the letter body and press `enter`.
-13. Expect a newline in the body. Press `tab`.
-14. Expect Preview to open; the footer should show `tab review` only when the
+13. Press `ctrl+n` in the address field.
+14. Expect focus to stay on the address field. Press `tab`.
+15. Go to the letter body and press `enter`.
+16. Expect a newline in the body. Press `ctrl+n`.
+17. Expect to stay in the body. Press `tab`.
+18. Expect Preview to open; `enter` and `ctrl+n` should not advance to Review.
+19. The footer should show `tab review` only when the
     letter is complete and address checks allow review.
-15. On the payment screen, expect no `enter close` footer action; `esc` should
+20. Press `tab` from Preview once review is allowed.
+21. Expect Review to open.
+22. On the payment screen, expect no `enter close` footer action; `esc` should
     explain where it returns and whether edits need a fresh payment link.
 
 ## Sender Profile
