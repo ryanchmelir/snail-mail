@@ -291,7 +291,7 @@ func TestPaymentFooterOmitsEnterClose(t *testing.T) {
 	if !strings.Contains(view, "esc review") {
 		t.Fatalf("review-origin payment should keep review back action: %q", view)
 	}
-	if !strings.Contains(view, "edits after this point need a fresh payment link") {
+	if !strings.Contains(view, "Esc returns to Review.") || !strings.Contains(view, "Edits are allowed there") || !strings.Contains(view, "fresh payment link") {
 		t.Fatalf("payment screen should explain edit/back consequence: %q", view)
 	}
 }
@@ -482,7 +482,7 @@ func TestTabFromPreviewTransitionsToReview(t *testing.T) {
 	if m.step != stepReview {
 		t.Fatalf("step after tab = %v, want %v", m.step, stepReview)
 	}
-	if view := m.View(); !strings.Contains(view, "order review") || !strings.Contains(view, "Final order summary before payment.") || !strings.Contains(view, "Price:") {
+	if view := m.View(); !strings.Contains(view, "order review") || !strings.Contains(view, "Review the final letter summary before payment.") || !strings.Contains(view, "Mail is queued only after payment succeeds.") || !strings.Contains(view, "Payment: secure hosted link") {
 		t.Fatalf("review view missing summary: %q", view)
 	}
 }
@@ -510,7 +510,7 @@ func TestPreviewAddressValidationApprovalFlow(t *testing.T) {
 
 	cmd = updateForTest(t, m, runeKey('y'))
 	updateForTest(t, m, runCmdForTest(t, cmd))
-	if view := m.View(); !strings.Contains(view, "Address check: address ready") || !strings.Contains(view, "tab review") || strings.Contains(view, "enter review") || strings.Contains(view, "ctrl+n") {
+	if view := m.View(); !strings.Contains(view, "Address check: address checked") || !strings.Contains(view, "tab review") || strings.Contains(view, "enter review") || strings.Contains(view, "ctrl+n") {
 		t.Fatalf("approved address should unlock review: %q", view)
 	}
 
@@ -652,8 +652,8 @@ func TestSavedRecipientApprovalPersistsCheckedAddressForReuse(t *testing.T) {
 	if status := m.contactAddressCheckLabel(updated); status != "checked" {
 		t.Fatalf("saved recipient check status = %q, want checked", status)
 	}
-	if view := m.View(); !strings.Contains(view, "Address check: address ready") {
-		t.Fatalf("preview should show checked address ready: %q", view)
+	if view := m.View(); !strings.Contains(view, "Address check: address checked") {
+		t.Fatalf("preview should show checked address state: %q", view)
 	}
 
 	next := newModel(
@@ -829,7 +829,7 @@ func TestWriteSenderPromotesMissingReturnAddressProfile(t *testing.T) {
 	if !strings.Contains(view, "write / sender") || strings.Contains(view, "write / sender / recipient") {
 		t.Fatalf("sender breadcrumb should show only current step: %q", view)
 	}
-	if !strings.Contains(view, "tab return address") || !strings.Contains(view, "return address not") || !strings.Contains(view, "Saving stores the profile") || !strings.Contains(view, "verifies the address") {
+	if !strings.Contains(view, "tab return address") || !strings.Contains(view, "return address not") || !strings.Contains(view, "Saving does not check the address") || !strings.Contains(view, "run check before payment") || !strings.Contains(view, "default receipt") {
 		t.Fatalf("missing return address should be promoted in sender: %q", view)
 	}
 
@@ -1193,7 +1193,7 @@ func TestAccountContinuePaymentResumesOpenHostedPayment(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("resume should request a payment status refresh")
 	}
-	if view := m.View(); !strings.Contains(view, "Waiting for payment") || !strings.Contains(view, created.Presentation.ShortCheckoutURL) || strings.Contains(view, "https://checkout.stripe.test/pay/cs_test_resume") {
+	if view := m.View(); !strings.Contains(view, "Waiting for payment") || !strings.Contains(view, "Open the payment link, then press r to refresh status.") || !strings.Contains(view, "Esc returns to Account.") || !strings.Contains(view, "Editing this letter later creates a fresh payment") || !strings.Contains(view, "link.") || !strings.Contains(view, created.Presentation.ShortCheckoutURL) || strings.Contains(view, "https://checkout.stripe.test/pay/cs_test_resume") {
 		t.Fatalf("resumed payment view missing payment details: %q", view)
 	}
 	if view := m.View(); !strings.Contains(view, "esc account") || strings.Contains(view, "esc review") {

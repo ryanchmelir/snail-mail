@@ -111,7 +111,7 @@ contacts persist across reconnects.
 1. Use a saved recipient in Write.
 2. Continue to Preview and run `v check address`.
 3. If a suggested address appears, press `y use address`.
-4. Expect Preview to show `Address check: address ready`.
+4. Expect Preview to show `Address check: address checked`.
 5. Return to Account or the saved-recipient picker.
 6. Expect the saved recipient to show `checked` when the approved address still
    matches the recipient.
@@ -197,7 +197,8 @@ contract yet. The required backend contract is:
 20. Press `tab` from Preview once review is allowed.
 21. Expect Review to open.
 22. On the payment screen, expect no `enter close` footer action; `esc` should
-    explain where it returns and whether edits need a fresh payment link.
+    explain where it returns and that changing the letter creates a fresh payment
+    link.
 
 ## Sender Profile
 
@@ -229,11 +230,12 @@ contract yet. The required backend contract is:
 3. Open Account Settings.
 4. Expect the settings summary and editor to show `profile@example.test`, not
    the draft-only receipt.
-5. Press `ctrl+s save profile` without editing the profile receipt.
-6. Expect the saved sender profile receipt to remain `profile@example.test`.
+5. Press `ctrl+s save profile` without editing the default receipt.
+6. Expect the saved sender profile default receipt to remain
+   `profile@example.test`.
 7. Edit the Account Settings receipt to `new-profile@example.test` and save.
 8. Expect the active draft receipt to remain `draft-only@example.test`; the new
-   profile receipt should be used only as a default for a future draft.
+   default receipt should be used only as a default for a future draft.
 
 ## Customer Copy Regression
 
@@ -243,24 +245,29 @@ contract yet. The required backend contract is:
    resume/discard is not a visible workflow yet.
 3. Open Write preview with a complete draft.
 4. Expect the approval panel to show `Letter`, pages, words, price, address
-   check status, and a short
+   check status such as `address checked`, and a short
    `mail_...` reference.
 5. Expect address controls to use customer language such as `v check address`
    and `y use address`; do not expect `validate` or `approve` as visible
    workflow labels.
 6. Expect no `Artifact`, `Bytes`, `Hash`, raw artifact ID, or long provider ID.
-7. Create a payment.
-8. Expect the payment screen to show `Payment: waiting` and `Reference:
+7. Open Review.
+8. Expect Review to explain that this is the final letter summary before payment
+   and that mail queues only after payment succeeds.
+9. Create a payment.
+10. Expect the payment screen to show `Payment: waiting` and `Reference:
    mail_...`, not `Provider`, raw provider status, or `Stored` payment ID.
-9. Expect fallback payment actions to say `backup link`, not `raw provider`.
-10. Expect preview, review, and payment footers to stay focused on local
+11. Expect fallback payment actions to say `backup link`, not `raw provider`.
+12. Expect the payment screen to say that returning to Review allows edits, and
+    changing the letter creates a fresh payment link.
+13. Expect preview, review, and payment footers to stay focused on local
     actions; `q` should still quit from those screens, but `q quit` should not
     be repeated in the local footer.
-11. Press `a` and check Account overview.
-12. Expect identity to read like a customer state, such as `signed in`, and
+14. Press `a` and check Account overview.
+15. Expect identity to read like a customer state, such as `signed in`, and
    expect no `user_...`, `draft_...`, `autosave`, or `draft id` copy.
-13. Edit a draft while connected.
-14. Expect the footer to say only `saved` while editing; do not expect a draft ID
+16. Edit a draft while connected.
+17. Expect the footer to say only `saved` while editing; do not expect a draft ID
    unless a future resume/discard workflow is visible.
 
 ## Edge Cases

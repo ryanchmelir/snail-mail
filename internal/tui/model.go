@@ -1023,14 +1023,14 @@ func (m *Model) paymentBackLabel() string {
 func (m *Model) paymentBackHelp() string {
 	if m.currentPaymentPaid() {
 		if m.paymentFromAccount {
-			return "Esc returns to Account; paid mail cannot be edited from this payment."
+			return "Esc returns to Account. Paid mail cannot be edited from Payment."
 		}
-		return "Esc returns to review; paid mail cannot be edited from this payment."
+		return "Esc returns to Review. Paid mail cannot be edited from Payment."
 	}
 	if m.paymentFromAccount {
-		return "Esc returns to Account; editing the letter later needs a fresh payment link."
+		return "Esc returns to Account. Editing this letter later creates a fresh payment link."
 	}
-	return "Esc returns to review; edits after this point need a fresh payment link."
+	return "Esc returns to Review. Edits are allowed there; changing the letter creates a fresh payment link."
 }
 
 func (m *Model) accountActions() []tuiAction {
@@ -1515,11 +1515,11 @@ func (m *Model) senderView() string {
 
 func (m *Model) senderProfilePanel() string {
 	lines := []string{
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("One saved sender profile for mail you send."),
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Saving stores the profile; checking verifies the address."),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Saved sender name, return address, and default receipt."),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Saving does not check the address; run check before payment."),
 		"",
 		m.kv("sender", m.valueOr(m.fromName.Value(), m.senderProfileNameSummary())),
-		m.kv("profile receipt", m.senderProfileReceiptSummary()),
+		m.kv("default receipt", m.senderProfileReceiptSummary()),
 	}
 	if m.senderProfileNeedsAttention() {
 		lines = append(lines,
@@ -2047,7 +2047,7 @@ func (m *Model) recipientValidationSummaryLines() []string {
 func addressCheckMessage(message string) string {
 	switch message {
 	case "address approved":
-		return "address ready"
+		return "address checked"
 	case "validate address before payment":
 		return "check address before payment"
 	case "address changed; validate again":
@@ -2294,7 +2294,7 @@ func (m *Model) returnAddressValidationSummary() string {
 func returnAddressCheckMessage(message string) string {
 	switch message {
 	case "return address approved":
-		return "return address ready"
+		return "return address checked"
 	case "validate return address before mailing":
 		return "check return address before mailing"
 	case "return address changed; validate again":
@@ -2340,15 +2340,16 @@ func (m *Model) reviewText() string {
 
 	text := m.widePanel("order review", lipgloss.JoinVertical(
 		lipgloss.Left,
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Final order summary before payment."),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Review the final letter summary before payment."),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Mail is queued only after payment succeeds."),
 		"",
 		m.kv("To", review.Preview.DisplayToName()),
 		m.kv("Pages", fmt.Sprintf("%d", review.Quote.PageCount)),
 		m.kv("Price", review.Quote.Total.Display()),
 		m.kv("Reference", previewMailReference(review.Preview.Artifact)),
 		"",
-		m.kv("Payment", "hosted payment"),
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Hosted payment keeps card data outside the SSH session."),
+		m.kv("Payment", "secure hosted link"),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Card details stay outside the SSH session."),
 	),
 	)
 	if m.checkoutStatus != "" {
@@ -2601,7 +2602,7 @@ func (m *Model) paymentNextStep() string {
 		return "A newer payment attempt exists for this letter."
 	default:
 		if m.shortCheckoutURL() != "" {
-			return "Open the payment link, then press r here to refresh."
+			return "Open the payment link, then press r to refresh status."
 		}
 		if m.rawCheckoutURL() != "" {
 			return "Payment link unavailable; press R for the backup link."
