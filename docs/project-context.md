@@ -873,6 +873,24 @@ Slice P5: real Fly staging provisioning.
 - Durable provisioning evidence lives in
   `docs/fly-staging-provisioning-run-2026-05-30.md`.
 
+Slice P6: production environment planning.
+
+- Added `docs/production-environment-plan.md` to turn the proven Fly staging
+  topology into a production provisioning and cutover plan.
+- Proposed production names: Fly app `snailmail-production`, Managed Postgres
+  cluster `snailmail-production-pg`, org `stamps.sh`, region `iad`, and public
+  base URL `https://stamps.sh`.
+- Planned production process groups: always-on `api` and `sshd`, one-shot
+  `admin`, and deferred/scaled-zero `worker`. Fulfillment enablement, worker
+  loop, and live sends remain blocked.
+- Documented DNS and routing for `stamps.sh`, `www.stamps.sh`, optional
+  `ssh.stamps.sh`, public HTTPS, raw SSH/TCP on port `23234`, Stripe webhook
+  `https://stamps.sh/webhooks/stripe`, backup/restore posture, log retention
+  posture, and production-plus-staging cost estimate.
+- No production Fly app, database, IP, DNS record, certificate, provider
+  endpoint, secret, worker loop, live-send setting, `--apply`, or read-model
+  flip was created or changed.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
