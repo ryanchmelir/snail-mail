@@ -1,6 +1,6 @@
 # Fulfillment Alert Routing Decision
 
-Status: staging webhook target selected; deployment smoke evidence required
+Status: Fly staging webhook target configured and smoke verified
 Date: 2026-05-30
 
 Fulfillment alert delivery currently uses the `FulfillmentAlertSink` interface
@@ -27,6 +27,58 @@ This adds no new paid infrastructure, no third-party account, and no live-send
 capability. The receiver requires a Bearer token and writes only alert metadata
 to app logs. It does not write to Postgres, call Lob, enable fulfillment, or
 start the worker loop.
+
+## Fly Staging Evidence
+
+Recorded on 2026-05-30:
+
+```text
+FLY_APP=snailmail-staging
+FLY_REGION=iad
+Release ID=8z4AyglQQDp4BTZ6x4qp4DaO1
+Deployed commit=0e1dfd4
+Image=registry.fly.io/snailmail-staging:deployment-01KSX7W2N1W1VE02TEA50D3TZM
+Process groups=api only
+Machine size=shared-cpu-1x:256MB
+```
+
+Secret configured by name only:
+
+```text
+SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TOKEN
+```
+
+Smoke command:
+
+```bash
+flyctl ssh console -a snailmail-staging --process-group api \
+  --command 'sh -lc "cd /app && SNAILMAIL_RUN_MIGRATIONS=false SNAILMAIL_FULFILLMENT_ENABLED=false SNAILMAIL_FULFILLMENT_LIVE_SENDS=false ./snailmail-admin fulfillment alerts webhook-smoke --confirm-alert-smoke"'
+```
+
+Smoke output:
+
+```text
+fulfillment_alert_webhook_smoke=true
+sink: webhook
+url_host: snailmail-staging.fly.dev
+token_configured: true
+timeout_seconds: 5
+```
+
+Receiver log evidence:
+
+```text
+fulfillment alert webhook received owner=platform-staging-smoke source=admin_smoke code=fulfillment_alert_webhook_smoke severity=info count=1 consecutive_runs=1
+```
+
+Security/guardrail checks:
+
+```text
+Unauthenticated POST to the staging target returned HTTP 401.
+SNAILMAIL_FULFILLMENT_ENABLED=false
+SNAILMAIL_FULFILLMENT_LIVE_SENDS=false
+SNAILMAIL_FULFILLMENT_WORKER_LOOP=false
+```
 
 ## Current Alert Surface
 
