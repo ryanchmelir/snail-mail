@@ -11,7 +11,8 @@ As of 2026-05-30, live sends are not approved. The recipient-canonicalization
 readiness audit is recorded in
 `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against `main` at
 `41801ad`; this checklist is the current gate state after return-address UX
-landed.
+landed. The exact-command preflight runbook for the current integrated baseline
+is `docs/fulfillment-live-send-preflight-runbook-2026-05-30.md`.
 
 Recipient validation and correction canonicalization is now satisfied for the
 recipient side of live-send readiness: approved normalized recipient addresses
@@ -24,9 +25,8 @@ Known blockers:
   API, but test mode proves request shape only.
 - Address validation foundation, Lob verification, app-layer gates, recipient
   TUI correction/approval, approved recipient correction canonicalization, and
-  return-address account validation UX exist, but address-validation cost
-  controls and the live-send operator run need final verification on the exact
-  release commit.
+  return-address account validation UX exist, but validation cost/usage
+  observability and exact-release preflight are not complete yet.
 - Alert delivery is structured logs only; routed alerts need either a real sink
   or an explicit written operational exception.
 - Principal/product approval for live mail has not been granted.
@@ -147,6 +147,10 @@ Run these before requesting final live-send approval:
 - [ ] Worker one-shot dry run with fake provider is green.
 - [ ] Admin list/detail/inspect-provider commands are verified in the target
   environment.
+
+Use `docs/fulfillment-live-send-preflight-runbook-2026-05-30.md` for the exact
+operator commands, stop conditions, and rollback posture. Passing that runbook
+does not approve live sending by itself.
 
 ## First Live-Send Plan
 

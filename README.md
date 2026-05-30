@@ -267,6 +267,10 @@ for the safe Lob test-mode submission runbook.
 See [`docs/fulfillment-live-send-readiness-checklist.md`](docs/fulfillment-live-send-readiness-checklist.md)
 for the gated checklist that must be completed before any live Lob send.
 
+See [`docs/fulfillment-live-send-preflight-runbook-2026-05-30.md`](docs/fulfillment-live-send-preflight-runbook-2026-05-30.md)
+for the exact operator preflight commands to run before requesting a controlled
+live-send pilot.
+
 See [`docs/fulfillment-worker-operations.md`](docs/fulfillment-worker-operations.md)
 for worker lease, retry, and `submission_unknown` recovery policy.
 

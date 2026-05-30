@@ -7,6 +7,10 @@
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` to document
   the fulfillment review of recipient canonicalization against `main` at
   `41801ad`.
+- Added `docs/fulfillment-live-send-preflight-runbook-2026-05-30.md` with the
+  exact operator commands for commit verification, Lob test-mode verification,
+  isolated fake-provider one-shot worker startup, target admin inspection, and
+  stop/rollback handling before any live-send pilot request.
 
 ### Changed
 

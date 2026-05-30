@@ -340,6 +340,12 @@ Slice 7A: fulfillment worker operations.
   validation/correction is wired into payment and fulfillment, routed alerting
   exists or receives an explicit exception, a one-shot pilot is scoped, and
   principal/product approval is recorded.
+- Added `docs/fulfillment-live-send-preflight-runbook-2026-05-30.md` for the
+  exact-command preflight against the current integrated baseline. The runbook
+  covers commit verification, Lob test-mode submit verification, an isolated
+  fake-provider one-shot worker startup, target admin list/detail/provider
+  inspection checks, and stop/rollback procedure while keeping
+  `SNAILMAIL_FULFILLMENT_LIVE_SENDS=false`.
 - Changed `cmd/snailmail-worker` to use the app worker orchestration instead of
   directly listing and submitting pending rows.
 
@@ -712,7 +718,8 @@ false promises:
   can create a synthetic Lob test-mode letter with a `test_...` key while
   rejecting live keys and avoiding storage/worker queues.
 - Live sends: not approved. The readiness checklist requires address
-  validation/correction product gating and explicit principal/product approval
+  validation cost/usage observability, exact-release preflight, alert routing
+  or an explicit operational exception, and explicit principal/product approval
   before live Lob mail can be submitted.
 - Address parsing: Lob address splitting is intentionally temporary and should
   be replaced by a dedicated address validation/correction slice.
