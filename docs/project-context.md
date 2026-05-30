@@ -515,6 +515,17 @@ Slice 7I: staging-like order/payment-attempt backfill dry-run report.
   reported 4 orders/attempts to create, 1 existing order/attempt, and 0 issues.
 - No `--apply` command was run, and no TUI/API/payment read model was flipped.
 
+Slice 7J: real staging order/payment-attempt backfill dry-run blocker.
+
+- Attempted to locate a real staging database target and staging
+  backup/snapshot ID for the order/attempt backfill dry-run.
+- Preserved the blocker report in
+  `docs/order-attempt-backfill-staging-dry-run-blocked-2026-05-30.md`.
+- The session had no staging database URL, no staging env file, no Fly apps, and
+  no Supabase projects available; the only discovered snail-mail env pointed at
+  local Postgres.
+- No `--apply` command was run, and no TUI/API/payment read model was flipped.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
