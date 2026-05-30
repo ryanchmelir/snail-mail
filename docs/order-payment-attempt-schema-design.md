@@ -1,8 +1,10 @@
 # Order And Payment Attempt Schema Design
 
-This is a design note for replacing the current beta retry model with an
-explicit order/payment-attempt boundary. It is not a migration plan to apply
-yet; no schema files should be added until the model is reviewed and aligned.
+This is the design note for replacing the current beta retry model with an
+explicit order/payment-attempt boundary. The schema foundation now exists in
+`migrations/0015_mail_orders_payment_attempts.sql`, but checkout runtime paths
+still use the legacy `payment_intents` model until the coordinator, webhooks,
+checkout links, and fulfillment paths are deliberately flipped.
 
 ## Why Split The Model
 
@@ -57,6 +59,9 @@ currency
 amount_cents
 artifact_hash
 page_count
+receipt_email
+return_name
+return_address_lines
 current_attempt_id
 paid_attempt_id
 created_at
@@ -191,21 +196,23 @@ tying fulfillment to a failed or superseded attempt while keeping auditability.
 - A paid order prevents every non-paid attempt from exposing checkout URLs or
   retry actions.
 
-Potential index constraints once migrations are approved:
+Implemented foundation constraints and indexes:
 
 ```text
 unique(user_id, idempotency_key) on mail_orders
+unique(user_id, letter_id, rendered_artifact_id) on mail_orders
 unique(order_id, attempt_number) on payment_attempts
 unique(user_id, idempotency_key) on payment_attempts
 unique(order_id) where payment_attempts.status = 'paid'
 unique(order_id) where payment_attempts.status in ('open', 'processing')
 unique(provider, provider_checkout_session_id) where provider_checkout_session_id <> ''
 unique(provider, provider_payment_intent_id) where provider_payment_intent_id <> ''
-unique(payment_attempt_id) on checkout_links
-unique(token_hash) on checkout_links
 ```
 
-These are sketches, not migration text.
+Checkout link, payment event, and fulfillment foreign keys remain legacy until
+the runtime flip/backfill slice. They should keep their existing
+`payment_intent_id` columns during transition and add new attempt/order
+references only when dual-write/backfill is implemented.
 
 ## Service Boundary Changes
 
@@ -262,9 +269,9 @@ These are sketches, not migration text.
   the schema exists.
 - Keep fulfillment retry/recovery independent from checkout retry semantics.
 
-## Migration Strategy To Align Later
+## Migration Strategy
 
-Do not implement this until the model is accepted.
+The foundation migration has completed step 1 only.
 
 1. Add `mail_orders` and `payment_attempts` alongside existing tables.
 2. Backfill one order per existing `(user_id, letter_id, rendered_artifact_id)`
@@ -283,21 +290,25 @@ Do not implement this until the model is accepted.
 9. Remove or archive legacy `payment_intents` only after webhook, TUI, API, and
    fulfillment paths no longer require it.
 
-## Open Questions For Alignment
+## Resolved Decisions
 
-- Table/domain name: `mail_orders`/`MailOrder` or a more product-specific
-  alternative?
-- Should `superseded` be a stored attempt status, a nullable
-  `superseded_by_attempt_id`, or both? This design recommends both because it
-  makes stale-link behavior auditable.
-- Should canceled user returns mark an attempt canceled immediately, or only
-  Stripe webhook/session expiration should do that? The current bridge still
-  treats return pages as non-authoritative.
-- Should `MailOrder.status` include fulfillment states, or should fulfillment
-  remain entirely in letter/submission read models? This design keeps payment
-  and fulfillment separate.
-- Where should receipt email, return address, and tax/shipping breakdown live
-  once those surfaces become real?
+- Use `MailOrder` and `PaymentAttempt` naming for now.
+- Store both `status = superseded` and `superseded_by_attempt_id` so stale-link
+  behavior is auditable.
+- Browser success/cancel return pages are non-authoritative. Stripe webhooks
+  and provider state remain authoritative.
+- `MailOrder.status` stays payment/business-order oriented, not
+  fulfillment-state oriented.
+- Receipt email belongs on the order snapshot.
+- Return address should become an account-level saved setting plus an immutable
+  order/letter snapshot at send time.
+- Refunds can begin as payment/order events later; no refund table is needed in
+  the first schema slice.
+
+## Remaining Questions
+
+- Where should tax, postage, discount, and shipping breakdowns live once pricing
+  moves beyond one total amount?
 - How long should unpaid orders remain retryable after all attempts expire?
-- Do we need an explicit refund attempt/event model before public scale, or can
-  refunds begin as order/payment events?
+- Should backfill preserve old `payment_intents.id` values as
+  `payment_attempts.id`, or map them through a legacy reference column?

@@ -371,6 +371,18 @@ Slice 7D: order/payment-attempt design.
   queueing.
 - Deferred migrations and runtime implementation until the model is aligned.
 
+Slice 7E: order/payment-attempt schema foundation.
+
+- Added `migrations/0015_mail_orders_payment_attempts.sql` with new
+  `mail_orders` and `payment_attempts` tables.
+- Added `domain.MailOrder` and `domain.PaymentAttempt` with validation for the
+  accepted naming and status model.
+- Added memory/Postgres storage methods plus shared store contract coverage for
+  order idempotency, attempt provider references, active/paid uniqueness,
+  superseded audit fields, and order payment rollup.
+- Kept checkout, webhook, TUI, and fulfillment runtime paths on legacy
+  `payment_intents`; no behavior has flipped to the new tables yet.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
@@ -408,8 +420,8 @@ false promises:
   orders. The TUI calls the app retry boundary only; provider and storage
   details stay outside the terminal layer. Retry history is now grouped into an
   app read model over payment rows. The explicit order and payment-attempt
-  model is drafted in `docs/order-payment-attempt-schema-design.md`, but
-  migrations are deliberately deferred pending alignment.
+  schema foundation exists, but runtime reads still use the legacy grouping
+  until backfill/dual-write is implemented.
 - Checkout URL UX: the TUI now presents first-party short URLs backed by
   token-specific Stripe return URLs, uses optional OSC 52 copy and OSC 8
   hyperlink enhancements, and keeps raw provider URLs behind an explicit
@@ -450,8 +462,8 @@ Current downstream role split:
 - Keep checkout orchestration focused on the bridge and retry attempt model;
   account/receipt history can consume the checkout attempt read model later
   without expanding `/pay/{token}` into a full website.
-- Align on the explicit order/payment-attempt schema before adding migrations
-  or hardening account/receipt history.
+- Backfill and dual-write the explicit order/payment-attempt schema before
+  hardening account/receipt history.
 - Keep extending TUI final-send/status surfaces through app read models only;
   do not add storage or provider calls to the TUI.
 - Add address validation/correction before payment or fulfillment.

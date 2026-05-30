@@ -206,6 +206,11 @@
 - Added `docs/order-payment-attempt-schema-design.md` as a design-only proposal
   for the future `MailOrder` plus `PaymentAttempt` boundary; no migrations were
   added in this slice.
+- Added `migrations/0015_mail_orders_payment_attempts.sql` with the initial
+  `mail_orders` and `payment_attempts` schema foundation.
+- Added `domain.MailOrder`, `domain.PaymentAttempt`, storage methods, memory
+  and Postgres implementations, and shared store contract tests for the new
+  schema foundation.
 - Added TUI payment status refresh/polling after checkout creation, including
   paid, processing, failed, canceled, and waiting copy.
 - Added TUI resume behavior for the latest open hosted Checkout when a known
