@@ -44,17 +44,17 @@ fulfillment enablement, or worker-loop command was executed in this slice.
 Use these exact values unless the owner reports a global name or org
 collision:
 
-- Fly org slug: `personal`
+- Fly org slug: `stamps.sh`
 - Fly app: `snailmail-staging`
 - Fly Managed Postgres cluster: `snailmail-staging-pg`
 - Primary region: `iad`
 - Public staging URL: `https://snailmail-staging.fly.dev`
 - Database secret name attached to the app: `SNAILMAIL_DATABASE_URL`
 
-Read-only discovery on 2026-05-30 returned the available Fly org slug
-`personal`. If the owner wants a different org, stop before provisioning and
-update `FLY_ORG`, `deploy/fly/staging/fly.toml`, and this document in the same
-change.
+The owner created the dedicated project org `stamps.sh` on 2026-05-30. Do not
+create production-bound resources in a personal Fly org. If this org slug is
+not available in the operator account, stop before provisioning and resolve Fly
+access with the owner.
 
 ## Checked-In Staging Files
 
@@ -127,7 +127,7 @@ at least one SSH Machine for that process group.
 Set the accepted staging values:
 
 ```bash
-export FLY_ORG="personal"
+export FLY_ORG="stamps.sh"
 export FLY_REGION="iad"
 export FLY_APP="snailmail-staging"
 export FLY_MPG_NAME="snailmail-staging-pg"
@@ -322,7 +322,7 @@ a read-only admin list command while keeping fulfillment disabled.
 Use these values in the Web Checkout staging dry-run handoff:
 
 ```text
-FLY_ORG=personal
+FLY_ORG=stamps.sh
 FLY_REGION=iad
 FLY_APP=snailmail-staging
 FLY_MPG_NAME=snailmail-staging-pg

@@ -8,7 +8,7 @@ future work can resume without reconstructing the whole conversation.
 - Working concept: an SSH TUI for sending real personal letters through
   USPS-compatible fulfillment.
 - Working positioning: "Real mail, sent like code."
-- Product/domain naming: `stamps.sh` is available and plausible, but not final.
+- Product/domain naming: `stamps.sh` is the settled product name.
 - Initial audience: developers attracted by novelty, taste, and terminal-native
   workflows; personal mail is the first real use case.
 - Business posture: novelty-first microbusiness. Optimize for delight,
@@ -725,9 +725,11 @@ Slice P4: full Fly staging architecture acceptance.
   compute plus Fly Managed Postgres.
 - Documented that DigitalOcean, external Postgres, Railway, Render, Supabase,
   VPS, and unmanaged Fly Postgres are not the launch path.
-- Locked the staging runbook to exact values: Fly org `personal`, app
+- Locked the staging runbook to exact values: Fly org `stamps.sh`, app
   `snailmail-staging`, Managed Postgres cluster `snailmail-staging-pg`, region
   `iad`, and database secret `SNAILMAIL_DATABASE_URL`.
+- The owner created the dedicated Fly org `stamps.sh`; production-bound Fly
+  resources should not be created in a personal Fly org.
 - Added the Web Checkout dry-run handoff values for cluster ID, backup ID,
   public base URL, database URL source, and admin command path.
 - Kept cost transparency while making the cheaper unmanaged Postgres option a

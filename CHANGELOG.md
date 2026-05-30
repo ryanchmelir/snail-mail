@@ -34,9 +34,11 @@
   context.
 - Updated platform staging docs to mark Option A, full Fly, as the accepted
   architecture and to prepare the owner-run provisioning values for Fly org
-  `personal`, app `snailmail-staging`, Managed Postgres cluster
+  `stamps.sh`, app `snailmail-staging`, Managed Postgres cluster
   `snailmail-staging-pg`, backup capture, health checks, and Web Checkout
   dry-run handoff.
+- Updated the Fly staging runbook to use the dedicated project org `stamps.sh`
+  instead of a personal Fly org before provisioning paid resources.
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` to document
   the fulfillment review of recipient canonicalization against `main` at
   `41801ad`.
