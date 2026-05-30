@@ -11,8 +11,9 @@ when the focused object can actually perform them.
   current focus only.
 - Printable characters belong to focused text fields. Global one-letter
   commands win only when no editable field has focus.
-- `enter` activates or advances. `tab` moves focus. `ctrl+s` saves. These
-  meanings should not drift by screen.
+- `tab` moves forward through Write fields and steps. `enter` activates a
+  visible selection/action or inserts a newline. `ctrl+s` saves. These meanings
+  should not drift by screen.
 - Payment is contextual to a draft, order, or payment attempt. It is not a
   global cart.
 - Details stay in their product area. Account order detail stays in Account;
@@ -54,8 +55,8 @@ Field consumption rules:
 - When a text input or textarea is focused, printable characters are field
   input. This includes `a`, `c`, `w`, `q`, `p`, `e`, `u`, and `s`.
 - Global navigation wins while editing only for non-printable control keys:
-  `ctrl+c`, `esc`, `tab`, `shift+tab`, `ctrl+n`, `ctrl+p`, and valid save
-  chords such as `ctrl+s`.
+  `ctrl+c`, `esc`, `tab`, `shift+tab`, `ctrl+p`, and valid save chords such as
+  `ctrl+s`.
 - Bare one-letter actions such as `w`, `a`, `p`, `u`, or `e` are never allowed
   to steal focus from an active text field.
 
@@ -84,7 +85,7 @@ navigation:
 
 | State | Top/Nav Treatment | Footer Treatment |
 | --- | --- | --- |
-| Editing or reviewing a draft with no payment attempt | Write and Account only | `enter review` or `enter payment` when the draft is complete and focused on the relevant review step. |
+| Editing or reviewing a draft with no payment attempt | Write and Account only | `tab review` from Preview, then `enter payment` from the focused Review action. |
 | Current draft has an active unpaid payment attempt | Show a contextual `p payment` affordance if no field is editing | `p continue payment`, plus copy/refresh actions on the payment surface. |
 | Account dashboard or saved recipient focus | No payment nav | No payment action. |
 | Account unpaid order focus | No global checkout nav | `p continue payment`. |
@@ -125,30 +126,58 @@ Primary Write progression:
 
 Primary next action:
 
-- `enter` is the primary action for single-line fields, list items, review
-  approval, and focused buttons/actions.
-- `ctrl+n` is the explicit "next step" chord for multiline editors or places
-  where `enter` inserts content.
-- `tab` moves focus between fields or sections. It can move to the next field
-  inside the same step, but it should not submit payment, confirm review, or
-  perform a destructive action.
+- `tab` is the only visible generic "next field / next step" key in Write.
+  It moves sender name -> return address when needed -> receipt -> recipient
+  name -> recipient address -> letter -> preview. It does not submit payment.
+- `enter` activates a visibly focused action, uses a selected list item, or
+  inserts a newline in multiline fields. It is not generic next-page behavior.
+- `ctrl+n` is not a Write progression key. Do not keep hidden `ctrl+n`
+  compatibility for ordinary compose, preview, or review progression.
 - `ctrl+s` means save. It may save/update a recipient, save a draft, or save a
   future setting. It must not mean generic progress, review, confirm, pay, or
   send.
+- `esc` means back. Write footers should not advertise `shift+tab` as a second
+  way to go back.
 
 Allowed key meanings by workflow:
 
 | Context | `enter` | `tab` | `ctrl+n` | `ctrl+s` |
 | --- | --- | --- | --- | --- |
-| Welcome | Start Write | No-op or next focus if introduced | Start Write | No save action unless a draft exists. |
-| Sender name/profile/email | Advance to next sender field or Recipient after final sender field | Move sender field focus | Move to next step | Save draft or sender profile only when the focused state supports it. |
-| Recipient name/address | Advance field or continue to body | Move between manual recipient fields | Move to next step | Save/update recipient when complete and identified. |
-| Saved-recipient picker | Use selected recipient | Move focus out of picker | Move to next step only after applying or leaving picker | No picker save action. |
-| Letter body | Insert newline | Move focus/toolbar if present | Preview | Save draft. |
-| Preview | Open Review when complete | Move preview controls if present | Open Review when complete | Save draft/artifact only, not review. |
-| Review | Confirm and create/open payment | Move between review actions | Confirm only if explicitly shown | Save draft/artifact only, not payment. |
+| Welcome | Start Write because the start action is focused | No generic field movement before compose fields | No-op | No save action unless a draft exists. |
+| Sender name/profile/email | Text input behavior only | Move to next sender field or Recipient after final sender field | No-op | Save draft or sender profile only when the focused state supports it. |
+| Recipient name/address | Newline only in multiline address; otherwise text input behavior | Move name -> address -> letter | No-op | Save/update recipient when complete and identified. |
+| Saved-recipient picker | Use selected recipient | Return to manual address field | No-op | No picker save action. |
+| Letter body | Insert newline | Preview | No-op | Save draft. |
+| Preview | Select/apply only when a visible preview action owns `enter`; otherwise no-op | Review only when checks allow it, or sender profile when required | No-op | Save draft/artifact only, not review. |
+| Review | Create/open payment because the payment action is focused | No generic field movement unless review controls are introduced | No-op | Save draft/artifact only, not payment. |
 | Payment | Open/copy/refresh focused payment action | Move payment controls if present | No generic next | No save action unless saving receipt preferences exists. |
 | Confirmation | Close or return to Account, depending focused action | Move available actions | No generic next | No save action. |
+
+Sender profile copy:
+
+- Treat sender name, return address, and optional receipt email as one saved
+  sender profile.
+- `ctrl+s save profile` saves that profile only. It does not imply the address
+  has been checked.
+- `ctrl+v check address` runs the return-address check.
+- `ctrl+y use address` accepts a suggested checked return address.
+
+Saved-recipient address-check persistence:
+
+- Recipient compose should reuse approved address validations through contact
+  metadata exposed by `domain.Contact` and `ContactService`.
+- When a saved recipient is used, keep the source contact ID. If the user checks
+  and approves that same recipient in Preview, attach the approved validation
+  with `ContactService.AttachApprovedAddressValidation(ctx, userID, contactID,
+  validationID)` and refresh contacts.
+- If approval canonicalizes the saved recipient, update the selected contact
+  through `ContactService.SaveContact` with `AddressValidationID` only when the
+  approved validation still corresponds to the original source contact.
+- Future uses rely on `ContactService.ListContacts` plus
+  `AddressValidationService.ReviewSavedRecipientValidation`; passive reuse must
+  not call the provider.
+- Manual edits to a recipient clear the source contact ID and validation state,
+  so the TUI cannot attach validation metadata to the wrong contact.
 
 ## Focus Model
 
@@ -167,8 +196,10 @@ Focus rules:
   users can save/check it without leaving the draft. Account Settings remains
   the permanent management home.
 - On entering Account, focus starts on the Account dashboard.
-- `tab` and `shift+tab` move between fields or sibling sections.
-- `left`/`right` may mirror `shift+tab`/`tab` for section movement on
+- `tab` moves forward between fields or sibling sections. `esc` moves back in
+  Write. Account and other non-editing surfaces may still use `shift+tab` for
+  reverse section movement when visible.
+- `left`/`right` may mirror section movement on
   non-editing screens. Recipient compose is the exception where right enters
   the visible saved-recipient picker and left returns to the manual form.
 - `up`/`down` move within a focused list or scroll a focused preview. They do
@@ -181,11 +212,11 @@ Saved-recipient focus:
 
 - Recipient compose may show saved recipients, but the saved-recipient picker
   is not actionable until focus intentionally moves into it.
-- The recipient name field starts with field focus. `enter` advances to the
-  address field; it does not apply a saved recipient.
-- `tab` and `shift+tab` stay within the manual recipient form. Right arrow
-  enters the saved-recipient picker when contacts exist; left arrow or `esc`
-  returns to the field that opened it.
+- The recipient name field starts with field focus. `enter` does not advance
+  fields and does not apply a saved recipient.
+- `tab` moves name -> address -> letter. Right arrow enters the
+  saved-recipient picker when contacts exist; left arrow or `esc` returns to
+  the field that opened it.
 - Moving focus into the saved-recipient picker should be visible in the
   breadcrumb, panel title, selection marker, and footer.
 - While the picker has focus, `up`/`down` select recipients and `enter` uses
@@ -281,9 +312,10 @@ Local/unauthenticated sessions:
 3. Add an explicit saved-recipient picker focus in recipient compose. Saved
    recipients remain visible, but `enter` only applies one after the user moves
    focus into the picker.
-4. Normalize Write progression: `enter` activates/advances, `ctrl+n` advances
-   from multiline editors, and `ctrl+s` is save-only. Move current
-   review/payment progression off `ctrl+s`.
+4. Normalize Write progression: `tab` is the only ordinary next field/step key,
+   `enter` activates focused actions or inserts newlines, `esc` goes back, and
+   `ctrl+s` is save-only. Remove hidden `ctrl+n` and hidden `enter`
+   progression aliases from ordinary Write fields, Preview, and Review.
 5. Rebuild Account footer actions from focused section state so payment actions
    appear only on unpaid/retryable order focus and never on saved recipients,
    paid orders, or dashboard.

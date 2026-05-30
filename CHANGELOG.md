@@ -68,6 +68,10 @@
 - Quieted normal Write/customer copy so the welcome surface describes the
   current `letter` instead of exposing draft/autosave language, and local
   preview/review/payment footers no longer repeat the global quit shortcut.
+- Simplified the visible Write keymap around `tab` for forward progression,
+  `esc` for back, `enter` for activation/newlines, and `ctrl+s` for saving.
+  Saved recipients now reuse approved address checks through the app read model
+  and show checked state when the approved address still matches.
 
 ## 2026-05-29
 

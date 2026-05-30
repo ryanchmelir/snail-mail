@@ -751,10 +751,20 @@ false promises:
 - Saved recipients: recipient compose can save the current recipient via
   `ContactService.SaveFromDraft`, Account shows the durable address book, and
   saved recipients can be used from compose only after the user explicitly
-  moves right into the saved-recipient picker, or reused from Account. `tab`
-  stays within the manual recipient fields, and left/esc returns from the
-  picker to the form without applying anything. There is visible list windowing
-  for over-capacity address books. Repeated saves of the same
+	  moves right into the saved-recipient picker, or reused from Account. `tab`
+	  now moves the manual Write flow forward from recipient name to address to
+	  letter, while right enters the picker and left/esc returns from the picker to
+	  the form without applying anything. Approved address checks are reused through
+	  durable contact validation metadata, and saved recipients show `checked`
+	  when the approved address still matches. If approval happens after selecting
+	  a saved recipient, the TUI keeps the source contact ID, calls
+	  `ContactService.AttachApprovedAddressValidation`, refreshes contacts, and
+	  reuses that checked state without passive provider calls. If approval
+	  canonicalizes the recipient, the selected contact is updated through
+	  `ContactService.SaveContact` with `AddressValidationID` only when the
+	  validation still corresponds to the original source contact. There is
+	  visible list windowing for
+  over-capacity address books. Repeated saves of the same
   normalized recipient are treated as already saved in the TUI. Account can edit
   a selected recipient through `ContactService.SaveContact` with the
   existing contact ID. Delete is intentionally not wired yet because there is no
@@ -777,25 +787,31 @@ false promises:
   work.
 - Navigation/keymap direction: use `docs/tui-navigation-keymap-contract.md` as
   the source of truth before adding more TUI keybindings. The accepted model is
-  fewer global controls, explicit focus states, `enter` for activation/progress,
-  `tab` for focus movement, and `ctrl+s` for save only. The first
+  fewer global controls, explicit focus states, `tab` for Write progression,
+  `enter` for visible activation or multiline newlines, and `ctrl+s` for save
+  only. The first
   implementation slice added a shared TUI action model used by both key
   dispatch and footer rendering. The next slice added explicit saved-recipient
-  picker focus and moved preview/review progression to `enter`/`ctrl+n` so
-  `ctrl+s` no longer advances payment flow. The follow-up slice tightened
+  picker focus so `enter` applies a recipient only after intentional picker
+  focus. The follow-up slice tightened
   Sender back navigation, removed `tab` as the letter-body preview command, and
   dropped the noisy payment-screen `enter close` footer action. Account-origin
   payment surfaces now use `esc account` and return to Account instead of
-  Review. Recipient compose now keeps `tab` on manual fields and uses
+  Review. Write progression now advertises `tab` as the single forward key,
+  `esc` as the back key, `enter` only for focused activation or multiline
+  newlines, and `ctrl+s` only for save actions. Recipient compose uses
   right/left for the saved-recipient picker boundary. Sender compose now
   promotes the saved sender profile/return-address check inside `write /
   sender` when needed and keeps the Write breadcrumb focused on the current
-  step. The planned Account navigation polish now uses one active Account
-  focus at a time: menu selection, address-book list, recent-mail list, or one
-  detail view. Account footers stay local and hide repeated global `w write` /
+  step. The planned Account navigation polish now uses one active Account focus
+  at a time: menu selection, address-book list, recent-mail list, or one detail
+  view. Account footers stay local and hide repeated global `w write` /
   `q quit` labels while preserving those shortcuts. Preview, review, and
   payment footers now follow the same rule for `q quit`: it remains a hidden
-  non-editing shortcut, not local footer copy.
+  non-editing shortcut, not local footer copy. The latest Write keymap cleanup
+  removes hidden `ctrl+n`/`enter` progression aliases from ordinary compose
+  fields, Preview, and Review; `tab` is now the forward Write key, `esc` is
+  back, `enter` selects or inserts newlines, and `ctrl+s` saves.
 - Address validation: fake and Lob provider adapters, persisted snapshots,
   app-layer checkout/fulfillment gates, recipient TUI validation/approval,
   approved correction canonicalization, return-address account
