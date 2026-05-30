@@ -12,7 +12,9 @@ readiness audit is recorded in
 `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against `main` at
 `41801ad`; this checklist is the current gate state after return-address UX
 landed. The exact-command preflight runbook for the current integrated baseline
-is `docs/fulfillment-live-send-preflight-runbook-2026-05-30.md`.
+is `docs/fulfillment-live-send-preflight-runbook-2026-05-30.md`. The
+fake-provider paid-letter preflight plan for staging is
+`docs/fulfillment-fake-provider-paid-letter-preflight-plan-2026-05-30.md`.
 
 Recipient validation and correction canonicalization is now satisfied for the
 recipient side of live-send readiness: approved normalized recipient addresses
@@ -32,10 +34,15 @@ Known blockers:
 - Staging routed alert delivery is smoke-verified through the integrated
   Platform path. The evidence is recorded in
   `docs/fulfillment-staging-alert-routing-smoke-2026-05-30.md`.
+- Staging paid-state through Stripe webhooks is proven in
+  `docs/staging-stripe-checkout-webhook-proof-success-2026-05-30.md`; this is
+  now a prerequisite for fake-provider paid-letter fulfillment preflight, not a
+  live-send approval.
 - Remaining blockers are exact-release preflight execution, exact-release
-  payment/artifact/admin verification, production Lob account/webhook/secret
-  review, central log retention posture, and explicit principal/product
-  approval for real physical mail.
+  fake-provider paid-letter preflight execution, exact-release payment/artifact
+  admin detail, production Lob account/webhook/secret review, central log
+  retention posture, and explicit principal/product approval for real physical
+  mail.
 - Principal/product approval for live mail has not been granted.
 
 ## Non-Negotiable Gates
@@ -85,6 +92,8 @@ checked off.
 
 ### Payment And Artifact Integrity
 
+- [x] Staging paid-state through Stripe webhooks is proven as a prerequisite for
+  fulfillment preflight.
 - [ ] The submitted PDF artifact is exactly the artifact approved before
   payment.
 - [ ] The payment attempt/order selected for fulfillment is paid and not
@@ -93,6 +102,9 @@ checked off.
   fulfillment submissions for the same letter.
 - [ ] Operator detail output can show the paid order/payment attempt and
   rendered artifact used for the fulfillment submission.
+- [ ] Exact-release fake-provider paid-letter preflight is executed after the
+  target paid order, rendered artifact, and fulfillment submission are tied
+  together by read-only admin evidence.
 
 ### Fulfillment Worker Safety
 
@@ -158,6 +170,8 @@ Run these before requesting final live-send approval:
 - [ ] Lob test-mode fulfillment verification succeeds on the exact commit.
 - [ ] Address validation tests and smoke checks pass on the exact commit.
 - [ ] Worker one-shot dry run with fake provider is green.
+- [ ] Fake-provider paid-letter one-shot preflight is green when a single safe
+  staging target row exists.
 - [ ] Admin list/detail/inspect-provider commands are verified in the target
   environment.
 

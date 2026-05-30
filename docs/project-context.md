@@ -1065,10 +1065,16 @@ false promises:
 - Lob verification: `cmd/snailmail-admin fulfillment lob verify-test-submit`
   can create a synthetic Lob test-mode letter with a `test_...` key while
   rejecting live keys and avoiding storage/worker queues.
+- Fulfillment preflight: staging Stripe webhook paid-state is proven and is now
+  the prerequisite for the fake-provider paid-letter preflight plan in
+  `docs/fulfillment-fake-provider-paid-letter-preflight-plan-2026-05-30.md`.
+  The fake one-shot worker run remains blocked until exact-release read-only
+  evidence ties the paid order, paid attempt, rendered artifact, and single
+  pending fake fulfillment submission together.
 - Live sends: not approved. The readiness checklist requires address
-  validation cost/usage observability, exact-release preflight, alert routing
-  or an explicit operational exception, and explicit principal/product approval
-  before live Lob mail can be submitted.
+  validation cost/usage observability, exact-release preflight, fake-provider
+  paid-letter preflight, alert routing or an explicit operational exception,
+  and explicit principal/product approval before live Lob mail can be submitted.
 - Address parsing: Lob address splitting is intentionally temporary and should
   be replaced by a dedicated address validation/correction slice.
 
