@@ -12,8 +12,8 @@ contacts persist across reconnects.
 3. Expect the menu to contain `overview`, `address book`, `recent mail`,
    `access`, and `settings`.
 4. Expect the overview content to show identity/access state, saved-recipient
-   count, recent-mail count, and invite/preferences as unavailable until account
-   read models exist.
+   count, recent-mail count, and settings as unavailable until account read
+   models exist.
 5. Press up/down or `tab`/`shift+tab`.
 6. Expect only the Account menu selection to move. The content area should
    change to match the selected section, but saved-recipient and recent-mail rows

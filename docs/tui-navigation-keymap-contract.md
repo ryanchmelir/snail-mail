@@ -238,7 +238,7 @@ Account sections:
 | Address book | Saved recipients, visible reuse/edit path | `up/down` select, `enter` opens recipient detail, `u` uses in Write, `e` edits in Write. |
 | Recent mail | Orders/payment/mail status | `up/down` select, `enter` opens order detail, `p` only for relevant payment actions. |
 | Selected detail | Focused order or recipient detail | Entered from a list. `esc` returns to parent list. |
-| Invite/preferences | Future account settings | Show unavailable only until app read models exist. Do not fake state in TUI. |
+| Access/preferences | Future account settings | Show unavailable only until app read models exist. Do not fake state in TUI. |
 
 Account key meanings:
 

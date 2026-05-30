@@ -2076,7 +2076,7 @@ func (m *Model) accountDashboardText() string {
 	lines := []string{
 		m.kv("identity", m.accountLabel()),
 		m.kv("access", "SSH account"),
-		m.kv("invites", "not available"),
+		m.kv("settings", "not available"),
 		m.kv("saved recipients", fmt.Sprintf("%d", len(m.accountContacts))),
 		m.kv("recent mail", fmt.Sprintf("%d", len(m.accountPayments))),
 		m.kv("autosave", m.valueOr(m.autosaveStatus, "idle")),
@@ -2211,9 +2211,9 @@ func (m *Model) accountAccessText() string {
 		lipgloss.Left,
 		m.kv("identity", m.accountLabel()),
 		m.kv("access", "SSH account"),
-		m.kv("invites", "not available"),
+		m.kv("settings", "not available"),
 		"",
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Invite and access controls need an account read model before they can be edited here."),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Access controls and settings need an account read model before they can be edited here."),
 	)
 }
 

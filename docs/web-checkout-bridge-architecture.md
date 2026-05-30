@@ -425,7 +425,7 @@ Phase 2: Account companion.
 - Account history.
 - Receipts.
 - Saved addresses.
-- Invite management.
+- Access-code administration, only if operators keep local access controls.
 - SSH key management and revocation.
 - Magic-link or terminal-issued web session bootstrap.
 
@@ -435,7 +435,7 @@ Phase 3: Public website.
 - Pricing.
 - FAQ.
 - Docs/help.
-- Invite request or waitlist.
+- Public getting-started flow.
 
 The website should support the terminal product. It should not replace the
 terminal as the flagship experience.
@@ -561,7 +561,7 @@ Slice H: account companion.
 - Terminal-issued web session bootstrap.
 - Order history and receipt pages.
 - Saved addresses and return address management.
-- Invite administration.
+- Access-code administration, only if operators keep local access controls.
 
 Slice H should wait until the explicit order/payment-attempt model is aligned
 or consciously deferred; otherwise account history and receipts will harden the
