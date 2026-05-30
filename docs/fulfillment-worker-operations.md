@@ -4,6 +4,47 @@ This note defines the first operational policy for `cmd/snailmail-worker`.
 Fulfillment still runs through `app.FulfillmentService` and provider adapters;
 the worker is only a claimant and scheduler.
 
+## Worker Cadence
+
+`cmd/snailmail-worker` preserves one-shot mode by default. A one-shot run opens
+the configured store, validates provider submit config, processes one batch,
+logs the outcome, and exits:
+
+```bash
+SNAILMAIL_FULFILLMENT_ENABLED=true go run ./cmd/snailmail-worker
+```
+
+Loop mode is opt-in:
+
+```bash
+SNAILMAIL_FULFILLMENT_ENABLED=true \
+SNAILMAIL_FULFILLMENT_WORKER_LOOP=true \
+go run ./cmd/snailmail-worker
+```
+
+Loop mode runs a worker pass immediately, then waits between passes until the
+process receives `SIGINT`, `SIGTERM`, or its context is canceled. Shutdown is
+graceful: the worker finishes the current `RunOnce` call, returns from the wait,
+logs the loop stop summary, and exits.
+
+Loop defaults:
+
+```text
+SNAILMAIL_FULFILLMENT_WORKER_LOOP=false
+SNAILMAIL_FULFILLMENT_WORKER_LOOP_INTERVAL_SECONDS=60
+SNAILMAIL_FULFILLMENT_WORKER_LOOP_JITTER_SECONDS=0
+SNAILMAIL_FULFILLMENT_WORKER_LOOP_ERROR_BASE_SECONDS=60
+SNAILMAIL_FULFILLMENT_WORKER_LOOP_ERROR_MAX_SECONDS=300
+SNAILMAIL_FULFILLMENT_ALERT_SUBMIT_ERROR_RUNS=3
+```
+
+Successful or empty runs wait `SNAILMAIL_FULFILLMENT_WORKER_LOOP_INTERVAL_SECONDS`
+plus optional jitter before the next pass. Worker-run errors wait with
+exponential process-level backoff starting at
+`SNAILMAIL_FULFILLMENT_WORKER_LOOP_ERROR_BASE_SECONDS` and capped at
+`SNAILMAIL_FULFILLMENT_WORKER_LOOP_ERROR_MAX_SECONDS`. This process-level
+backoff is separate from per-submission retry scheduling.
+
 ## Lease Policy
 
 - Before claiming rows, a worker validates provider submit config when the
@@ -103,6 +144,12 @@ admin confirmation flags described above.
 with owner, started/finished timestamps, duration, result counters, and any
 fatal error string.
 
+`FulfillmentAlertSink` is the alert delivery boundary. The first sink is
+structured log delivery in `cmd/snailmail-worker`; later sinks can implement
+Slack, PagerDuty, or email delivery without changing provider adapters or TUI
+code. Alert records include source, owner, code, severity, count,
+consecutive-run count when relevant, timestamps, and message.
+
 The worker result counters include:
 
 - `claimed`, `submitted`, `retry_scheduled`, `unknown`, `failed`, and `skipped`
@@ -112,7 +159,8 @@ The worker result counters include:
   reached a clean submitted state
 
 `cmd/snailmail-worker` logs these fields in a stable key/value-shaped line.
-It also logs alert lines with `code`, `severity`, `count`, and `message`.
+It also logs alert lines with stable key/value-shaped `source`, `owner`,
+`code`, `severity`, `count`, `consecutive_runs`, timestamps, and `message`.
 
 Alert routing policy:
 
@@ -120,12 +168,32 @@ Alert routing policy:
   or manually remediate the row.
 - Page on `fulfillment_submission_unknown`; provider reconciliation is required
   before retry.
-- Warn on repeated `fulfillment_submit_errors`; watch for provider/config
+- Warn on per-run `fulfillment_submit_errors`; watch for provider/config
   degradation before rows exhaust retries.
-- Warn on repeated `fulfillment_lease_conflicts`; this can indicate worker
+- Page on `fulfillment_repeated_submit_errors` when
+  `SNAILMAIL_FULFILLMENT_ALERT_SUBMIT_ERROR_RUNS` consecutive loop passes have
+  submit errors.
+- Warn on `fulfillment_lease_conflicts`; this can indicate worker
   contention or expired leases.
 - Page on `fulfillment_worker_error`; the worker run failed before completing
-  normal processing.
+  normal processing. In loop mode the process backs off and retries unless it
+  is shutting down.
+
+Operator alert runbook:
+
+1. For `fulfillment_retry_exhausted`, run `fulfillment submissions detail`,
+   then `fulfillment submissions inspect-provider`; release only after the
+   repeated failure cause is fixed and no provider mailpiece exists.
+2. For `fulfillment_submission_unknown`, run provider inspection first. Do not
+   retry until reconciliation proves no provider mailpiece exists.
+3. For `fulfillment_repeated_submit_errors`, inspect recent worker logs for
+   provider/config errors, then list `pending` and `retry_exhausted`
+   submissions to confirm whether rows are backing up.
+4. For `fulfillment_worker_error`, inspect the error string. Configuration and
+   live-send guard failures should be fixed before restarting or leaving loop
+   mode active.
+5. For `fulfillment_lease_conflicts`, confirm worker count, lease duration,
+   database latency, and whether workers are being restarted mid-submit.
 
 ## Live Send Safety
 

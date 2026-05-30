@@ -113,6 +113,14 @@ To run one fulfillment worker pass locally:
 SNAILMAIL_FULFILLMENT_ENABLED=true go run ./cmd/snailmail-worker
 ```
 
+To run the same worker as an always-on loop:
+
+```bash
+SNAILMAIL_FULFILLMENT_ENABLED=true \
+SNAILMAIL_FULFILLMENT_WORKER_LOOP=true \
+go run ./cmd/snailmail-worker
+```
+
 Fulfillment defaults to the fake provider. Lob test-mode submission requires
 `SNAILMAIL_FULFILLMENT_PROVIDER=lob`, `LOB_API_KEY`, `SNAILMAIL_RETURN_NAME`,
 and `SNAILMAIL_RETURN_ADDRESS`. Live Lob keys are blocked unless
@@ -121,7 +129,10 @@ pending submissions with storage-backed leases, schedules retryable pending
 errors with exponential backoff, and treats `submission_unknown` as
 provider-reconciliation-first rather than automatically retrying. The app layer
 has a manual unknown-recovery boundary and `snailmail-admin` exposes the
-operator command after provider reconciliation.
+operator command after provider reconciliation. Loop mode uses
+`SNAILMAIL_FULFILLMENT_WORKER_LOOP_INTERVAL_SECONDS`, optional loop jitter,
+worker-error backoff, and structured fulfillment alert log lines for unknown
+submissions, retry exhaustion, worker errors, and repeated submit failures.
 
 To list and recover unknown fulfillment submissions:
 
@@ -194,6 +205,13 @@ Optional environment variables:
 - `SNAILMAIL_FULFILLMENT_RETRY_MAX_SECONDS` (default `3600`)
 - `SNAILMAIL_FULFILLMENT_RETRY_MAX_ATTEMPTS` (default `6`; exhausted retries
   move to operator review instead of terminal failure)
+- `SNAILMAIL_FULFILLMENT_WORKER_LOOP` (default `false`; keeps one-shot mode
+  unless explicitly enabled)
+- `SNAILMAIL_FULFILLMENT_WORKER_LOOP_INTERVAL_SECONDS` (default `60`)
+- `SNAILMAIL_FULFILLMENT_WORKER_LOOP_JITTER_SECONDS` (default `0`)
+- `SNAILMAIL_FULFILLMENT_WORKER_LOOP_ERROR_BASE_SECONDS` (default `60`)
+- `SNAILMAIL_FULFILLMENT_WORKER_LOOP_ERROR_MAX_SECONDS` (default `300`)
+- `SNAILMAIL_FULFILLMENT_ALERT_SUBMIT_ERROR_RUNS` (default `3`)
 - `LOB_API_KEY` (required when `SNAILMAIL_FULFILLMENT_PROVIDER=lob`)
 - `LOB_API_BASE_URL` (optional; defaults to Lob's production API and is useful
   for local tests)
@@ -205,8 +223,7 @@ The server stores an SSH host key at `.ssh/snailmail_ed25519` (created by Wish o
 
 ## Next slices (suggested)
 
-- Worker loop cadence and alert delivery integration for always-on fulfillment
-  workers
+- Delivered Slack/PagerDuty/email alert sinks for fulfillment worker alerts
 - Save recipients from compose into contacts and add full receipt/order views
 - Fulfillment queue/submission commands surfaced through app services
 - Address validation and correction before fulfillment

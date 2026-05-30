@@ -53,6 +53,18 @@ type FulfillmentWorkerRunObservation struct {
 	Alerts     []FulfillmentWorkerAlert
 }
 
+type FulfillmentAlertRecord struct {
+	Owner           string
+	Source          string
+	Code            string
+	Severity        string
+	Count           int
+	ConsecutiveRuns int
+	Message         string
+	StartedAt       time.Time
+	FinishedAt      time.Time
+}
+
 type FulfillmentWorkerObserver interface {
 	ObserveFulfillmentWorkerRun(ctx context.Context, observation FulfillmentWorkerRunObservation)
 }
@@ -63,6 +75,48 @@ func (f FulfillmentWorkerObserverFunc) ObserveFulfillmentWorkerRun(ctx context.C
 	if f != nil {
 		f(ctx, observation)
 	}
+}
+
+type FulfillmentAlertSink interface {
+	DeliverFulfillmentAlert(ctx context.Context, alert FulfillmentAlertRecord) error
+}
+
+type FulfillmentAlertSinkFunc func(ctx context.Context, alert FulfillmentAlertRecord) error
+
+func (f FulfillmentAlertSinkFunc) DeliverFulfillmentAlert(ctx context.Context, alert FulfillmentAlertRecord) error {
+	if f == nil {
+		return nil
+	}
+	return f(ctx, alert)
+}
+
+type FulfillmentAlertSinkObserver struct {
+	Sink FulfillmentAlertSink
+}
+
+func (o FulfillmentAlertSinkObserver) ObserveFulfillmentWorkerRun(ctx context.Context, observation FulfillmentWorkerRunObservation) {
+	_ = o.DeliverObservationAlerts(ctx, observation)
+}
+
+func (o FulfillmentAlertSinkObserver) DeliverObservationAlerts(ctx context.Context, observation FulfillmentWorkerRunObservation) error {
+	if o.Sink == nil || len(observation.Alerts) == 0 {
+		return nil
+	}
+	var deliverErr error
+	for _, alert := range observation.Alerts {
+		record := FulfillmentAlertRecord{
+			Owner:      observation.Owner,
+			Source:     "worker_run",
+			Code:       alert.Code,
+			Severity:   alert.Severity,
+			Count:      alert.Count,
+			Message:    alert.Message,
+			StartedAt:  observation.StartedAt,
+			FinishedAt: observation.FinishedAt,
+		}
+		deliverErr = errors.Join(deliverErr, o.Sink.DeliverFulfillmentAlert(ctx, record))
+	}
+	return deliverErr
 }
 
 type FulfillmentWorker struct {

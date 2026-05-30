@@ -149,6 +149,14 @@
   routing through worker observations/logs.
 - Added `cmd/snailmail-admin fulfillment submissions release-retry` for
   operator-reviewed retry release after the repeated failure cause is fixed.
+- Added opt-in fulfillment worker loop mode with configurable cadence,
+  jitter, worker-error backoff, and graceful signal shutdown while preserving
+  the default one-shot worker mode.
+- Added `FulfillmentAlertSink` and structured alert records so worker
+  observations can be delivered to logs now and Slack/PagerDuty/email sinks
+  later.
+- Added loop-level `fulfillment_repeated_submit_errors` alerting after a
+  configurable number of consecutive submit-error runs.
 - Added `migrations/0014_fulfillment_retry_exhausted_active_index.sql` so
   retry-exhausted rows remain active for per-letter uniqueness.
 - Added `docs/fulfillment-worker-operations.md` to define lease behavior,
@@ -209,6 +217,11 @@
 - Added `docs/order-payment-attempt-schema-design.md` as a design-only proposal
   for the future `MailOrder` plus `PaymentAttempt` boundary; no migrations were
   added in this slice.
+- Added `migrations/0015_mail_orders_payment_attempts.sql` with the initial
+  `mail_orders` and `payment_attempts` schema foundation.
+- Added `domain.MailOrder`, `domain.PaymentAttempt`, storage methods, memory
+  and Postgres implementations, and shared store contract tests for the new
+  schema foundation.
 - Added TUI payment status refresh/polling after checkout creation, including
   paid, processing, failed, canceled, and waiting copy.
 - Added TUI resume behavior for the latest open hosted Checkout when a known

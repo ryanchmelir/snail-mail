@@ -579,6 +579,220 @@ func Run(t *testing.T, factory Factory) {
 		}
 	})
 
+	t.Run("mail order and payment attempt lifecycle", func(t *testing.T) {
+		store := factory(t)
+		ctx := context.Background()
+
+		user, err := store.CreateUser(ctx)
+		if err != nil {
+			t.Fatalf("create user: %v", err)
+		}
+
+		letter := domain.NewLetterDraft("Ada", "Grace", domain.NewAddress("123 Main St"), "Hello from order attempts")
+		letter.UserID = user.ID
+		letter, err = store.SaveLetter(ctx, letter)
+		if err != nil {
+			t.Fatalf("save letter: %v", err)
+		}
+
+		pdf := render.RenderPDFLetter(letter, render.PDFOptions{})
+		artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedArtifact(
+			letter,
+			pdf.Format,
+			pdf.ContentHash,
+			pdf.PageCount,
+			pdf.Content,
+			render.PreviewLines(pdf, 6),
+		))
+		if err != nil {
+			t.Fatalf("create artifact: %v", err)
+		}
+
+		order := domain.NewMailOrder(user.ID, letter.ID, artifact.ID, "order-"+artifact.ContentHash)
+		order.Currency = "USD"
+		order.AmountCents = 299
+		order.ArtifactHash = artifact.ContentHash
+		order.PageCount = artifact.PageCount
+		order.ReceiptEmail = "ada@example.test"
+		order.ReturnName = "Ada"
+		order.ReturnAddress = domain.NewAddress("1 Return Way\nArlington, VA 22201")
+
+		order, err = store.CreateMailOrder(ctx, order)
+		if err != nil {
+			t.Fatalf("create mail order: %v", err)
+		}
+		if order.ID == "" || order.CreatedAt.IsZero() || order.UpdatedAt.IsZero() {
+			t.Fatalf("mail order should have id and timestamps: %#v", order)
+		}
+		if order.Status != domain.MailOrderPaymentRequired {
+			t.Fatalf("mail order status = %s, want payment_required", order.Status)
+		}
+
+		gotOrder, err := store.GetMailOrder(ctx, order.ID)
+		if err != nil {
+			t.Fatalf("get mail order: %v", err)
+		}
+		if gotOrder.ReceiptEmail != "ada@example.test" || gotOrder.ReturnAddress.String() != "1 Return Way\nArlington, VA 22201" {
+			t.Fatalf("mail order snapshots = receipt %q return %q", gotOrder.ReceiptEmail, gotOrder.ReturnAddress.String())
+		}
+		gotOrder, err = store.GetMailOrderByIdempotencyKey(ctx, user.ID, order.IdempotencyKey)
+		if err != nil {
+			t.Fatalf("get mail order by idempotency key: %v", err)
+		}
+		if gotOrder.ID != order.ID {
+			t.Fatalf("order idempotency lookup id = %s, want %s", gotOrder.ID, order.ID)
+		}
+		orders, err := store.ListMailOrders(ctx, user.ID)
+		if err != nil {
+			t.Fatalf("list mail orders: %v", err)
+		}
+		if len(orders) != 1 || orders[0].ID != order.ID {
+			t.Fatalf("listed orders = %#v, want %s", orders, order.ID)
+		}
+
+		duplicateOrder := order
+		duplicateOrder.ID = ""
+		_, err = store.CreateMailOrder(ctx, duplicateOrder)
+		if !errors.Is(err, storage.ErrConflict) {
+			t.Fatalf("duplicate order error = %v, want ErrConflict", err)
+		}
+
+		first := domain.NewPaymentAttempt(user.ID, order.ID, 1, "attempt-one-"+artifact.ContentHash)
+		first.Provider = "stripe"
+		first.ProviderIntentID = "pending_attempt_one"
+		first.Currency = order.Currency
+		first.AmountCents = order.AmountCents
+		first.ProviderStatus = "open"
+
+		first, err = store.CreatePaymentAttempt(ctx, first)
+		if err != nil {
+			t.Fatalf("create first payment attempt: %v", err)
+		}
+		if first.ID == "" || first.CreatedAt.IsZero() || first.UpdatedAt.IsZero() {
+			t.Fatalf("payment attempt should have id and timestamps: %#v", first)
+		}
+		gotAttempt, err := store.GetPaymentAttempt(ctx, first.ID)
+		if err != nil {
+			t.Fatalf("get payment attempt: %v", err)
+		}
+		if gotAttempt.ProviderIntentID != "pending_attempt_one" {
+			t.Fatalf("provider intent id = %q", gotAttempt.ProviderIntentID)
+		}
+		gotAttempt, err = store.GetPaymentAttemptByIdempotencyKey(ctx, user.ID, first.IdempotencyKey)
+		if err != nil {
+			t.Fatalf("get attempt by idempotency key: %v", err)
+		}
+		if gotAttempt.ID != first.ID {
+			t.Fatalf("attempt idempotency lookup id = %s, want %s", gotAttempt.ID, first.ID)
+		}
+		gotAttempt, err = store.GetPaymentAttemptByProviderReference(ctx, "stripe", "pending_attempt_one")
+		if err != nil {
+			t.Fatalf("get attempt by provider intent: %v", err)
+		}
+		if gotAttempt.ID != first.ID {
+			t.Fatalf("provider lookup id = %s, want %s", gotAttempt.ID, first.ID)
+		}
+
+		expiresAt := time.Now().UTC().Add(time.Hour)
+		first, err = store.UpdatePaymentAttemptProviderReferences(ctx, first.ID, "cs_attempt_one", "cs_attempt_one", "pi_attempt_one", "https://checkout.example.test/attempt-one", expiresAt)
+		if err != nil {
+			t.Fatalf("update attempt provider refs: %v", err)
+		}
+		if first.ProviderIntentID != "cs_attempt_one" || first.ProviderCheckoutSessionID != "cs_attempt_one" || first.ProviderPaymentIntentID != "pi_attempt_one" || first.CheckoutURL == "" || !first.ExpiresAt.Equal(expiresAt) {
+			t.Fatalf("updated attempt refs = %#v", first)
+		}
+		for _, reference := range []string{"cs_attempt_one", "pi_attempt_one"} {
+			gotAttempt, err = store.GetPaymentAttemptByProviderReference(ctx, "stripe", reference)
+			if err != nil {
+				t.Fatalf("get attempt by provider reference %q: %v", reference, err)
+			}
+			if gotAttempt.ID != first.ID {
+				t.Fatalf("provider reference %q id = %s, want %s", reference, gotAttempt.ID, first.ID)
+			}
+		}
+
+		order, err = store.UpdateMailOrderPaymentState(ctx, order.ID, domain.MailOrderPaymentProcessing, first.ID, "")
+		if err != nil {
+			t.Fatalf("update order current attempt: %v", err)
+		}
+		if order.CurrentAttemptID != first.ID || order.Status != domain.MailOrderPaymentProcessing {
+			t.Fatalf("order current attempt/status = %s/%s, want %s/processing", order.CurrentAttemptID, order.Status, first.ID)
+		}
+
+		duplicateActive := domain.NewPaymentAttempt(user.ID, order.ID, 2, "attempt-active-duplicate")
+		duplicateActive.Provider = "stripe"
+		duplicateActive.ProviderIntentID = "pending_attempt_active_duplicate"
+		duplicateActive.Currency = order.Currency
+		duplicateActive.AmountCents = order.AmountCents
+		_, err = store.CreatePaymentAttempt(ctx, duplicateActive)
+		if !errors.Is(err, storage.ErrConflict) {
+			t.Fatalf("duplicate active attempt error = %v, want ErrConflict", err)
+		}
+
+		first, err = store.UpdatePaymentAttemptStatus(ctx, first.ID, domain.PaymentAttemptCanceled, "", "user_cancelled", "customer canceled checkout")
+		if err != nil {
+			t.Fatalf("cancel first attempt: %v", err)
+		}
+		if first.Status != domain.PaymentAttemptCanceled || first.CancelledAt.IsZero() || first.FailureCode != "user_cancelled" {
+			t.Fatalf("canceled attempt = %#v", first)
+		}
+
+		second := domain.NewPaymentAttempt(user.ID, order.ID, 2, "attempt-two-"+artifact.ContentHash)
+		second.RetryOfAttemptID = first.ID
+		second.Provider = "stripe"
+		second.ProviderIntentID = "pending_attempt_two"
+		second.Currency = order.Currency
+		second.AmountCents = order.AmountCents
+		second, err = store.CreatePaymentAttempt(ctx, second)
+		if err != nil {
+			t.Fatalf("create second payment attempt: %v", err)
+		}
+		first, err = store.UpdatePaymentAttemptStatus(ctx, first.ID, domain.PaymentAttemptSuperseded, second.ID, "", "")
+		if err != nil {
+			t.Fatalf("supersede first attempt: %v", err)
+		}
+		if first.Status != domain.PaymentAttemptSuperseded || first.SupersededByAttemptID != second.ID || first.SupersededAt.IsZero() {
+			t.Fatalf("superseded attempt = %#v", first)
+		}
+		attempts, err := store.ListPaymentAttemptsByOrder(ctx, order.ID)
+		if err != nil {
+			t.Fatalf("list attempts by order: %v", err)
+		}
+		if len(attempts) != 2 || attempts[0].ID != first.ID || attempts[1].ID != second.ID {
+			t.Fatalf("listed attempts = %#v, want [%s %s]", attempts, first.ID, second.ID)
+		}
+
+		second, err = store.UpdatePaymentAttemptStatus(ctx, second.ID, domain.PaymentAttemptPaid, "", "", "")
+		if err != nil {
+			t.Fatalf("mark second attempt paid: %v", err)
+		}
+		if second.Status != domain.PaymentAttemptPaid || second.PaidAt.IsZero() {
+			t.Fatalf("paid attempt = %#v", second)
+		}
+		order, err = store.UpdateMailOrderPaymentState(ctx, order.ID, domain.MailOrderPaid, second.ID, second.ID)
+		if err != nil {
+			t.Fatalf("mark order paid: %v", err)
+		}
+		if order.Status != domain.MailOrderPaid || order.CurrentAttemptID != second.ID || order.PaidAttemptID != second.ID || order.PaidAt.IsZero() {
+			t.Fatalf("paid order = %#v", order)
+		}
+
+		third := domain.NewPaymentAttempt(user.ID, order.ID, 3, "attempt-three-"+artifact.ContentHash)
+		third.Provider = "stripe"
+		third.ProviderIntentID = "pending_attempt_three"
+		third.Currency = order.Currency
+		third.AmountCents = order.AmountCents
+		third.Status = domain.PaymentAttemptFailed
+		third, err = store.CreatePaymentAttempt(ctx, third)
+		if err != nil {
+			t.Fatalf("create failed third attempt: %v", err)
+		}
+		_, err = store.UpdatePaymentAttemptStatus(ctx, third.ID, domain.PaymentAttemptPaid, "", "", "")
+		if !errors.Is(err, storage.ErrConflict) {
+			t.Fatalf("second paid attempt error = %v, want ErrConflict", err)
+		}
+	})
+
 	t.Run("fulfillment submission lifecycle", func(t *testing.T) {
 		store := factory(t)
 		ctx := context.Background()
