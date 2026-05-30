@@ -357,6 +357,13 @@ Slice 7A: fulfillment worker operations.
   alert routing remains a live-send blocker.
   The webhook sink is now implemented, so the remaining decision is target
   webhook verification versus an explicit log-only pilot exception.
+- Ran the first Fly staging fulfillment alert-routing check on 2026-05-30 and
+  recorded it in
+  `docs/fulfillment-staging-alert-routing-smoke-2026-05-30.md`. Fulfillment,
+  live sends, and worker loop were all confirmed disabled; no fulfillment
+  submissions matched; alert delivery was not verified because the staging app
+  does not yet have `SNAILMAIL_FULFILLMENT_ALERT_SINK=webhook` or webhook target
+  env configured.
 - Changed `cmd/snailmail-worker` to use the app worker orchestration instead of
   directly listing and submitting pending rows.
 
