@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -112,6 +113,30 @@ func TestCheckoutLinkShowsPaidAndExpiredPages(t *testing.T) {
 	}
 }
 
+func TestCheckoutLinkUsesAttemptStateBeforeRedirect(t *testing.T) {
+	store := memory.NewStore()
+	links, token, _ := createLinkedCheckout(t, store, "cs_test_bridge_canceled")
+	link, err := store.GetCheckoutLinkByTokenHash(context.Background(), links.TokenHash(token))
+	if err != nil {
+		t.Fatalf("get checkout link: %v", err)
+	}
+	if _, err := store.UpdatePaymentIntentStatus(context.Background(), link.PaymentIntentID, domain.PaymentIntentCanceled); err != nil {
+		t.Fatalf("mark canceled: %v", err)
+	}
+	handler := NewHandler(store, Options{CheckoutLinks: links})
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/pay/"+token, nil)
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Payment Canceled") {
+		t.Fatalf("canceled response status = %d body = %s", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("Location") != "" {
+		t.Fatalf("canceled checkout should not redirect, location = %q", rec.Header().Get("Location"))
+	}
+}
+
 func TestCheckoutLinkReturnPages(t *testing.T) {
 	store := memory.NewStore()
 	links, token, _ := createLinkedCheckout(t, store, "cs_test_bridge_return")
@@ -133,6 +158,80 @@ func TestCheckoutLinkReturnPages(t *testing.T) {
 		if rec.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("%s cache control = %q", tc.path, rec.Header().Get("Cache-Control"))
 		}
+	}
+
+	link, err := store.GetCheckoutLinkByTokenHash(context.Background(), links.TokenHash(token))
+	if err != nil {
+		t.Fatalf("get checkout link: %v", err)
+	}
+	if _, err := store.UpdatePaymentIntentStatus(context.Background(), link.PaymentIntentID, domain.PaymentIntentCanceled); err != nil {
+		t.Fatalf("mark canceled: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/pay/"+token+"/success", nil)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Payment Canceled") {
+		t.Fatalf("canceled success return status = %d body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCheckoutLinkShowsSupersededAttemptAfterRetry(t *testing.T) {
+	store := memory.NewStore()
+	var nonce int
+	links := app.NewCheckoutLinkService(store, app.CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			nonce++
+			return fmt.Sprintf("api-retry-nonce-%d", nonce), nil
+		},
+	})
+	provider := &apiSequenceCheckoutProvider{ids: []string{"cs_test_bridge_original", "cs_test_bridge_retry"}}
+	checkout := app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), app.NewFakePaymentProvider()).
+		WithCheckoutCoordinator(app.NewCheckoutCoordinator(store, app.DefaultPricingPolicy(), provider, links, app.PaymentProviderStripe))
+	ctx := context.Background()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	first, err := checkout.CreatePaymentIntentForUser(ctx, user.ID, "checkout-superseded", app.DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 Main St",
+		Body:     "Retry should supersede the original checkout link.",
+	})
+	if err != nil {
+		t.Fatalf("create first checkout: %v", err)
+	}
+	if _, err := store.UpdatePaymentIntentStatus(ctx, first.StoredPaymentIntent.ID, domain.PaymentIntentCanceled); err != nil {
+		t.Fatalf("cancel first checkout: %v", err)
+	}
+	retry, err := checkout.RetryPaymentIntentForUser(ctx, user.ID, first.StoredPaymentIntent.ID)
+	if err != nil {
+		t.Fatalf("retry checkout: %v", err)
+	}
+	oldToken := strings.TrimPrefix(first.Presentation.ShortCheckoutURL, "https://stamps.sh/pay/")
+	newToken := strings.TrimPrefix(retry.Presentation.ShortCheckoutURL, "https://stamps.sh/pay/")
+	handler := NewHandler(store, Options{CheckoutLinks: links})
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/pay/"+oldToken, nil)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusGone || !strings.Contains(rec.Body.String(), "Checkout Link Superseded") {
+		t.Fatalf("old checkout response status = %d body = %s", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("Location") != "" {
+		t.Fatalf("old checkout should not redirect, location = %q", rec.Header().Get("Location"))
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/pay/"+newToken, nil)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("retry checkout status = %d, want %d, body = %s", rec.Code, http.StatusSeeOther, rec.Body.String())
+	}
+	if got := rec.Header().Get("Location"); got != retry.Presentation.RawProviderURL {
+		t.Fatalf("retry checkout location = %q, want %q", got, retry.Presentation.RawProviderURL)
 	}
 }
 
@@ -557,6 +656,33 @@ func (p apiCheckoutProvider) CreatePaymentIntent(_ context.Context, request app.
 		Provider:                  app.PaymentProviderStripe,
 		ProviderCheckoutSessionID: p.id,
 		CheckoutURL:               "https://checkout.stripe.test/pay/" + p.id,
+		Amount:                    request.Amount,
+		Status:                    app.PaymentIntentRequiresAction,
+		ArtifactHash:              request.ArtifactHash,
+		PageCount:                 request.PageCount,
+	}, nil
+}
+
+type apiSequenceCheckoutProvider struct {
+	ids      []string
+	calls    int
+	requests []app.PaymentIntentRequest
+}
+
+func (p *apiSequenceCheckoutProvider) CreatePaymentIntent(_ context.Context, request app.PaymentIntentRequest) (app.PaymentIntent, error) {
+	p.calls++
+	p.requests = append(p.requests, request)
+	id := "cs_test_bridge_sequence"
+	if len(p.ids) >= p.calls {
+		id = p.ids[p.calls-1]
+	}
+	return app.PaymentIntent{
+		ID:                        id,
+		Provider:                  app.PaymentProviderStripe,
+		ProviderCheckoutSessionID: id,
+		ProviderPaymentIntentID:   "pi_" + id,
+		CheckoutURL:               "https://checkout.stripe.test/pay/" + id,
+		CheckoutExpiresAt:         time.Now().UTC().Add(24 * time.Hour),
 		Amount:                    request.Amount,
 		Status:                    app.PaymentIntentRequiresAction,
 		ArtifactHash:              request.ArtifactHash,

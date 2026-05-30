@@ -186,6 +186,11 @@
 - Added terminal-facing retry controls on the checkout screen so retryable
   failed, canceled, or expired payments can create a fresh first-party checkout
   link through `CheckoutService.RetryPaymentIntentForUser`.
+- Added an app-layer checkout attempt read model that groups retry payment rows
+  by letter/artifact and exposes open, processing, paid, failed, canceled,
+  expired, and superseded attempt states.
+- Added first-party checkout route coverage for canceled and superseded
+  attempts so stale links do not redirect to old provider sessions.
 - Added TUI payment status refresh/polling after checkout creation, including
   paid, processing, failed, canceled, and waiting copy.
 - Added TUI resume behavior for the latest open hosted Checkout when a known
@@ -261,6 +266,11 @@
   of refreshable.
 - Changed account order detail copy to point retryable orders back to the
   checkout screen's retry action without adding provider logic to the TUI.
+- Changed `/pay/{token}`, `/pay/{token}/success`, and `/pay/{token}/cancel` to
+  consult the app checkout attempt read model before redirecting or rendering
+  return pages.
+- Changed TUI payment/account labels to show superseded attempts and attempt
+  counts when a retry chain exists.
 - Changed fulfillment submission error handling so ambiguous provider/network
   errors become nonterminal `submission_unknown` outcomes and keep letters
   queued for recovery instead of marking them terminally failed.
@@ -299,6 +309,8 @@
   complete draft ready for review.
 - Prevented duplicate fulfillment workers from claiming and submitting the same
   pending fulfillment submission concurrently.
+- Prevented canceled, failed, expired, and superseded checkout attempts from
+  exposing stale checkout links through the first-party `/pay/{token}` bridge.
 
 ### Verified
 
@@ -318,3 +330,4 @@
 - Stripe live test-mode Checkout smoke test using local `.env.local`
   credentials.
 - `go test ./internal/app ./internal/api`
+- `go test ./internal/app ./internal/api ./internal/tui`

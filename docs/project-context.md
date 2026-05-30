@@ -335,6 +335,22 @@ Slice 7B: checkout orchestration.
   failed, canceled, or expired attempt while preserving the same letter/artifact
   boundary.
 
+Slice 7C: checkout attempt read-model foundation.
+
+- Added an app-layer checkout attempt history over existing payment intent rows,
+  grouped by the same letter/artifact. This keeps retry history readable without
+  adding another migration during the current integration window.
+- Added explicit attempt states for open, processing, paid, failed, canceled,
+  expired, and superseded.
+- Made paid attempts win for the letter/artifact group, and made newer unpaid
+  attempts supersede older unpaid attempts.
+- Changed `/pay/{token}`, `/pay/{token}/success`, and `/pay/{token}/cancel` to
+  consult the app attempt read model before redirecting or rendering a return
+  page. Canceled, failed, expired, superseded, processing, and paid states now
+  converge with webhook-updated payment state.
+- Kept the bridge small: no account pages, receipt pages, or marketing site in
+  the checkout branch.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
@@ -360,9 +376,9 @@ false promises:
   supports one active letter/payment intent, not a multi-item cart.
 - Payment retry: failed, canceled, and expired checkout attempts expose `p retry`
   in the checkout screen. The TUI calls the app retry boundary only; provider
-  and storage details stay outside the terminal layer. Retry history is still
-  payment-row based; a dedicated attempt/order model can make this clearer
-  before public scale.
+  and storage details stay outside the terminal layer. Retry history is now
+  grouped into an app read model over payment rows; a dedicated order and
+  payment-attempt schema can make this durable for public scale.
 - Checkout URL UX: the TUI now presents first-party short URLs backed by
   token-specific Stripe return URLs, uses optional OSC 52 copy and OSC 8
   hyperlink enhancements, and keeps raw provider URLs behind an explicit
@@ -400,7 +416,8 @@ Current downstream role split:
 - Add retry exhaustion policy and alert routing for always-on fulfillment
   workers.
 - Keep checkout orchestration focused on the bridge and retry attempt model;
-  account/receipt history can make retry chains easier to read later.
+  account/receipt history can consume the checkout attempt read model later
+  without expanding `/pay/{token}` into a full website.
 - Keep extending TUI final-send/status surfaces through app read models only;
   do not add storage or provider calls to the TUI.
 - Add worker loop cadence before always-on deployment.

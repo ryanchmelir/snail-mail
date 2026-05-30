@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"html"
@@ -74,6 +75,14 @@ type server struct {
 	checkoutRate  *checkoutRateLimiter
 }
 
+type checkoutPageContext int
+
+const (
+	checkoutPageRedirect checkoutPageContext = iota
+	checkoutPageSuccess
+	checkoutPageCancel
+)
+
 func (s *server) healthz(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = w.Write([]byte("ok\n"))
@@ -101,7 +110,16 @@ func (s *server) checkoutRedirect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resolution, err := s.checkoutLinks.Resolve(r.Context(), token)
+	resolution, err := s.checkoutLinks.Lookup(r.Context(), token)
+	if err != nil {
+		s.writeCheckoutResolutionError(w, err)
+		return
+	}
+	if s.writeCheckoutResolutionPage(r.Context(), w, resolution, checkoutPageRedirect) {
+		return
+	}
+
+	resolution, err = s.checkoutLinks.Resolve(r.Context(), token)
 	if err != nil {
 		s.writeCheckoutResolutionError(w, err)
 		return
@@ -122,8 +140,11 @@ func (s *server) checkoutRedirect(w http.ResponseWriter, r *http.Request) {
 func (s *server) checkoutSuccess(w http.ResponseWriter, r *http.Request) {
 	setCheckoutNoStore(w)
 	resolution, err := s.lookupCheckoutReturn(r)
-	if err == nil && resolution.State == app.CheckoutLinkResolutionPaid {
-		writeCheckoutPage(w, http.StatusOK, "Payment Received", "Your payment was received. You can return to the terminal.")
+	if err != nil {
+		s.writeCheckoutResolutionError(w, err)
+		return
+	}
+	if s.writeCheckoutResolutionPage(r.Context(), w, resolution, checkoutPageSuccess) {
 		return
 	}
 	writeCheckoutPage(w, http.StatusOK, "Checking Payment", "Payment is being verified. Return to the terminal and press r to refresh.")
@@ -132,8 +153,11 @@ func (s *server) checkoutSuccess(w http.ResponseWriter, r *http.Request) {
 func (s *server) checkoutCancel(w http.ResponseWriter, r *http.Request) {
 	setCheckoutNoStore(w)
 	resolution, err := s.lookupCheckoutReturn(r)
-	if err == nil && resolution.State == app.CheckoutLinkResolutionPaid {
-		writeCheckoutPage(w, http.StatusOK, "Payment Received", "Your payment was received. You can return to the terminal.")
+	if err != nil {
+		s.writeCheckoutResolutionError(w, err)
+		return
+	}
+	if s.writeCheckoutResolutionPage(r.Context(), w, resolution, checkoutPageCancel) {
 		return
 	}
 	writeCheckoutPage(w, http.StatusOK, "Payment Canceled", "Your letter was not sent. Return to the terminal to continue.")
@@ -144,6 +168,97 @@ func (s *server) lookupCheckoutReturn(r *http.Request) (app.CheckoutLinkResoluti
 		return app.CheckoutLinkResolution{}, storage.ErrInvalidArgument
 	}
 	return s.checkoutLinks.Lookup(r.Context(), r.PathValue("token"))
+}
+
+func (s *server) writeCheckoutResolutionPage(ctx context.Context, w http.ResponseWriter, resolution app.CheckoutLinkResolution, pageContext checkoutPageContext) bool {
+	if view, ok := s.checkoutStatusView(ctx, resolution); ok {
+		if writeCheckoutStatusPage(w, view, pageContext) {
+			return true
+		}
+	}
+
+	switch resolution.State {
+	case app.CheckoutLinkResolutionPaid:
+		writeCheckoutPage(w, http.StatusOK, "Payment Received", "This checkout is already paid. You can return to the terminal.")
+		return true
+	case app.CheckoutLinkResolutionRevoked, app.CheckoutLinkResolutionExpired:
+		writeCheckoutPage(w, http.StatusGone, "Checkout Link Expired", "This checkout link is expired or unavailable. Return to the terminal to continue.")
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *server) checkoutStatusView(ctx context.Context, resolution app.CheckoutLinkResolution) (app.PaymentStatusView, bool) {
+	if s.store == nil || resolution.Payment.ID == "" {
+		return app.PaymentStatusView{}, false
+	}
+	view, err := app.NewPaymentStatusServiceWithCheckoutLinks(s.store, s.checkoutLinks).GetPayment(ctx, resolution.Payment.ID)
+	if err != nil {
+		return app.PaymentStatusView{}, false
+	}
+	return view, true
+}
+
+func writeCheckoutStatusPage(w http.ResponseWriter, view app.PaymentStatusView, pageContext checkoutPageContext) bool {
+	if view.Paid || view.AttemptHistory.Paid {
+		writeCheckoutPage(w, http.StatusOK, "Payment Received", "Your payment was received. You can return to the terminal.")
+		return true
+	}
+
+	state := view.Attempt.State
+	if state == "" {
+		state = checkoutAttemptStateFromPayment(view.State)
+	}
+	switch state {
+	case app.CheckoutAttemptOpen:
+		switch pageContext {
+		case checkoutPageSuccess:
+			writeCheckoutPage(w, http.StatusOK, "Checking Payment", "Payment is being verified. Return to the terminal and press r to refresh.")
+			return true
+		case checkoutPageCancel:
+			writeCheckoutPage(w, http.StatusOK, "Payment Canceled", "Your letter was not sent. Return to the terminal to continue.")
+			return true
+		default:
+			return false
+		}
+	case app.CheckoutAttemptProcessing:
+		writeCheckoutPage(w, http.StatusOK, "Payment Processing", "Payment is still processing. Return to the terminal and press r to refresh.")
+		return true
+	case app.CheckoutAttemptFailed:
+		writeCheckoutPage(w, http.StatusOK, "Payment Failed", "The provider could not complete this payment. Return to the terminal to retry.")
+		return true
+	case app.CheckoutAttemptCanceled:
+		writeCheckoutPage(w, http.StatusOK, "Payment Canceled", "This checkout was canceled. Return to the terminal to retry.")
+		return true
+	case app.CheckoutAttemptExpired:
+		writeCheckoutPage(w, http.StatusGone, "Checkout Link Expired", "This checkout link is expired or unavailable. Return to the terminal to continue.")
+		return true
+	case app.CheckoutAttemptSuperseded:
+		writeCheckoutPage(w, http.StatusGone, "Checkout Link Superseded", "A newer checkout link exists for this letter. Return to the terminal to continue.")
+		return true
+	default:
+		return false
+	}
+}
+
+func checkoutAttemptStateFromPayment(state app.PaymentStatusState) app.CheckoutAttemptState {
+	switch state {
+	case app.PaymentStatusPaid:
+		return app.CheckoutAttemptPaid
+	case app.PaymentStatusProcessing:
+		return app.CheckoutAttemptProcessing
+	case app.PaymentStatusFailed:
+		return app.CheckoutAttemptFailed
+	case app.PaymentStatusCanceled:
+		return app.CheckoutAttemptCanceled
+	case app.PaymentStatusExpired:
+		return app.CheckoutAttemptExpired
+	case app.PaymentStatusSuperseded:
+		return app.CheckoutAttemptSuperseded
+	default:
+		return app.CheckoutAttemptOpen
+	}
 }
 
 func (s *server) writeCheckoutResolutionError(w http.ResponseWriter, err error) {

@@ -167,6 +167,38 @@ Before public scale, consider renaming or splitting this into an explicit
 That future shape avoids overloading the payment-intent naming as retries become
 more visible in account history and support tooling.
 
+## Checkout Attempt Read Model
+
+The app layer now exposes a checkout-attempt read model over the existing
+`payment_intents` table. This is intentionally a read boundary first, not a new
+schema. Attempts are grouped by the same `letter_id` and `rendered_artifact_id`,
+then ordered by creation time.
+
+Current attempt states:
+
+```text
+open
+processing
+paid
+failed
+canceled
+expired
+superseded
+```
+
+Rules:
+
+- A paid attempt wins for the letter/artifact. Other attempts should not expose
+  checkout links or retry actions once the group is paid.
+- A newer unpaid attempt supersedes older unpaid attempts for the same
+  letter/artifact.
+- Expired or revoked checkout links turn otherwise-open attempts into
+  `expired` attempts in the read model.
+- The TUI and `/pay/{token}` pages should consume this same app read model so
+  canceled, expired, superseded, processing, and paid states tell one story.
+- This remains beta-scale. Before public account history/support tooling, move
+  from payment-row-as-attempt to an explicit order/payment-attempt model.
+
 ## Token Policy
 
 The example `abc123` is a UX sketch, not a security target.
@@ -202,13 +234,14 @@ Primary user-facing short link.
 Behavior:
 
 1. Hash token and look up an active `CheckoutLink`.
-2. If missing, expired, completed, or revoked, show a small first-party expired
-   page or return `404`/`410` with no sensitive data.
-3. If payment is already succeeded, show a paid/complete page instead of
-   redirecting to Stripe.
-4. If payment is still open, record a visit and redirect to the stored Stripe
-   Checkout URL with `303 See Other`.
-5. Add `Cache-Control: no-store` to all checkout bridge responses.
+2. Load the checkout-attempt read model for the linked local payment attempt.
+3. If missing, expired, completed, revoked, canceled, failed, or superseded,
+   show a small first-party state page with no sensitive data.
+4. If the letter/artifact is already paid through any attempt, show a
+   paid/complete page instead of redirecting to Stripe.
+5. If the current attempt is still open, record a visit and redirect to the
+   stored Stripe Checkout URL with `303 See Other`.
+6. Add `Cache-Control: no-store` to all checkout bridge responses.
 
 The redirect destination must always come from server-side provider state. Never
 accept a redirect target from a query parameter.
@@ -217,10 +250,10 @@ accept a redirect target from a query parameter.
 
 Optional branded return page after Stripe Checkout.
 
-This page should not treat query parameters as payment truth. It can show a
-"payment received, return to terminal" state if local webhooks already marked
-the payment succeeded, or a "checking payment" state if webhook delivery is
-still in flight.
+This page should not treat query parameters as payment truth. It should read
+local payment state through the same attempt read model used by `/pay/{token}`.
+That means it can show paid, processing, failed, canceled, expired, superseded,
+or "checking payment" while webhook delivery is still in flight.
 
 The persistent Stripe path now uses token-specific return URLs. Checkout
 orchestration creates the local payment attempt and first-party link before
@@ -240,7 +273,9 @@ non-coordinated checkout creation and local compatibility.
 Optional branded cancellation page.
 
 It should tell the user the letter was not sent and that they can return to the
-terminal. Later, this page can offer a retry action when retry semantics exist.
+terminal. It should still read local state first, because a webhook can mark
+the attempt paid, failed, canceled, or expired before or after the browser
+returns from Stripe.
 
 ### `POST /webhooks/stripe`
 
@@ -269,6 +304,17 @@ CheckoutPresentation
   short_checkout_url
   raw_provider_url
   expires_at
+  can_refresh
+  can_retry
+
+CheckoutAttemptView
+  payment_intent_id
+  attempt_number
+  attempt_count
+  state
+  superseded_by
+  short_checkout_url
+  raw_provider_url
   can_refresh
   can_retry
 ```
@@ -492,7 +538,16 @@ Slice F: retry attempt semantics.
 - Expose terminal retry through app-layer retry only; the TUI calls
   `CheckoutService.RetryPaymentIntentForUser` and never creates provider URLs.
 
-Slice G: account companion.
+Slice G: checkout attempt/read-model foundation.
+
+- Group local payment rows for the same letter/artifact into attempt history.
+- Mark older unpaid attempts as superseded once a newer attempt exists.
+- Make paid attempts win for the letter/artifact group.
+- Route `/pay/{token}`, success pages, cancel pages, and TUI labels through
+  the same attempt state vocabulary.
+- Keep the web surface to redirect/return pages and webhooks only.
+
+Slice H: account companion.
 
 - Terminal-issued web session bootstrap.
 - Order history and receipt pages.
@@ -504,7 +559,7 @@ Slice G: account companion.
 - No terminal card entry.
 - No full web account system.
 - No marketing site redesign.
-- No full terminal retry UX in the checkout bridge slice.
+- No provider-specific retry UX in the TUI.
 - No PII display on unauthenticated web pages.
 - No provider URL generation in the TUI.
 
