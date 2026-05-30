@@ -8,6 +8,10 @@
   public SSH, first-party `/pay` redirect, and Stripe test Checkout succeeded,
   but the proof stopped because the expected staging Stripe webhook endpoint is
   not configured in the Stripe account.
+- Added the successful Fly staging Stripe checkout/webhook proof report after
+  Platform configured the Stripe test-mode endpoint: a fresh SSH/TUI checkout
+  paid through Stripe, signed webhook events were recorded, TUI state converged
+  to paid, and `/pay` stopped redirecting after paid state.
 - Added aggregate address-validation usage observability over durable snapshots,
   plus `app.AddressValidationUsageService` and
   `snailmail-admin address validations usage` for provider/purpose/outcome
