@@ -100,8 +100,8 @@
 - Added a Terminal.shop-inspired TUI app shell with a launch splash, top-level
   write/account/checkout tabs, breadcrumbs, centered layout, stable footer
   shortcuts, and responsive two-panel content areas.
-- Added a TUI account surface placeholder with mail history, account identity,
-  saved-address, autosave, and draft-id panels.
+- Added a TUI account dashboard with account/access state, address book,
+  recent mail, selected detail, autosave, and draft context.
 - Added a TUI receipt-email field and sender/recipient grouped form layout.
 - Added per-user payment-intent listing to the shared storage boundary,
   including memory/Postgres implementations and reusable storage contract
@@ -158,14 +158,18 @@
 - Added a richer TUI account order-detail surface with keyboard selection
   across payment history and fulfillment read-model status in the selected
   order detail.
-- Added saved-address selection during recipient compose from the app contact
+- Added saved-recipient selection during recipient compose from the app contact
   read model.
 - Added TUI retry controls for failed, canceled, and expired checkout attempts
   through `CheckoutService.RetryPaymentIntentForUser`.
-- Added demo feedback fixes so paid letters always show a visible mail state,
-  Account order detail stays in Account unless `p payment` is pressed, saved
-  addresses show an explicit apply hint, and `w write` after sending starts a
-  fresh draft.
+- Added production account/contact UX fixes so paid letters always show a
+  visible mail state, Account order details open inside Account, payment
+  actions use `p continue payment` or `p retry payment` only when relevant,
+  saved recipients can be saved from compose through the app contact service,
+  and `w write` after sending starts a fresh draft.
+- Added windowed Account and saved-recipient lists so the selected row stays
+  visible beyond four items, and repeated recipient saves now surface
+  `Already saved` instead of creating duplicate address-book rows.
 - Added first-party checkout-link and fulfillment variables to `.env.example`
   so local setup matches the new runtime surfaces.
 - Added `app.CheckoutCoordinator` for the persistent Stripe checkout path so a
@@ -195,7 +199,7 @@
   paid, processing, failed, canceled, and waiting copy.
 - Added TUI resume behavior for the latest open hosted Checkout when a known
   user opens checkout without an active draft.
-- Added basic account-history and saved-address summaries in the TUI from
+- Added basic account-history and saved-recipient summaries in the TUI from
   `PaymentStatusService` and `ContactService`.
 - Added domain and app unit tests.
 - Added storage tests for identity lookup, identity revocation, draft updates,

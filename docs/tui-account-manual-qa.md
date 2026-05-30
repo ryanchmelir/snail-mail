@@ -1,0 +1,92 @@
+# TUI Account Manual QA
+
+Use a local SSH session with an identified user so drafts, payments, and
+contacts persist across reconnects.
+
+## Account Dashboard
+
+1. Launch the TUI and press `a`.
+2. Expect the Account tab to show `account`, `address book`, `recent mail`, and
+   `selected detail` sections.
+3. Expect identity/access state to be visible. Invite state should read as
+   unavailable until an account summary read model exists.
+4. Press `tab` or right arrow.
+5. Expect focus to move between `recent mail` and `address book` without
+   leaving Account.
+
+## Order Detail
+
+1. Create at least one checkout from Write, then return to Account with `a`.
+2. Use up/down to select a recent mail row.
+3. Press `enter`.
+4. Expect an in-account `order detail` screen with recipient, amount, payment,
+   mail status when available, address, and order id.
+5. Expect no navigation to Checkout and no explanatory implementation copy.
+6. Press `esc`.
+7. Expect to return to the Account dashboard.
+
+## Payment Actions
+
+1. Select an unpaid/open order in Account.
+2. Expect the footer and detail to show `p continue payment`.
+3. Press `p`.
+4. Expect Checkout to open for that explicit payment action.
+5. Select a failed, canceled, or expired order.
+6. Expect `p retry payment`.
+7. Press `p`.
+8. Expect a fresh first-party checkout link and `retry checkout ready`.
+9. Select a paid order.
+10. Expect no `p` payment action.
+
+## Save Recipient
+
+1. Press `w`, enter a recipient name and full mailing address.
+2. While still in recipient compose, press `ctrl+s`.
+3. Expect the saved-recipient panel to show a saved status for that recipient.
+4. Press `ctrl+s` again without changing the recipient.
+5. Expect an `Already saved ...` status and no duplicate row in Account.
+6. Press `a`.
+7. Expect the recipient to appear once in Account `address book`.
+8. Reconnect or start a fresh session with the same SSH identity.
+9. Start Write again and navigate to recipient.
+10. Expect the saved recipient to be visible without recreating it.
+11. Press `enter` on the selected saved recipient.
+12. Expect name and address to populate cleanly.
+
+## Address Book Reuse
+
+1. Press `a`, then focus `address book` with `tab` or right arrow.
+2. Use up/down to select a saved recipient.
+3. Press `enter`.
+4. Expect an in-account `recipient detail` screen.
+5. Press `u`.
+6. Expect Write recipient compose to open with the selected name and address.
+
+## Over-Capacity Lists
+
+1. Save at least six recipients for the same SSH account.
+2. In Write recipient compose, use down arrow until the sixth saved recipient is
+   selected.
+3. Expect the selected recipient to remain visible, with an `↑` cue for earlier
+   rows.
+4. Press `a`, focus `address book`, and again select the sixth recipient.
+5. Expect the selected address-book row and detail panel to remain visible.
+6. Create at least six checkout attempts or sent letters.
+7. In Account `recent mail`, use down arrow past the fourth row.
+8. Expect the selected order to remain visible, with an `↑` cue for earlier
+   rows and the selected detail updating to the same order.
+
+## Edge Cases
+
+- Local session without SSH identity: Account should explain that saved
+  recipients and history require an SSH key.
+- No contacts: Account should show an empty address book and Write should show
+  how to save a recipient.
+- Duplicate save: repeated `ctrl+s` on the same normalized name/address should
+  show `Already saved ...` and must not add another address-book row.
+- No orders: Account should show an empty recent-mail state without hiding the
+  address book.
+- Narrow terminal: Account sections may stack, but the footer, nav, and
+  selected detail should remain readable.
+- Unsupported OSC 52/OSC 8 terminals: Checkout must still show a copyable
+  first-party URL and keep raw provider URLs hidden until `R`.

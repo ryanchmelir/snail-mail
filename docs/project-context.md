@@ -192,7 +192,7 @@ Slice 4: pricing, payment, and review foundation.
   shortcut capture, account-tab return behavior, splash lifecycle, stable shell
   height, tab navigation, checkout shortcut behavior, and URL wrapping.
 - Added UI affordances for receipt email, return-address summary, account mail
-  history, saved addresses, and pre-payment validation. These are intentionally
+  history, saved recipients, and pre-payment validation. These are intentionally
   documented as backend gaps below until the application layer supports them.
 
 Slice 5: payment completion and UI truth.
@@ -208,7 +208,7 @@ Slice 5: payment completion and UI truth.
   "send is stubbed" with payment-state-specific copy.
 - Wired known users opening checkout without a complete active draft to resume
   the latest open hosted Checkout.
-- Wired the account tab to show basic payment history and saved-address
+- Wired the account tab to show basic payment history and saved-recipient
   summaries from app services.
 - Hardened Stripe webhook handling after live local checkout testing:
   unsupported but signed Stripe events such as `customer.created` and
@@ -362,23 +362,33 @@ false promises:
   or use it yet.
 - Return address: the sender panel says return address is not set. There is no
   return-address domain model, storage, or account setting yet.
-- Account mail history: the account tab now lists payment-backed letter history
-  and a selected order detail. Opening payment from an order is explicit via
-  `p payment`; there is still no full receipt view, provider tracking timeline,
-  or resend action.
-- Saved addresses: the account tab summarizes contacts and recipient compose can
-  visibly select and apply a saved contact. Saving a recipient from the compose
-  flow is not wired yet.
+- Account dashboard: the account tab now shows identity/access state, saved
+  recipients, recent payment-backed mail, and selected detail. `enter` opens an
+  in-account order or recipient detail; `p` is reserved for relevant payment
+  actions such as `continue payment` or `retry payment`.
+- Invites/preferences: Account shows the invite surface as unavailable because
+  there is no app read model yet for invite state, access grants, preferences,
+  or settings. The missing contract is an account summary read model that can
+  report invite status, plan/access level, and editable preferences.
+- Saved recipients: recipient compose can save the current recipient via
+  `ContactService.SaveFromDraft`, Account shows the durable address book, and
+  saved recipients can be applied from compose or reused from Account. There is
+  visible list windowing for over-capacity address books. Repeated saves of the
+  same normalized recipient are treated as already saved in the TUI. There is
+  still no edit/delete/merge flow for stale contacts.
+- Manual QA: use `docs/tui-account-manual-qa.md` for Account, order detail,
+  payment action, and address-book verification.
 - Address validation: the recipient panel promises validation before payment,
   but there is no address-validation provider, correction workflow, or
   persisted validation result.
 - Checkout/cart count: the `c checkout [1]` label reads like a cart. Backend
   supports one active letter/payment intent, not a multi-item cart.
-- Payment retry: failed, canceled, and expired checkout attempts expose `p retry`
-  in the checkout screen. The TUI calls the app retry boundary only; provider
-  and storage details stay outside the terminal layer. Retry history is now
-  grouped into an app read model over payment rows; a dedicated order and
-  payment-attempt schema can make this durable for public scale.
+- Payment retry: failed, canceled, and expired checkout attempts expose
+  `p retry` in the checkout screen and `p retry payment` from relevant Account
+  orders. The TUI calls the app retry boundary only; provider and storage
+  details stay outside the terminal layer. Retry history is now grouped into an
+  app read model over payment rows; a dedicated order and payment-attempt
+  schema can make this durable for public scale.
 - Checkout URL UX: the TUI now presents first-party short URLs backed by
   token-specific Stripe return URLs, uses optional OSC 52 copy and OSC 8
   hyperlink enhancements, and keeps raw provider URLs behind an explicit

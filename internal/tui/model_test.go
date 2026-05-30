@@ -128,8 +128,8 @@ func TestAccountTabReturnsToPreviousScreen(t *testing.T) {
 	if m.step != stepAccount {
 		t.Fatalf("step after account shortcut = %v, want %v", m.step, stepAccount)
 	}
-	if view := m.View(); !strings.Contains(view, "mail history") {
-		t.Fatalf("account view missing history panel: %q", view)
+	if view := m.View(); !strings.Contains(view, "account") || !strings.Contains(view, "recent mail") || !strings.Contains(view, "address book") {
+		t.Fatalf("account view missing dashboard panels: %q", view)
 	}
 
 	updateForTest(t, m, controlKey(tea.KeyEsc))
@@ -438,8 +438,194 @@ func TestAccountTabShowsPaymentHistoryAndSavedAddresses(t *testing.T) {
 
 	updateForTest(t, m, runeKey('a'))
 	view := m.View()
-	if !strings.Contains(view, "Grace Hopper") || !strings.Contains(view, "saved addresses: Grace Hopper") {
-		t.Fatalf("account view missing history/contact data: %q", view)
+	for _, want := range []string{"account", "address book", "recent mail", "selected detail", "Grace Hopper", "saved recipients: 1"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("account view missing %q: %q", want, view)
+		}
+	}
+	if strings.Contains(view, "s save current recipient") {
+		t.Fatalf("account should not offer save action without a complete current recipient: %q", view)
+	}
+}
+
+func TestAccountAddressBookCanUseSavedRecipient(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	if _, err := app.NewContactService(store).SaveContact(context.Background(), user.ID, "", app.ContactInput{
+		Name:    "Grace Hopper",
+		Address: "123 Main St\nArlington, VA 22201",
+	}); err != nil {
+		t.Fatalf("save contact: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithContactService(app.NewContactService(store)),
+	)
+
+	updateForTest(t, m, runeKey('a'))
+	if m.accountFocus != accountFocusRecipients {
+		t.Fatalf("account focus = %v, want recipients when address book has data and no orders", m.accountFocus)
+	}
+	if view := m.View(); !strings.Contains(view, "u use") || !strings.Contains(view, "Grace Hopper") {
+		t.Fatalf("account address book should expose use action: %q", view)
+	}
+
+	updateForTest(t, m, runeKey('u'))
+	if m.step != stepTo {
+		t.Fatalf("using saved recipient should return to recipient compose, got %v", m.step)
+	}
+	if got := m.toName.Value(); got != "Grace Hopper" {
+		t.Fatalf("recipient name = %q, want Grace Hopper", got)
+	}
+	if got := m.address.Value(); !strings.Contains(got, "Arlington, VA 22201") {
+		t.Fatalf("recipient address = %q", got)
+	}
+}
+
+func TestComposeCanSaveRecipientAndReuseInNewSession(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	contacts := app.NewContactService(store)
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithContactService(contacts),
+	)
+	m.step = stepTo
+	m.recipientField = 1
+	m.toName.SetValue("Anne Chmelir")
+	m.address.SetValue("4218 Kings Ct.\nJacksonville, FL 32217")
+	m.address.Focus()
+
+	updateForTest(t, m, controlKey(tea.KeyCtrlS))
+	saved, err := contacts.ListContacts(context.Background(), user.ID)
+	if err != nil {
+		t.Fatalf("list contacts: %v", err)
+	}
+	if len(saved) != 1 || saved[0].Name != "Anne Chmelir" {
+		t.Fatalf("saved contacts = %#v", saved)
+	}
+	if !strings.Contains(m.contactStatus, "Saved Anne Chmelir") {
+		t.Fatalf("contact save status = %q", m.contactStatus)
+	}
+	updateForTest(t, m, controlKey(tea.KeyCtrlS))
+	savedAgain, err := contacts.ListContacts(context.Background(), user.ID)
+	if err != nil {
+		t.Fatalf("list contacts again: %v", err)
+	}
+	if len(savedAgain) != 1 {
+		t.Fatalf("duplicate save created contacts = %#v", savedAgain)
+	}
+	if !strings.Contains(m.contactStatus, "Already saved Anne Chmelir") {
+		t.Fatalf("duplicate save status = %q", m.contactStatus)
+	}
+
+	nextSession := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithContactService(contacts),
+	)
+	nextSession.step = stepFrom
+	nextSession.senderField = 1
+	nextSession.next()
+	if view := nextSession.View(); !strings.Contains(view, "saved recipients") || !strings.Contains(view, "Anne Chmelir") {
+		t.Fatalf("new session recipient compose should show saved recipient: %q", view)
+	}
+
+	updateForTest(t, nextSession, controlKey(tea.KeyEnter))
+	if got := nextSession.toName.Value(); got != "Anne Chmelir" {
+		t.Fatalf("applied recipient name = %q", got)
+	}
+	if got := nextSession.address.Value(); !strings.Contains(got, "Jacksonville, FL") {
+		t.Fatalf("applied recipient address = %q", got)
+	}
+}
+
+func TestSavedRecipientPickerWindowsSelectedContact(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	contacts := app.NewContactService(store)
+	for i := 1; i <= 6; i++ {
+		if _, err := contacts.SaveContact(context.Background(), user.ID, "", app.ContactInput{
+			Name:    fmt.Sprintf("Recipient %02d", i),
+			Address: fmt.Sprintf("%d Window St\nAustin, TX 787%02d", i, i),
+		}); err != nil {
+			t.Fatalf("save contact %d: %v", i, err)
+		}
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithContactService(contacts),
+	)
+	m.step = stepTo
+	m.recipientField = 0
+	m.toName.Focus()
+	m.refreshContacts()
+
+	for range 5 {
+		updateForTest(t, m, controlKey(tea.KeyDown))
+	}
+	view := m.View()
+	if !strings.Contains(view, "› Recipient 06") {
+		t.Fatalf("saved-recipient picker should show selected contact beyond first page: %q", view)
+	}
+	if strings.Contains(view, "Recipient 01") {
+		t.Fatalf("saved-recipient picker should window past the first page: %q", view)
+	}
+	if !strings.Contains(view, "↑") {
+		t.Fatalf("saved-recipient picker should show previous-page cue: %q", view)
+	}
+}
+
+func TestAccountAddressBookWindowsSelectedRecipient(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	contacts := app.NewContactService(store)
+	for i := 1; i <= 6; i++ {
+		if _, err := contacts.SaveContact(context.Background(), user.ID, "", app.ContactInput{
+			Name:    fmt.Sprintf("Recipient %02d", i),
+			Address: fmt.Sprintf("%d Account Ave\nDenver, CO 802%02d", i, i),
+		}); err != nil {
+			t.Fatalf("save contact %d: %v", i, err)
+		}
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithContactService(contacts),
+	)
+	updateForTest(t, m, runeKey('a'))
+	for range 5 {
+		updateForTest(t, m, controlKey(tea.KeyDown))
+	}
+
+	view := m.View()
+	if !strings.Contains(view, "› Recipient 06") || !strings.Contains(view, "Name: Recipient 06") {
+		t.Fatalf("account address book should keep selected recipient visible: %q", view)
+	}
+	if strings.Contains(view, "› Recipient 01") {
+		t.Fatalf("account address book selected marker should move off first row: %q", view)
+	}
+	if !strings.Contains(view, "↑") {
+		t.Fatalf("account address book should show previous-page cue: %q", view)
 	}
 }
 
@@ -476,8 +662,8 @@ func TestAccountOrderNavigationShowsSelectedOrderDetail(t *testing.T) {
 
 	updateForTest(t, m, runeKey('a'))
 	view := m.View()
-	if !strings.Contains(view, "order detail") || !strings.Contains(view, "To: Katherine Johnson") {
-		t.Fatalf("account detail should start on latest order: %q", view)
+	if !strings.Contains(view, "selected detail") || !strings.Contains(view, "To: Katherine Johnson") {
+		t.Fatalf("account dashboard should show selected latest order: %q", view)
 	}
 
 	updateForTest(t, m, controlKey(tea.KeyDown))
@@ -489,13 +675,127 @@ func TestAccountOrderNavigationShowsSelectedOrderDetail(t *testing.T) {
 	if m.step != stepAccount {
 		t.Fatalf("enter from account detail should stay in account, got step %v", m.step)
 	}
-	if view := m.View(); !strings.Contains(view, "order detail stays in account") {
-		t.Fatalf("account detail should explain explicit payment action: %q", view)
+	if m.accountFocus != accountFocusOrderDetail {
+		t.Fatalf("enter should focus in-account order detail, got focus %v", m.accountFocus)
+	}
+	if view := m.View(); !strings.Contains(view, "order detail") || !strings.Contains(view, "To: Grace Hopper") || strings.Contains(view, "order detail stays in account") {
+		t.Fatalf("account detail should be a real in-account detail surface: %q", view)
 	}
 
 	updateForTest(t, m, runeKey('p'))
 	if m.step != stepSent {
 		t.Fatalf("explicit payment action should open checkout/payment surface, got step %v", m.step)
+	}
+}
+
+func TestAccountRecentMailWindowsSelectedOrder(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	for i := 1; i <= 6; i++ {
+		checkout := app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), tuiCheckoutProvider{id: fmt.Sprintf("cs_test_window_%02d", i)})
+		if _, err := checkout.CreatePaymentIntentForUser(context.Background(), user.ID, fmt.Sprintf("checkout-window-%02d", i), app.DraftInput{
+			FromName: "Ada",
+			ToName:   fmt.Sprintf("Recipient %02d", i),
+			Address:  fmt.Sprintf("%d Mail Rd\nBoston, MA 021%02d", i, i),
+			Body:     fmt.Sprintf("Windowed order %02d.", i),
+		}); err != nil {
+			t.Fatalf("create checkout %d: %v", i, err)
+		}
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithPaymentStatusService(app.NewPaymentStatusService(store)),
+	)
+	updateForTest(t, m, runeKey('a'))
+	for range 5 {
+		updateForTest(t, m, controlKey(tea.KeyDown))
+	}
+
+	view := m.View()
+	if !strings.Contains(view, "› Recipient 01") || !strings.Contains(view, "To: Recipient 01") {
+		t.Fatalf("recent mail should keep selected order visible past first page: %q", view)
+	}
+	if strings.Contains(view, "› Recipient 06") {
+		t.Fatalf("recent mail selected marker should move off initial row: %q", view)
+	}
+	if !strings.Contains(view, "↑") {
+		t.Fatalf("recent mail should show previous-page cue: %q", view)
+	}
+}
+
+func TestAccountRetryPaymentActionUsesAppBoundary(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	nonce := 0
+	checkoutLinks := app.NewCheckoutLinkService(store, app.CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			nonce++
+			return fmt.Sprintf("account-retry-nonce-%d", nonce), nil
+		},
+	})
+	provider := &retryTuiCheckoutProvider{ids: []string{"cs_test_account_original", "cs_test_account_retry"}}
+	checkout := app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), app.NewFakePaymentProvider()).
+		WithCheckoutLinkService(checkoutLinks).
+		WithCheckoutCoordinator(app.NewCheckoutCoordinator(store, app.DefaultPricingPolicy(), provider, checkoutLinks, app.PaymentProviderStripe))
+	statuses := app.NewPaymentStatusServiceWithCheckoutLinks(store, checkoutLinks)
+
+	first, err := checkout.CreatePaymentIntentForUser(ctx, user.ID, "account-retry", app.DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace Hopper",
+		Address:  "123 Main St\nArlington, VA 22201",
+		Body:     "Retry this from account.",
+	})
+	if err != nil {
+		t.Fatalf("create checkout: %v", err)
+	}
+	if _, err := store.UpdatePaymentIntentStatus(ctx, first.StoredPaymentIntent.ID, domain.PaymentIntentFailed); err != nil {
+		t.Fatalf("mark failed: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithCheckoutService(checkout),
+		WithPaymentStatusService(statuses),
+	)
+	updateForTest(t, m, runeKey('a'))
+	if view := m.View(); !strings.Contains(view, "p retry payment") || !strings.Contains(view, "Payment: failed") {
+		t.Fatalf("account failed order should expose retry action: %q", view)
+	}
+
+	cmd := updateForTest(t, m, runeKey('p'))
+	if cmd == nil {
+		t.Fatal("account retry should return retry command")
+	}
+	rawMsg := cmd()
+	msg, ok := rawMsg.(paymentRetryCreatedMsg)
+	if !ok {
+		t.Fatalf("retry command returned %T", rawMsg)
+	}
+	updateForTest(t, m, msg)
+
+	if provider.calls != 2 {
+		t.Fatalf("provider calls = %d, want 2", provider.calls)
+	}
+	if m.step != stepSent {
+		t.Fatalf("account retry should land on checkout screen, got step %v", m.step)
+	}
+	if m.paymentStatus.PaymentIntent.ID == first.StoredPaymentIntent.ID {
+		t.Fatalf("retry reused original payment id %s", m.paymentStatus.PaymentIntent.ID)
+	}
+	if !strings.Contains(m.View(), "retry checkout ready") {
+		t.Fatalf("retry checkout view missing ready status: %q", m.View())
 	}
 }
 
@@ -523,10 +823,10 @@ func TestRecipientCanSelectSavedAddressDuringCompose(t *testing.T) {
 	if m.step != stepTo || len(m.accountContacts) != 1 {
 		t.Fatalf("entering recipient should load contacts, step=%v contacts=%d", m.step, len(m.accountContacts))
 	}
-	if view := m.View(); !strings.Contains(view, "saved addresses") || !strings.Contains(view, "Grace Hopper") {
+	if view := m.View(); !strings.Contains(view, "saved recipients") || !strings.Contains(view, "Grace Hopper") {
 		t.Fatalf("recipient view missing saved contacts: %q", view)
 	}
-	if view := m.View(); !strings.Contains(view, "enter apply selected") || !strings.Contains(view, "up/down saved") {
+	if view := m.View(); !strings.Contains(view, "enter apply selected") || !strings.Contains(view, "up/down saved") || !strings.Contains(view, "ctrl+s save current") {
 		t.Fatalf("recipient view should make saved-contact selection obvious: %q", view)
 	}
 
