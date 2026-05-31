@@ -15,6 +15,8 @@ landed. The exact-command preflight runbook for the current integrated baseline
 is `docs/fulfillment-live-send-preflight-runbook-2026-05-30.md`. The
 fake-provider paid-letter preflight plan for staging is
 `docs/fulfillment-fake-provider-paid-letter-preflight-plan-2026-05-30.md`.
+The narrow queue-boundary implementation plan is
+`docs/fulfillment-fake-provider-queue-boundary-slice-plan-2026-05-31.md`.
 
 Recipient validation and correction canonicalization is now satisfied for the
 recipient side of live-send readiness: approved normalized recipient addresses
@@ -46,6 +48,9 @@ Known blockers:
   order/attempt rows are consistent, then stopped because no pending fake
   fulfillment submissions exist. See
   `docs/fulfillment-fake-provider-paid-letter-preflight-discovery-rerun-2026-05-31.md`.
+- The operator-safe queue boundary for creating exactly one pending
+  fake-provider fulfillment submission from one explicit paid, validated order
+  is planned but not implemented yet.
 - Remaining blockers are exact-release preflight execution, exact-release
   fake-provider paid-letter preflight execution, exact-release payment/artifact
   admin detail execution, production Lob account/webhook/secret review,
@@ -112,6 +117,8 @@ checked off.
   fulfillment submissions for the same letter.
 - [x] Operator detail output can show the paid order/payment attempt and
   rendered artifact used for the fulfillment submission.
+- [ ] Operator-safe queue boundary exists to create exactly one pending
+  fake-provider fulfillment submission from one explicit paid, validated order.
 - [ ] Exactly one paid staging order is queued through the approved app-layer
   fulfillment boundary as a pending fake-provider submission.
 - [ ] Exact-release fake-provider paid-letter preflight is executed after the

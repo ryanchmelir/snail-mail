@@ -9,6 +9,12 @@
   `payment_intents` reads with opt-in `MailOrder` / `PaymentAttempt` reads,
   reports mismatches without changing user-facing behavior, and includes a Fly
   staging evidence runbook.
+- Added
+  `docs/fulfillment-fake-provider-queue-boundary-slice-plan-2026-05-31.md` to
+  define the next fulfillment slice: an operator-safe admin/app boundary that
+  creates exactly one pending fake-provider fulfillment submission from one
+  explicit paid, validated staging order without Lob live sends, worker-loop
+  mode, or broad queue scanning.
 
 ## 2026-05-30
 

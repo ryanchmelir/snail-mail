@@ -1210,7 +1210,11 @@ false promises:
   `docs/fulfillment-fake-provider-paid-letter-preflight-discovery-rerun-2026-05-31.md`
   confirmed the command is available and payment order/attempt rows are
   consistent, then stopped because no pending fake fulfillment submission exists
-  to inspect or submit.
+  to inspect or submit. The next narrow slice is planned in
+  `docs/fulfillment-fake-provider-queue-boundary-slice-plan-2026-05-31.md`:
+  an operator-safe admin/app boundary that targets one explicit paid,
+  validated order and creates one pending fake-provider submission without
+  Lob, worker-loop mode, or broad queue scanning.
 - Live sends: not approved. The readiness checklist requires address
   validation cost/usage observability, exact-release preflight, fake-provider
   paid-letter preflight, alert routing or an explicit operational exception,
