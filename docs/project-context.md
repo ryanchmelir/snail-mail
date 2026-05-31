@@ -867,6 +867,24 @@ Slice 7R: opt-in order/attempt payment status reader.
 - No runtime read model was flipped, no `/pay` behavior changed by default, no
   `--apply` command was run, and fulfillment/live sends stayed disabled.
 
+Slice 7S: payment read shadow audit.
+
+- Added a read-only admin parity command:
+  `snailmail-admin payments order-attempts parity`.
+- The audit compares legacy `payment_intents` reads with shadow
+  `MailOrder` / `PaymentAttempt` reads for individual payment views, latest-open
+  lookup, presentation state, current/latest attempts, and historical attempt
+  lists.
+- The audit suppresses side effects while comparing: it does not flip
+  `SNAILMAIL_PAYMENT_READ_MODEL`, create missing checkout links, expire
+  checkout links, run backfill `--apply`, alter `/pay`, or touch fulfillment.
+- Added coverage for open, paid, failed, canceled, expired, retry,
+  superseded, latest-open, and historical attempt parity.
+- Added
+  `docs/payment-read-shadow-audit-staging-runbook-2026-05-31.md` as the
+  operator path for preserving staging shadow-mode evidence after Platform
+  deploys current `main`.
+
 Slice P1: platform staging/release foundation.
 
 - Added `docs/staging-release-foundation.md` as the minimum staging target and

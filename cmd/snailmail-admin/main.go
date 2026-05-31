@@ -156,6 +156,8 @@ func runPaymentsAdmin(ctx context.Context, args []string, stdout io.Writer, stde
 	switch args[1] {
 	case "backfill":
 		return runPaymentOrderAttemptBackfill(ctx, args[2:], stdout, stderr, openStore)
+	case "parity":
+		return runPaymentOrderAttemptParity(ctx, args[2:], stdout, stderr, openStore)
 	default:
 		writePaymentOrderAttemptsUsage(stderr)
 		return fmt.Errorf("unknown payments order-attempts command %q", args[1])
@@ -191,6 +193,38 @@ func runPaymentOrderAttemptBackfill(ctx context.Context, args []string, stdout i
 	writeOrderAttemptBackfillReport(stdout, report)
 	if err != nil {
 		return fmt.Errorf("payments order-attempts backfill: %w", err)
+	}
+	return nil
+}
+
+func runPaymentOrderAttemptParity(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
+	fs := flag.NewFlagSet("snailmail-admin payments order-attempts parity", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	limit := fs.Int("limit", 0, "maximum legacy payment rows to compare")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+
+	handle, err := openStore(ctx)
+	if err != nil {
+		return err
+	}
+	defer handle.Close()
+
+	checkoutLinkConfig, err := runtimecfg.CheckoutLinkConfigFromEnv()
+	if err != nil {
+		return fmt.Errorf("checkout link config: %w", err)
+	}
+	checkoutLinks := app.NewCheckoutLinkService(handle.Store, checkoutLinkConfig)
+	report, err := app.NewPaymentReadParityAuditService(handle.Store, checkoutLinks).Run(ctx, app.PaymentReadParityAuditOptions{
+		Limit: *limit,
+	})
+	writePaymentReadParityAuditReport(stdout, report)
+	if err != nil {
+		return fmt.Errorf("payments order-attempts parity: %w", err)
 	}
 	return nil
 }
@@ -670,6 +704,7 @@ func writeAdminUsage(w io.Writer) {
 	fmt.Fprintln(w, "  snailmail-admin fulfillment <unknown|submissions|lob> ...")
 	fmt.Fprintln(w, "  snailmail-admin payments orders detail [--order-id ID|--submission-id ID]")
 	fmt.Fprintln(w, "  snailmail-admin payments order-attempts backfill [--dry-run|--apply] [--limit N]")
+	fmt.Fprintln(w, "  snailmail-admin payments order-attempts parity [--limit N]")
 }
 
 func writeAddressUsage(w io.Writer) {
@@ -721,12 +756,15 @@ func writePaymentsUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage:")
 	fmt.Fprintln(w, "  snailmail-admin payments orders detail [--order-id ID|--submission-id ID]")
 	fmt.Fprintln(w, "  snailmail-admin payments order-attempts backfill [--dry-run|--apply] [--limit N]")
+	fmt.Fprintln(w, "  snailmail-admin payments order-attempts parity [--limit N]")
 }
 
 func writePaymentOrderAttemptsUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage:")
 	fmt.Fprintln(w, "  snailmail-admin payments order-attempts backfill [--dry-run|--apply] [--limit N]")
+	fmt.Fprintln(w, "  snailmail-admin payments order-attempts parity [--limit N]")
 	fmt.Fprintln(w, "default mode is dry-run; pass --apply only after reviewing the report")
+	fmt.Fprintln(w, "parity mode is read-only; it compares legacy reads with order/attempt shadow reads")
 }
 
 func parseSubmissionStatuses(raw string) ([]domain.FulfillmentSubmissionStatus, error) {
@@ -843,6 +881,41 @@ func writeOrderAttemptBackfillReport(w io.Writer, report app.OrderAttemptBackfil
 			emptyDash(string(issue.MailOrderID)),
 			emptyDash(string(issue.PaymentAttemptID)),
 			issue.Message,
+		)
+	}
+	_ = tw.Flush()
+}
+
+func writePaymentReadParityAuditReport(w io.Writer, report app.PaymentReadParityAuditReport) {
+	fmt.Fprintln(w, "payment_read_shadow_audit=true")
+	fmt.Fprintln(w, "mode: read-only")
+	fmt.Fprintln(w, "legacy_read_model: legacy")
+	fmt.Fprintln(w, "shadow_read_model: order_attempt")
+	fmt.Fprintf(w, "payment_intents_scanned: %d\n", report.PaymentIntentsScanned)
+	fmt.Fprintf(w, "users_scanned: %d\n", report.UsersScanned)
+	fmt.Fprintf(w, "payment_views_compared: %d\n", report.PaymentViewsCompared)
+	fmt.Fprintf(w, "latest_open_compared: %d\n", report.LatestOpenCompared)
+	fmt.Fprintf(w, "mismatches: %d\n", len(report.Mismatches))
+	fmt.Fprintln(w, "operator_note: read-only shadow audit; does not change SNAILMAIL_PAYMENT_READ_MODEL, create checkout links, expire checkout links, run apply, or print checkout URLs")
+	if len(report.Mismatches) == 0 {
+		fmt.Fprintln(w, "no payment read parity mismatches found")
+		return
+	}
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "SEVERITY\tCODE\tSCOPE\tFIELD\tUSER\tPAYMENT_INTENT\tORDER\tATTEMPT\tLEGACY\tORDER_ATTEMPT\tMESSAGE")
+	for _, mismatch := range report.Mismatches {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			mismatch.Severity,
+			mismatch.Code,
+			mismatch.Scope,
+			mismatch.Field,
+			emptyDash(string(mismatch.UserID)),
+			emptyDash(string(mismatch.PaymentIntentID)),
+			emptyDash(string(mismatch.MailOrderID)),
+			emptyDash(string(mismatch.PaymentAttemptID)),
+			emptyDash(mismatch.Legacy),
+			emptyDash(mismatch.OrderAttempt),
+			mismatch.Message,
 		)
 	}
 	_ = tw.Flush()

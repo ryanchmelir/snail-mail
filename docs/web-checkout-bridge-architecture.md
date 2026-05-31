@@ -127,6 +127,17 @@ until the backfill dry-run, parity audit, staging shadow mode, and flip
 criteria in `docs/payment-read-model-flip-plan-2026-05-30.md` have been
 reviewed and accepted.
 
+Operators can compare the two read models without changing runtime behavior:
+
+```text
+snailmail-admin payments order-attempts parity
+```
+
+This shadow audit is read-only. It reports mismatches, does not create or
+expire checkout links, and keeps the served payment read model unchanged. Use
+`docs/payment-read-shadow-audit-staging-runbook-2026-05-31.md` for the staging
+evidence path.
+
 ## Core Domain Addition
 
 Add a `CheckoutLink` domain concept. It is a first-party access token for an
