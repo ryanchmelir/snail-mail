@@ -10,6 +10,10 @@
   required, provider-normalized text should not be forced for
   provider-classified safe standardization, and Preview should not be the normal
   validation work surface.
+- Added `docs/tui-address-validation-minimal-keystroke-plan.md` with the TUI
+  behavior, keymap, footer, state-ownership, automated-test, and manual-QA plan
+  for the minimal-keystroke address flow once Address exposes the required app
+  decision model.
 - Added `docs/lob-address-validation-staging-qa-2026-05-31.md` with the
   passing staging Lob test-mode address-validation QA evidence: runtime
   guardrails, baseline/post usage reports, explicit recipient and return checks
