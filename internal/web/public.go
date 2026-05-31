@@ -27,7 +27,7 @@ type page struct {
 type home struct {
 	Command string
 	Tagline string
-	Intro   string
+	Hint    string
 }
 
 type section struct {
@@ -59,7 +59,7 @@ var publicPages = map[string]page{
 		Home: home{
 			Command: "ssh stamps.sh",
 			Tagline: "Real mail, sent like code.",
-			Intro:   "Write something worth mailing. stamps.sh turns a terminal session into a real letter.",
+			Hint:    "terminal -> paper -> mailbox",
 		},
 	},
 	"/pricing": {
@@ -249,8 +249,6 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
       --muted: #555f5a;
       --line: #e5e7e6;
       --accent: #18795d;
-      --accent-soft: #eef7f3;
-      --code-bg: #f5f5f5;
     }
 
     * {
@@ -294,7 +292,8 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
 
     .wordmark,
     code,
-    .command {
+    .command,
+    .mail-hint {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
     }
 
@@ -331,19 +330,25 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
       min-height: 62vh;
     }
 
+    .home {
+      padding-top: clamp(2.5rem, 10vh, 6rem);
+    }
+
     .command {
-      margin: 0 0 1rem;
-      font-size: 2.35rem;
+      margin: 0 0 1.15rem;
+      font-size: 2.25rem;
       line-height: 1.08;
       font-weight: 700;
       overflow-wrap: anywhere;
     }
 
-    .command code {
-      background: var(--accent-soft);
-      color: var(--fg);
-      padding: 0.08rem 0.22rem;
-      border-radius: 0.18rem;
+    .cursor {
+      display: inline-block;
+      width: 0.56em;
+      height: 0.1em;
+      margin-left: 0.08em;
+      background: var(--fg);
+      transform: translateY(-0.12em);
     }
 
     h1 {
@@ -377,8 +382,10 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
       font-size: 1.05rem;
     }
 
-    footer {
+    .mail-hint {
       color: var(--muted);
+      margin-top: 2.6rem;
+      font-size: 0.92rem;
     }
 
     section {
@@ -413,13 +420,6 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
       margin-bottom: 0;
     }
 
-    footer {
-      border-top: 1px solid var(--line);
-      margin-top: 4rem;
-      padding-top: 1rem;
-      font-size: 0.9rem;
-    }
-
     @media (max-width: 640px) {
       .wrap {
         padding: 1.1rem 1rem 2.25rem;
@@ -436,7 +436,7 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
       }
 
       .command {
-        font-size: 1.8rem;
+        font-size: 1.72rem;
       }
 
       h1,
@@ -459,9 +459,11 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
 
     <main>
       {{if .Home.Command}}
-        <p class="command"><code>{{.Home.Command}}</code></p>
-        <h1>{{.Home.Tagline}}</h1>
-        <p class="lead">{{.Home.Intro}}</p>
+        <div class="home">
+          <p class="command" aria-label="$ {{.Home.Command}}"><span>$ {{.Home.Command}}</span><span class="cursor" aria-hidden="true"></span></p>
+          <h1>{{.Home.Tagline}}</h1>
+          <p class="mail-hint">{{.Home.Hint}}</p>
+        </div>
       {{else}}
         <h1 class="page-title">{{.Title}}</h1>
         {{range .Lead}}<p class="lead">{{.}}</p>{{end}}
@@ -486,10 +488,6 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
         {{end}}
       {{end}}
     </main>
-
-    <footer>
-      <span>stamps.sh</span>
-    </footer>
   </div>
 </body>
 </html>
