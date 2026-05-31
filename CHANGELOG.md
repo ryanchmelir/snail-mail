@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-05-31
+
+### Added
+
+- Added the read-only Web Checkout payment read shadow audit:
+  `snailmail-admin payments order-attempts parity` compares legacy
+  `payment_intents` reads with opt-in `MailOrder` / `PaymentAttempt` reads,
+  reports mismatches without changing user-facing behavior, and includes a Fly
+  staging evidence runbook.
+
 ## 2026-05-30
 
 ### Added

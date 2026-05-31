@@ -132,6 +132,30 @@ func (s *CheckoutLinkService) PresentationForPaymentIntent(ctx context.Context, 
 	return presentation, nil
 }
 
+func (s *CheckoutLinkService) PresentationForExistingPaymentIntent(ctx context.Context, intent domain.PaymentIntent, expiresAt time.Time) (CheckoutPresentation, error) {
+	presentation := checkoutPresentationFromIntent(intent)
+	if s == nil || s.store == nil || intent.ID == "" || intent.UserID == "" || intent.CheckoutURL == "" {
+		return presentation, nil
+	}
+	if !presentation.CanRefresh {
+		return presentation, nil
+	}
+	link, err := s.store.GetCheckoutLinkByPaymentIntent(ctx, intent.ID)
+	if err != nil {
+		return presentation, err
+	}
+	view, err := s.viewForLink(link)
+	if err != nil {
+		return presentation, err
+	}
+	presentation.ShortCheckoutURL = view.ShortURL
+	presentation.ExpiresAt = link.ExpiresAt
+	if !expiresAt.IsZero() {
+		presentation.ExpiresAt = expiresAt
+	}
+	return presentation, nil
+}
+
 func (s *CheckoutLinkService) Lookup(ctx context.Context, token string) (CheckoutLinkResolution, error) {
 	token = strings.TrimSpace(token)
 	if s == nil || s.store == nil || token == "" || len(s.secret) == 0 {

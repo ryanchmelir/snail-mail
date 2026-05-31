@@ -101,17 +101,19 @@ type CheckoutAttemptHistory struct {
 }
 
 type PaymentStatusService struct {
-	store     storage.Store
-	links     *CheckoutLinkService
-	readModel PaymentReadModel
+	store                     storage.Store
+	links                     *CheckoutLinkService
+	readModel                 PaymentReadModel
+	updateExpiredCheckoutLink bool
+	createMissingCheckoutLink bool
 }
 
 func NewPaymentStatusService(store storage.Store) *PaymentStatusService {
-	return &PaymentStatusService{store: store, readModel: PaymentReadModelLegacy}
+	return &PaymentStatusService{store: store, readModel: PaymentReadModelLegacy, updateExpiredCheckoutLink: true, createMissingCheckoutLink: true}
 }
 
 func NewPaymentStatusServiceWithCheckoutLinks(store storage.Store, links *CheckoutLinkService) *PaymentStatusService {
-	return &PaymentStatusService{store: store, links: links, readModel: PaymentReadModelLegacy}
+	return &PaymentStatusService{store: store, links: links, readModel: PaymentReadModelLegacy, updateExpiredCheckoutLink: true, createMissingCheckoutLink: true}
 }
 
 func (s *PaymentStatusService) WithReadModel(readModel PaymentReadModel) *PaymentStatusService {
@@ -121,6 +123,22 @@ func (s *PaymentStatusService) WithReadModel(readModel PaymentReadModel) *Paymen
 	if readModel.Valid() {
 		s.readModel = readModel
 	}
+	return s
+}
+
+func (s *PaymentStatusService) WithExpiredCheckoutLinkUpdates(enabled bool) *PaymentStatusService {
+	if s == nil {
+		return s
+	}
+	s.updateExpiredCheckoutLink = enabled
+	return s
+}
+
+func (s *PaymentStatusService) WithMissingCheckoutLinkCreation(enabled bool) *PaymentStatusService {
+	if s == nil {
+		return s
+	}
+	s.createMissingCheckoutLink = enabled
 	return s
 }
 
@@ -227,7 +245,7 @@ func (s *PaymentStatusService) attachCheckoutPresentation(ctx context.Context, v
 	if view.Refreshable {
 		if link, err := s.store.GetCheckoutLinkByPaymentIntent(ctx, view.PaymentIntent.ID); err == nil {
 			if link.Status == domain.CheckoutLinkExpired || !time.Now().UTC().Before(link.ExpiresAt) {
-				if link.Status != domain.CheckoutLinkExpired {
+				if link.Status != domain.CheckoutLinkExpired && s.updateExpiredCheckoutLink {
 					if updated, updateErr := s.store.UpdateCheckoutLinkStatus(ctx, link.ID, domain.CheckoutLinkExpired); updateErr == nil {
 						link = updated
 					}
@@ -251,7 +269,7 @@ func (s *PaymentStatusService) attachCheckoutPresentation(ctx context.Context, v
 	if !view.Refreshable || view.PaymentIntent.CheckoutURL == "" {
 		return
 	}
-	presentation, err := s.links.PresentationForPaymentIntent(ctx, view.PaymentIntent, time.Time{})
+	presentation, err := s.checkoutPresentation(ctx, view.PaymentIntent, time.Time{})
 	if err != nil {
 		return
 	}
@@ -408,7 +426,7 @@ func (s *PaymentStatusService) checkoutAttemptView(ctx context.Context, intent d
 		return attempt
 	}
 	if linkFound && (link.Status == domain.CheckoutLinkExpired || !time.Now().UTC().Before(link.ExpiresAt)) && attempt.CanRefresh {
-		if link.Status != domain.CheckoutLinkExpired {
+		if link.Status != domain.CheckoutLinkExpired && s.updateExpiredCheckoutLink {
 			if updated, updateErr := s.store.UpdateCheckoutLinkStatus(ctx, link.ID, domain.CheckoutLinkExpired); updateErr == nil {
 				link = updated
 				attempt.CheckoutLinkStatus = updated.Status
@@ -423,7 +441,7 @@ func (s *PaymentStatusService) checkoutAttemptView(ctx context.Context, intent d
 	}
 
 	if s != nil && s.links != nil && attempt.CanRefresh && intent.CheckoutURL != "" {
-		if linked, err := s.links.PresentationForPaymentIntent(ctx, intent, time.Time{}); err == nil {
+		if linked, err := s.checkoutPresentation(ctx, intent, time.Time{}); err == nil {
 			attempt.ShortCheckoutURL = linked.ShortCheckoutURL
 			attempt.RawProviderURL = linked.RawProviderURL
 			attempt.ExpiresAt = linked.ExpiresAt
@@ -669,7 +687,7 @@ func (s *PaymentStatusService) checkoutAttemptViewFromOrderAttempt(ctx context.C
 		return view
 	}
 	if linkFound && (link.Status == domain.CheckoutLinkExpired || !time.Now().UTC().Before(link.ExpiresAt)) && view.CanRefresh {
-		if link.Status != domain.CheckoutLinkExpired {
+		if link.Status != domain.CheckoutLinkExpired && s.updateExpiredCheckoutLink {
 			if updated, updateErr := s.store.UpdateCheckoutLinkStatus(ctx, link.ID, domain.CheckoutLinkExpired); updateErr == nil {
 				link = updated
 				view.CheckoutLinkStatus = updated.Status
@@ -686,7 +704,7 @@ func (s *PaymentStatusService) checkoutAttemptViewFromOrderAttempt(ctx context.C
 	if s != nil && s.links != nil && view.CanRefresh && attempt.CheckoutURL != "" {
 		presentationIntent := paymentIntentForAttemptPresentation(intent, attempt)
 		presentationIntent.Status = paymentIntentStatusFromPaymentStatus(state)
-		if linked, err := s.links.PresentationForPaymentIntent(ctx, presentationIntent, attempt.ExpiresAt); err == nil {
+		if linked, err := s.checkoutPresentation(ctx, presentationIntent, attempt.ExpiresAt); err == nil {
 			view.ShortCheckoutURL = linked.ShortCheckoutURL
 			view.RawProviderURL = linked.RawProviderURL
 			view.ExpiresAt = linked.ExpiresAt
@@ -720,6 +738,16 @@ func (s *PaymentStatusService) checkoutLinkForAttempt(ctx context.Context, payme
 		return domain.CheckoutLink{}, false
 	}
 	return link, true
+}
+
+func (s *PaymentStatusService) checkoutPresentation(ctx context.Context, intent domain.PaymentIntent, expiresAt time.Time) (CheckoutPresentation, error) {
+	if s == nil || s.links == nil {
+		return checkoutPresentationFromIntent(intent), nil
+	}
+	if s.createMissingCheckoutLink {
+		return s.links.PresentationForPaymentIntent(ctx, intent, expiresAt)
+	}
+	return s.links.PresentationForExistingPaymentIntent(ctx, intent, expiresAt)
 }
 
 func applyAttemptToPaymentStatus(view *PaymentStatusView, attempt CheckoutAttemptView) {

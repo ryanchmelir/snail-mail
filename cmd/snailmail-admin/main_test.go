@@ -511,6 +511,42 @@ func TestAdminPaymentsOrdersDetailRequiresSingleSelector(t *testing.T) {
 	}
 }
 
+func TestAdminPaymentsOrderAttemptsParity(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	createAdminFulfillmentSubmission(t, store, "order-attempt-parity")
+
+	if err := runAdmin(ctx, []string{
+		"payments", "order-attempts", "backfill", "--apply",
+	}, ioDiscard(), ioDiscard(), testStoreOpener(store)); err != nil {
+		t.Fatalf("run payment backfill apply: %v", err)
+	}
+
+	var out bytes.Buffer
+	err := runAdmin(ctx, []string{
+		"payments", "order-attempts", "parity", "--limit", "10",
+	}, &out, ioDiscard(), testStoreOpener(store))
+	if err != nil {
+		t.Fatalf("run payment parity: %v", err)
+	}
+	text := out.String()
+	for _, want := range []string{
+		"payment_read_shadow_audit=true",
+		"mode: read-only",
+		"legacy_read_model: legacy",
+		"shadow_read_model: order_attempt",
+		"payment_intents_scanned: 1",
+		"payment_views_compared: 1",
+		"latest_open_compared: 1",
+		"mismatches: 0",
+		"does not change SNAILMAIL_PAYMENT_READ_MODEL",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("parity output = %q, missing %q", text, want)
+		}
+	}
+}
+
 func TestAdminUnknownReleaseRetryRequiresNoProviderMailConfirmation(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
