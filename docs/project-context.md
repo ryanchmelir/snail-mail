@@ -1206,7 +1206,11 @@ false promises:
   in
   `docs/fulfillment-fake-provider-paid-letter-preflight-discovery-2026-05-31.md`;
   it stopped before queue inspection because staging did not yet include the
-  new admin command.
+  new admin command. The rerun in
+  `docs/fulfillment-fake-provider-paid-letter-preflight-discovery-rerun-2026-05-31.md`
+  confirmed the command is available and payment order/attempt rows are
+  consistent, then stopped because no pending fake fulfillment submission exists
+  to inspect or submit.
 - Live sends: not approved. The readiness checklist requires address
   validation cost/usage observability, exact-release preflight, fake-provider
   paid-letter preflight, alert routing or an explicit operational exception,
