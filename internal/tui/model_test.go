@@ -277,6 +277,37 @@ func TestBodyUsesTabForPreviewAndHidesCtrlN(t *testing.T) {
 	}
 }
 
+func TestWritePlaceholdersAreClearlyExamples(t *testing.T) {
+	m := newTestModel()
+	m.step = stepAddress
+	m.focusForStep()
+
+	if view := m.View(); !strings.Contains(view, "example: 123 Main St") {
+		t.Fatalf("recipient address placeholder should read as an example: %q", view)
+	}
+	updateForTest(t, m, runeKey('4'))
+	if got := m.address.Value(); got != "4" {
+		t.Fatalf("recipient address value = %q, want typed text only", got)
+	}
+	if view := m.View(); strings.Contains(view, "example: 123 Main St") {
+		t.Fatalf("recipient address placeholder should disappear after typing: %q", view)
+	}
+
+	m = newTestModel()
+	m.step = stepBody
+	m.focusForStep()
+	if view := m.View(); !strings.Contains(view, "start typing your letter") {
+		t.Fatalf("letter placeholder should describe typing: %q", view)
+	}
+	updateForTest(t, m, runeKey('H'))
+	if got := m.body.Value(); got != "H" {
+		t.Fatalf("letter value = %q, want typed text only", got)
+	}
+	if view := m.View(); strings.Contains(view, "start typing your letter") {
+		t.Fatalf("letter placeholder should disappear after typing: %q", view)
+	}
+}
+
 func TestPaymentFooterOmitsEnterClose(t *testing.T) {
 	m := newTestModel()
 	m.step = stepSent
@@ -834,7 +865,7 @@ func TestWriteSenderPromotesMissingReturnAddressProfile(t *testing.T) {
 	if !strings.Contains(view, "write / sender") || strings.Contains(view, "write / sender / recipient") {
 		t.Fatalf("sender breadcrumb should show only current step: %q", view)
 	}
-	if !strings.Contains(view, "tab return address") || !strings.Contains(view, "return address not") || !strings.Contains(view, "One saved sender profile") || !strings.Contains(view, "Save stores defaults") || !strings.Contains(view, "check verifies") || !strings.Contains(view, "return address.") || !strings.Contains(view, "default receipt") {
+	if !strings.Contains(view, "tab return address") || !strings.Contains(view, "return address not") || !strings.Contains(view, "Sender profile: save defaults; check return address.") || !strings.Contains(view, "receipt email") {
 		t.Fatalf("missing return address should be promoted in sender: %q", view)
 	}
 
@@ -875,6 +906,29 @@ func TestWriteSenderPromotesMissingReturnAddressProfile(t *testing.T) {
 	}
 	if approved.ReceiptEmail != "ada@example.test" {
 		t.Fatalf("approval should preserve receipt email, got %q", approved.ReceiptEmail)
+	}
+}
+
+func TestSenderReturnAddressVisibleAtDefaultTerminalSize(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	addressValidation := app.NewAddressValidationService(store, addressvalidation.NewFakeProvider())
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithReturnAddressService(app.NewReturnAddressService(store, addressValidation)),
+	)
+	updateForTest(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	m.next()
+
+	view := m.View()
+	for _, want := range []string{"write / sender", "return address", "example: 1 Return Way", "receipt email", "tab return address"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("default-size sender view missing %q: %q", want, view)
+		}
 	}
 }
 
@@ -1068,7 +1122,7 @@ func TestPreviewRequiresSenderProfileBeforePayment(t *testing.T) {
 	m.refreshReturnAddress()
 
 	view := m.View()
-	if !strings.Contains(view, "tab sender profile") || !strings.Contains(view, "esc edit") || strings.Contains(view, "enter sender profile") || strings.Contains(view, "tab review") {
+	if !strings.Contains(view, "Sender profile: return address not") || !strings.Contains(view, "tab sender profile") || !strings.Contains(view, "esc edit") || strings.Contains(view, "enter sender profile") || strings.Contains(view, "tab review") {
 		t.Fatalf("preview should route missing sender profile before payment while keeping edit escape: %q", view)
 	}
 	updateForTest(t, m, controlKey(tea.KeyTab))
@@ -2876,8 +2930,8 @@ func TestPreviewViewportHeightRespondsToTerminalSize(t *testing.T) {
 
 	m.width = 80
 	m.height = 24
-	if got := m.previewViewportHeight(); got != 2 {
-		t.Fatalf("stacked preview viewport height = %d, want 2", got)
+	if got := m.previewViewportHeight(); got != 4 {
+		t.Fatalf("stacked preview viewport height = %d, want 4", got)
 	}
 }
 

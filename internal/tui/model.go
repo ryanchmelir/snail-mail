@@ -286,34 +286,43 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 		ti := textinput.New()
 		ti.Placeholder = ph
 		ti.Prompt = "> "
-		ti.TextStyle = r.NewStyle()
+		ti.TextStyle = r.NewStyle().Foreground(lipgloss.Color("15"))
 		ti.PlaceholderStyle = r.NewStyle().Foreground(lipgloss.Color("241"))
 		ti.Cursor.Style = r.NewStyle().Foreground(tuiAccent)
 		return ti
 	}
 
 	addr := textarea.New()
-	addr.Placeholder = "123 Main St\nCity, ST 12345"
+	addr.Placeholder = "example: 123 Main St\nCity, ST 12345"
 	addr.Prompt = "> "
 	addr.ShowLineNumbers = false
 	addr.Cursor.Style = r.NewStyle().Foreground(tuiAccent)
 	addr.FocusedStyle.CursorLine = r.NewStyle().Background(lipgloss.Color("235"))
+	addr.FocusedStyle.Text = r.NewStyle().Foreground(lipgloss.Color("15"))
+	addr.FocusedStyle.Placeholder = r.NewStyle().Foreground(lipgloss.Color("241"))
+	addr.BlurredStyle.Placeholder = r.NewStyle().Foreground(lipgloss.Color("241"))
 	addr.KeyMap.InsertNewline.SetEnabled(true)
 
 	returnAddr := textarea.New()
-	returnAddr.Placeholder = "1 Return Way\nCity, ST 12345"
+	returnAddr.Placeholder = "example: 1 Return Way\nCity, ST 12345"
 	returnAddr.Prompt = "> "
 	returnAddr.ShowLineNumbers = false
 	returnAddr.Cursor.Style = r.NewStyle().Foreground(tuiAccent)
 	returnAddr.FocusedStyle.CursorLine = r.NewStyle().Background(lipgloss.Color("235"))
+	returnAddr.FocusedStyle.Text = r.NewStyle().Foreground(lipgloss.Color("15"))
+	returnAddr.FocusedStyle.Placeholder = r.NewStyle().Foreground(lipgloss.Color("241"))
+	returnAddr.BlurredStyle.Placeholder = r.NewStyle().Foreground(lipgloss.Color("241"))
 	returnAddr.KeyMap.InsertNewline.SetEnabled(true)
 
 	body := textarea.New()
-	body.Placeholder = "Write your letter…"
+	body.Placeholder = "start typing your letter"
 	body.Prompt = ""
 	body.ShowLineNumbers = false
 	body.Cursor.Style = r.NewStyle().Foreground(tuiAccent)
 	body.FocusedStyle.CursorLine = r.NewStyle().Background(lipgloss.Color("235"))
+	body.FocusedStyle.Text = r.NewStyle().Foreground(lipgloss.Color("15"))
+	body.FocusedStyle.Placeholder = r.NewStyle().Foreground(lipgloss.Color("241"))
+	body.BlurredStyle.Placeholder = r.NewStyle().Foreground(lipgloss.Color("241"))
 	body.KeyMap.InsertNewline.SetEnabled(true)
 
 	m := &Model{
@@ -1514,12 +1523,25 @@ func (m *Model) centerInTerminal(content string) string {
 }
 
 func (m *Model) senderView() string {
-	left := m.panel("sender", lipgloss.JoinVertical(
-		lipgloss.Left,
+	if m.senderProfileNeedsAttention() {
+		lines := []string{
+			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Sender profile: save defaults; check return address."),
+			m.fieldView("name", m.fromName.View(), m.senderField == senderFieldName),
+			m.fieldView("return address", m.returnAddr.View(), m.senderField == senderFieldReturnAddress),
+			m.fieldView("receipt email", m.receiptEmail.View(), m.senderField == senderFieldReceipt),
+		}
+		lines = append(lines, m.returnValidationSummaryLines()...)
+		return m.widePanel("sender", lipgloss.JoinVertical(lipgloss.Left, lines...))
+	}
+
+	lines := []string{
 		m.fieldView("name", m.fromName.View(), m.senderField == senderFieldName),
+	}
+	lines = append(lines,
 		"",
 		m.fieldView("receipt email", m.receiptEmail.View(), m.senderField == senderFieldReceipt),
-	))
+	)
+	left := m.panel("sender", lipgloss.JoinVertical(lipgloss.Left, lines...))
 	right := m.senderProfilePanel()
 	return m.joinPanels(left, right)
 }
@@ -1531,14 +1553,6 @@ func (m *Model) senderProfilePanel() string {
 		"",
 		m.kv("sender", m.valueOr(m.fromName.Value(), m.senderProfileNameSummary())),
 		m.kv("default receipt", m.senderProfileReceiptSummary()),
-	}
-	if m.senderProfileNeedsAttention() {
-		lines = append(lines,
-			"",
-			m.fieldView("return address", m.returnAddr.View(), m.senderField == senderFieldReturnAddress),
-		)
-		lines = append(lines, m.returnValidationSummaryLines()...)
-		return m.panel("sender profile", lipgloss.JoinVertical(lipgloss.Left, lines...))
 	}
 	lines = append(lines,
 		m.kv("return address", m.returnAddressSummary()),
@@ -1660,7 +1674,7 @@ func (m *Model) fieldView(label, control string, focused bool) string {
 		Render(lipgloss.JoinVertical(
 			lipgloss.Left,
 			labelStyle.Render(label),
-			m.r.NewStyle().Foreground(lipgloss.Color("15")).Render(control),
+			control,
 		))
 }
 
@@ -1703,6 +1717,9 @@ func (m *Model) previewSummaryLines(preview app.DraftPreview, artifact render.Ar
 		m.kv("To", preview.DisplayToName()),
 		m.kv("Addr", preview.DisplayAddressBlock()),
 	}
+	if m.returnAddressRequired() && !m.returnAddressView.Ready {
+		lines = append(lines, m.kv("Sender profile", m.returnAddressPaymentBlockMessage()))
+	}
 	if validationLines := m.recipientValidationSummaryLines(); len(validationLines) > 0 {
 		lines = append(lines, validationLines...)
 	}
@@ -1721,6 +1738,9 @@ func (m *Model) previewSummaryLines(preview app.DraftPreview, artifact render.Ar
 	lines = []string{
 		m.kv("To", preview.DisplayToName()),
 		m.kv("Addr", preview.DisplayAddressBlock()),
+	}
+	if m.returnAddressRequired() && !m.returnAddressView.Ready {
+		lines = append(lines, m.kv("Sender profile", m.returnAddressPaymentBlockMessage()))
 	}
 	if validationLines := m.recipientValidationSummaryLines(); len(validationLines) > 0 {
 		lines = append(lines, validationLines...)
@@ -2300,6 +2320,17 @@ func (m *Model) returnAddressValidationSummary() string {
 		return returnAddressCheckMessage(m.returnAddressView.Message)
 	}
 	return "not checked"
+}
+
+func (m *Model) returnAddressPaymentBlockMessage() string {
+	switch summary := m.returnAddressValidationSummary(); summary {
+	case "not set":
+		return "return address not set"
+	case "not checked":
+		return "check return address before payment"
+	default:
+		return summary
+	}
 }
 
 func returnAddressCheckMessage(message string) string {
@@ -3627,7 +3658,7 @@ func (m *Model) appHeight() int {
 	if m.height <= 0 {
 		return 40
 	}
-	target := m.height - 4
+	target := m.height - 2
 	if target < 12 {
 		return m.height
 	}
@@ -4408,8 +4439,8 @@ func (m *Model) resize() {
 
 	contentH := clamp(m.contentHeight(), 4, 10_000)
 	// Address smaller than body.
-	m.returnAddr.SetHeight(clamp(min(6, contentH), 3, 6))
-	m.address.SetHeight(clamp(min(6, contentH), 3, 6))
+	m.returnAddr.SetHeight(clamp(min(2, contentH), 2, 4))
+	m.address.SetHeight(clamp(min(2, contentH), 2, 4))
 	m.body.SetHeight(clamp(contentH, 6, 24))
 }
 

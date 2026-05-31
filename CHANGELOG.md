@@ -41,6 +41,11 @@
 
 ### Fixed
 
+- Fixed Write sender setup at default 80x24 terminal size so the promoted
+  return-address field and receipt field are visible without expanding the
+  macOS terminal, restored muted example-style placeholders for address and
+  letter fields, and made Preview explain the sender-profile requirement before
+  routing `tab` back to setup.
 - Wired the live SSH checkout service with the same
   `AddressValidationService` used by the TUI before installing the Stripe
   checkout coordinator, so a fresh approved recipient validation can be enforced
