@@ -108,7 +108,7 @@ func loadPaymentOrderDetailView(ctx context.Context, store storage.Store, orderI
 			return paymentOrderDetailView{}, err
 		}
 		view.Submission, err = store.GetFulfillmentSubmissionByLetter(ctx, view.Order.LetterID)
-		if err != nil {
+		if err != nil && !errors.Is(err, storage.ErrNotFound) {
 			return paymentOrderDetailView{}, fmt.Errorf("load fulfillment submission for order %s: %w", orderID, err)
 		}
 	}
@@ -121,13 +121,6 @@ func loadPaymentOrderDetailView(ctx context.Context, store storage.Store, orderI
 	if err != nil {
 		return paymentOrderDetailView{}, err
 	}
-	if view.Submission.PaymentIntentID != "" {
-		view.PaymentIntent, err = store.GetPaymentIntent(ctx, view.Submission.PaymentIntentID)
-		if err != nil {
-			return paymentOrderDetailView{}, err
-		}
-	}
-
 	attemptID := view.Order.PaidAttemptID
 	if attemptID == "" {
 		attemptID = view.Order.CurrentAttemptID
@@ -138,6 +131,22 @@ func loadPaymentOrderDetailView(ctx context.Context, store storage.Store, orderI
 			return paymentOrderDetailView{}, err
 		}
 		view.AttemptFound = true
+	}
+	if view.Submission.PaymentIntentID != "" {
+		view.PaymentIntent, err = store.GetPaymentIntent(ctx, view.Submission.PaymentIntentID)
+		if err != nil {
+			return paymentOrderDetailView{}, err
+		}
+	} else if view.AttemptFound {
+		view.PaymentIntent, err = paymentIntentForAdminPaymentAttempt(ctx, store, view.Attempt)
+		switch {
+		case err == nil:
+		case errors.Is(err, storage.ErrNotFound):
+		case errors.Is(err, storage.ErrConflict):
+			view.Issues = append(view.Issues, "payment_intent_reference_conflict")
+		default:
+			return paymentOrderDetailView{}, err
+		}
 	}
 
 	recipientValidationID := view.Order.RecipientAddressValidationID
@@ -197,6 +206,9 @@ func paymentOrderPreflightIssues(view paymentOrderDetailView) []string {
 		if view.Attempt.Provider == "" {
 			issues = append(issues, "payment_provider_missing")
 		}
+		if view.Attempt.ProviderIntentID == "" && view.Attempt.ProviderCheckoutSessionID == "" && view.Attempt.ProviderPaymentIntentID == "" {
+			issues = append(issues, "payment_attempt_provider_reference_missing")
+		}
 	}
 	if view.Artifact.ID != view.Order.ArtifactID || view.Artifact.LetterID != view.Order.LetterID || view.Artifact.UserID != view.Order.UserID {
 		issues = append(issues, "artifact_order_mismatch")
@@ -248,6 +260,9 @@ func paymentOrderPreflightIssues(view paymentOrderDetailView) []string {
 	if view.Letter.State != domain.StateQueued && view.Letter.State != domain.StatePaymentAuthorized {
 		issues = append(issues, "letter_not_queueable")
 	}
+	if view.Submission.ID == "" && view.Letter.State != domain.StatePaymentAuthorized {
+		issues = append(issues, "letter_not_ready_for_new_submission")
+	}
 	if view.Order.RecipientAddressValidationID == "" {
 		issues = append(issues, "recipient_validation_missing")
 	}
@@ -285,6 +300,59 @@ func paymentOrderPreflightIssues(view paymentOrderDetailView) []string {
 		}
 	}
 	return issues
+}
+
+func paymentIntentForAdminPaymentAttempt(ctx context.Context, store storage.Store, attempt domain.PaymentAttempt) (domain.PaymentIntent, error) {
+	if store == nil || strings.TrimSpace(attempt.Provider) == "" {
+		return domain.PaymentIntent{}, storage.ErrInvalidArgument
+	}
+	refs := uniqueAdminPaymentAttemptProviderReferences(attempt)
+	if len(refs) == 0 {
+		return domain.PaymentIntent{}, storage.ErrNotFound
+	}
+	var (
+		found bool
+		match domain.PaymentIntent
+	)
+	for _, ref := range refs {
+		intent, err := store.GetPaymentIntentByProviderReference(ctx, attempt.Provider, ref)
+		if errors.Is(err, storage.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return domain.PaymentIntent{}, err
+		}
+		if found && intent.ID != match.ID {
+			return domain.PaymentIntent{}, storage.ErrConflict
+		}
+		match = intent
+		found = true
+	}
+	if !found {
+		return domain.PaymentIntent{}, storage.ErrNotFound
+	}
+	return match, nil
+}
+
+func uniqueAdminPaymentAttemptProviderReferences(attempt domain.PaymentAttempt) []string {
+	seen := make(map[string]struct{}, 3)
+	var refs []string
+	for _, ref := range []string{
+		attempt.ProviderIntentID,
+		attempt.ProviderCheckoutSessionID,
+		attempt.ProviderPaymentIntentID,
+	} {
+		ref = strings.TrimSpace(ref)
+		if ref == "" {
+			continue
+		}
+		if _, ok := seen[ref]; ok {
+			continue
+		}
+		seen[ref] = struct{}{}
+		refs = append(refs, ref)
+	}
+	return refs
 }
 
 func writePaymentOrderDetail(w io.Writer, view paymentOrderDetailView) {
@@ -335,6 +403,7 @@ func writePaymentOrderDetail(w io.Writer, view paymentOrderDetailView) {
 	fmt.Fprintf(w, "return_validation_status: %s\n", emptyDash(string(view.ReturnValidation.Status)))
 	fmt.Fprintf(w, "return_validation_approved: %t\n", view.ReturnValidationFound && view.ReturnValidation.Approved)
 	fmt.Fprintf(w, "return_validation_provider: %s\n", emptyDash(view.ReturnValidation.Provider))
+	fmt.Fprintf(w, "ready_to_queue_lob_test_submission: %t\n", readyToQueueLobTestSubmission(view))
 	fmt.Fprintf(w, "ready_for_provider_paid_preflight: %t\n", len(view.Issues) == 0)
 	fmt.Fprintf(w, "ready_for_fake_paid_preflight: %t\n", len(view.Issues) == 0 && view.Submission.Provider == app.FulfillmentProviderFake)
 	fmt.Fprintf(w, "ready_for_lob_test_paid_preflight: %t\n", len(view.Issues) == 0 && view.Submission.Provider == app.FulfillmentProviderLob)
@@ -346,7 +415,17 @@ func writePaymentOrderDetail(w io.Writer, view paymentOrderDetailView) {
 		fmt.Fprintln(w, "operator_note: safe for one-shot provider paid-letter preflight; keep live sends disabled")
 		return
 	}
+	if readyToQueueLobTestSubmission(view) {
+		fmt.Fprintln(w, "operator_note: paid order evidence is ready for the explicit Lob test-mode queue command; no fulfillment submission exists yet")
+		return
+	}
 	fmt.Fprintln(w, "operator_note: not safe for provider paid-letter preflight; resolve issues before any worker command")
+}
+
+func readyToQueueLobTestSubmission(view paymentOrderDetailView) bool {
+	return view.Submission.ID == "" &&
+		len(view.Issues) == 1 &&
+		view.Issues[0] == "fulfillment_submission_missing"
 }
 
 func artifactMatchesOrder(view paymentOrderDetailView) bool {

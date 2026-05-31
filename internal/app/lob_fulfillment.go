@@ -28,6 +28,7 @@ const (
 )
 
 var ErrLiveFulfillmentDisabled = errors.New("live fulfillment sends disabled")
+var ErrLobAddressInvalid = errors.New("lob address invalid")
 
 type LobConfig struct {
 	APIKey         string
@@ -117,7 +118,7 @@ func (p *LobFulfillmentProvider) SubmitLetter(ctx context.Context, request Fulfi
 func (p *LobFulfillmentProvider) submitLetterRaw(ctx context.Context, request FulfillmentRequest) (lobLetterResponse, error) {
 	apiKey := strings.TrimSpace(p.APIKey)
 	if request.IdempotencyKey == "" || request.ToName == "" || request.ToAddress.Empty() || !request.Artifact.Valid() {
-		return lobLetterResponse{}, storage.ErrInvalidArgument
+		return lobLetterResponse{}, fmt.Errorf("%w: lob submit request requires idempotency key, recipient name/address, and a valid rendered artifact", storage.ErrInvalidArgument)
 	}
 	if err := p.ValidateSubmitConfig(); err != nil {
 		return lobLetterResponse{}, err
@@ -125,7 +126,7 @@ func (p *LobFulfillmentProvider) submitLetterRaw(ctx context.Context, request Fu
 
 	toAddress, err := parseLobAddress(request.ToName, request.ToAddress)
 	if err != nil {
-		return lobLetterResponse{}, err
+		return lobLetterResponse{}, fmt.Errorf("lob recipient address invalid: %w", err)
 	}
 	fromName := strings.TrimSpace(request.FromName)
 	fromPostalAddress := request.FromAddress
@@ -135,7 +136,7 @@ func (p *LobFulfillmentProvider) submitLetterRaw(ctx context.Context, request Fu
 	}
 	fromAddress, err := parseLobAddress(fromName, fromPostalAddress)
 	if err != nil {
-		return lobLetterResponse{}, fmt.Errorf("%w: lob return name and address are required", ErrFulfillmentConfigurationInvalid)
+		return lobLetterResponse{}, fmt.Errorf("%w: lob return address invalid: %w", ErrFulfillmentConfigurationInvalid, err)
 	}
 
 	body := &bytes.Buffer{}
@@ -477,17 +478,20 @@ type lobAddress struct {
 	Country      string
 }
 
-var lobLastLinePattern = regexp.MustCompile(`^(.+),\s*([A-Za-z]{2})\s+(\d{5}(?:-\d{4})?)$`)
+var lobLastLinePatterns = []*regexp.Regexp{
+	regexp.MustCompile(`^(.+),\s*([A-Za-z]{2})\s+(\d{5}(?:-\d{4})?)$`),
+	regexp.MustCompile(`^(.+)\s+([A-Za-z]{2})\s+(\d{5}(?:-\d{4})?)$`),
+}
 
 func parseLobAddress(name string, address domain.Address) (lobAddress, error) {
 	name = strings.TrimSpace(name)
 	lines := address.Lines()
 	if name == "" || len(lines) < 2 {
-		return lobAddress{}, storage.ErrInvalidArgument
+		return lobAddress{}, lobAddressInvalid("lob address requires a name and at least two address lines")
 	}
-	matches := lobLastLinePattern.FindStringSubmatch(lines[len(lines)-1])
+	matches := parseLobLastLine(lines[len(lines)-1])
 	if len(matches) != 4 {
-		return lobAddress{}, storage.ErrInvalidArgument
+		return lobAddress{}, lobAddressInvalid(`lob address last line must be "City, ST ZIP" or "City ST ZIP"`)
 	}
 	line2 := ""
 	if len(lines) > 2 {
@@ -495,13 +499,27 @@ func parseLobAddress(name string, address domain.Address) (lobAddress, error) {
 	}
 	return lobAddress{
 		Name:         name,
-		AddressLine1: lines[0],
-		AddressLine2: line2,
+		AddressLine1: strings.TrimSpace(lines[0]),
+		AddressLine2: strings.TrimSpace(line2),
 		City:         strings.TrimSpace(matches[1]),
-		State:        strings.ToUpper(matches[2]),
-		ZIP:          matches[3],
+		State:        strings.ToUpper(strings.TrimSpace(matches[2])),
+		ZIP:          strings.TrimSpace(matches[3]),
 		Country:      "US",
 	}, nil
+}
+
+func parseLobLastLine(line string) []string {
+	line = strings.TrimSpace(line)
+	for _, pattern := range lobLastLinePatterns {
+		if matches := pattern.FindStringSubmatch(line); len(matches) == 4 {
+			return matches
+		}
+	}
+	return nil
+}
+
+func lobAddressInvalid(message string) error {
+	return fmt.Errorf("%w: %w: %s", storage.ErrInvalidArgument, ErrLobAddressInvalid, message)
 }
 
 func writeLobAddressFields(writer *multipart.Writer, prefix string, address lobAddress) {

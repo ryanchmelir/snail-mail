@@ -11,6 +11,7 @@ import (
 
 	"github.com/ryanchmelir/snail-mail/internal/domain"
 	"github.com/ryanchmelir/snail-mail/internal/render"
+	"github.com/ryanchmelir/snail-mail/internal/storage"
 )
 
 func TestLobFulfillmentProviderSubmitsLetterWithIdempotencyAndAuth(t *testing.T) {
@@ -66,6 +67,73 @@ func TestLobFulfillmentProviderSubmitsLetterWithIdempotencyAndAuth(t *testing.T)
 	}
 	if submission.ProviderSubmissionID != "ltr_lob_123" || submission.Status != domain.FulfillmentStatusAccepted {
 		t.Fatalf("submission = %#v", submission)
+	}
+}
+
+func TestLobFulfillmentProviderAcceptsCanonicalLastLineWithoutComma(t *testing.T) {
+	var sawRequest bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawRequest = true
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Fatalf("parse multipart: %v", err)
+		}
+		if got := r.FormValue("to[address_city]"); got != "New York" {
+			t.Fatalf("to city = %q", got)
+		}
+		if got := r.FormValue("to[address_state]"); got != "NY" {
+			t.Fatalf("to state = %q", got)
+		}
+		if got := r.FormValue("from[address_city]"); got != "San Francisco" {
+			t.Fatalf("from city = %q", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"ltr_lob_canonical","status":"rendered"}`))
+	}))
+	defer server.Close()
+
+	provider := NewLobFulfillmentProvider(LobConfig{
+		APIKey:  "test_lob_key",
+		BaseURL: server.URL,
+	})
+	request := lobFulfillmentRequest()
+	request.ToAddress = domain.NewAddress("123 Main St\nNew York NY 10001")
+	request.FromAddress = domain.NewAddress("9 Request Way\nSan Francisco CA 94105")
+	submission, err := provider.SubmitLetter(context.Background(), request)
+	if err != nil {
+		t.Fatalf("submit letter: %v", err)
+	}
+	if !sawRequest {
+		t.Fatal("test server did not see request")
+	}
+	if submission.ProviderSubmissionID != "ltr_lob_canonical" || submission.Status != domain.FulfillmentStatusAccepted {
+		t.Fatalf("submission = %#v", submission)
+	}
+}
+
+func TestLobFulfillmentProviderReportsRecipientAddressParseBeforeRequest(t *testing.T) {
+	var sawRequest bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawRequest = true
+		http.Error(w, "should not be called", http.StatusInternalServerError)
+	}))
+	defer server.Close()
+
+	provider := NewLobFulfillmentProvider(LobConfig{
+		APIKey:  "test_lob_key",
+		BaseURL: server.URL,
+	})
+	request := lobFulfillmentRequest()
+	request.ToAddress = domain.NewAddress("123 Main St\nAddress Parser Cannot Split This")
+	_, err := provider.SubmitLetter(context.Background(), request)
+	if !errors.Is(err, ErrLobAddressInvalid) || !errors.Is(err, storage.ErrInvalidArgument) {
+		t.Fatalf("error = %v, want ErrLobAddressInvalid and ErrInvalidArgument", err)
+	}
+	if !strings.Contains(err.Error(), "lob recipient address invalid") ||
+		!strings.Contains(err.Error(), "last line") {
+		t.Fatalf("error = %v, want recipient address parse context", err)
+	}
+	if sawRequest {
+		t.Fatal("test server saw request for pre-request parse failure")
 	}
 }
 

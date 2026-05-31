@@ -81,7 +81,39 @@ LOB_API_KEY_MODE=test
 
 Stop on any other value.
 
-## 2. Queue Dry-Run For One Paid Order
+## 2. Read-Only Paid Order Detail Before Queue
+
+```bash
+flyctl ssh console -a "$FLY_APP" --process-group "$FLY_PROCESS_GROUP" \
+  --command "sh -lc 'cd /app && SNAILMAIL_RUN_MIGRATIONS=false ./snailmail-admin payments orders detail --order-id \"$MAIL_ORDER_ID\"'" \
+  2>&1 | tee "$PREFLIGHT_LOG_DIR/payment-order-detail-before-queue.txt"
+```
+
+Required result before queueing:
+
+```text
+payment_order_detail=true
+lookup: order_id
+mail_order_status: paid
+payment_attempt_status: paid
+payment_provider: stripe
+payment_intent_status: succeeded
+payment_intent_artifact_match: true
+artifact_matches_order: true
+fulfillment_submission_id: -
+recipient_validation_approved: true
+return_validation_approved: true
+ready_to_queue_lob_test_submission: true
+ready_for_lob_test_paid_preflight: false
+preflight_issue_count: 1
+preflight_issue: fulfillment_submission_missing
+```
+
+Stop if any other issue appears. If a fulfillment submission already exists,
+switch to the submission detail command in step 5 and do not create another
+submission.
+
+## 3. Queue Dry-Run For One Paid Order
 
 ```bash
 flyctl ssh console -a "$FLY_APP" --process-group "$FLY_PROCESS_GROUP" \
@@ -106,7 +138,7 @@ queue_issue_count: 0
 
 Stop if any `queue_issue` appears.
 
-## 3. Create One Pending Lob Test Submission
+## 4. Create One Pending Lob Test Submission
 
 ```bash
 flyctl ssh console -a "$FLY_APP" --process-group "$FLY_PROCESS_GROUP" \
@@ -135,7 +167,7 @@ test -n "$FULFILLMENT_SUBMISSION_ID"
 test "$FULFILLMENT_SUBMISSION_ID" != "-"
 ```
 
-## 4. Verify Paid Order, Artifact, And Submission Detail
+## 5. Verify Paid Order, Artifact, And Submission Detail
 
 ```bash
 flyctl ssh console -a "$FLY_APP" --process-group "$FLY_PROCESS_GROUP" \
@@ -166,7 +198,7 @@ preflight_issue_count: 0
 
 Stop if any `preflight_issue` appears.
 
-## 5. Submit Only The Explicit Lob Test Submission
+## 6. Submit Only The Explicit Lob Test Submission
 
 ```bash
 flyctl ssh console -a "$FLY_APP" --process-group "$FLY_PROCESS_GROUP" \
@@ -186,9 +218,11 @@ worker_loop_enabled: false
 before_status: pending
 provider_submission_id_present: true
 provider_submission_id_redacted: ltr_...
+fulfillment_attempt_count: 0
 rendered_artifact_id: artifact_...
 rendered_artifact_hash: sha256:...
 rendered_artifact_page_count: 1
+lob_request_attempted: true
 operator_note: Lob test-mode submit path completed; live sends remained disabled
 ```
 
@@ -197,7 +231,27 @@ response status. Stop if the command returns an error, live sends are reported
 as enabled, the provider submission id is absent, or the output prints a raw
 provider id.
 
-## 6. Evidence Record
+If the command fails, it must still print redacted failure evidence before
+returning nonzero:
+
+```text
+lob_test_submission_submit=false
+before_status: pending
+after_status: pending
+provider_submission_id_present: false
+fulfillment_attempt_count: 0
+lob_request_attempted: false|true|unknown
+failure_phase: pre_lob_request|lob_response|lob_request_error|unknown
+failure_code:
+failure_message:
+```
+
+`failure_phase=pre_lob_request` means no Lob letter should exist for this
+submission. Address parsing errors include whether the recipient or return
+address could not be converted into Lob's temporary structured request shape;
+do not retry until the underlying readiness data is corrected.
+
+## 7. Evidence Record
 
 Record these fields only:
 

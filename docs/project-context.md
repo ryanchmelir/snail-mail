@@ -1386,11 +1386,16 @@ false promises:
   with fulfillment, live sends, and worker loop required to remain disabled.
   `snailmail-admin payments orders detail` ties the paid order, paid attempt,
   rendered artifact, and pending Lob submission together without printing
-  addresses, letter body, checkout URL, or raw provider ids.
+  addresses, letter body, checkout URL, or raw provider ids; when run by
+  `--order-id` before queueing it now reports the order/payment/artifact
+  evidence and a single expected `fulfillment_submission_missing` readiness
+  issue.
   `snailmail-admin fulfillment submissions submit-lob-test` submits only one
-  explicit pending Lob submission with a `test_...` key and redacts the Lob
-  provider id in operator evidence. The earlier fake-provider discovery records
-  remain historical context; the next staging proof is Lob test mode, not a
+  explicit pending Lob submission with a `test_...` key, redacts the Lob
+  provider id in operator evidence, and prints a redacted failure-phase report
+  before returning nonzero if submission stops before Lob request construction
+  or in a Lob response. The earlier fake-provider discovery records remain
+  historical context; the next staging proof is Lob test mode, not a
   fake-provider worker pass.
 - Web Checkout staging proof on Fly release v16 confirmed fresh SSH/TUI Stripe
   Checkout payment, webhook convergence, branded `/pay/<token>/success`

@@ -710,6 +710,12 @@ func runSubmissionsSubmitLobTest(ctx context.Context, args []string, stdout io.W
 		WithAddressValidationService(app.NewAddressValidationService(handle.Store, nil))
 	updated, err := service.SubmitQueuedLetter(ctx, submissionID)
 	if err != nil {
+		after, getErr := handle.Store.GetFulfillmentSubmission(context.Background(), submissionID)
+		if getErr != nil {
+			after = before
+		}
+		artifact, _ := handle.Store.GetRenderedArtifact(context.Background(), before.ArtifactID)
+		writeLobTestSubmissionSubmitFailure(stdout, before, after, artifact, err)
 		return fmt.Errorf("submit Lob test submission %s: %w", submissionID, err)
 	}
 	artifact, err := handle.Store.GetRenderedArtifact(context.Background(), updated.ArtifactID)
@@ -1085,12 +1091,94 @@ func writeLobTestSubmissionSubmit(w io.Writer, before domain.FulfillmentSubmissi
 	fmt.Fprintf(w, "after_status: %s\n", updated.Status)
 	fmt.Fprintf(w, "provider_submission_id_present: %t\n", updated.ProviderSubmissionID != "")
 	fmt.Fprintf(w, "provider_submission_id_redacted: %s\n", redactProviderID(updated.ProviderSubmissionID))
+	fmt.Fprintf(w, "fulfillment_attempt_count: %d\n", updated.AttemptCount)
+	fmt.Fprintf(w, "fulfillment_next_attempt_at: %s\n", formatOptionalTime(updated.NextAttemptAt))
 	fmt.Fprintf(w, "rendered_artifact_id: %s\n", artifact.ID)
 	fmt.Fprintf(w, "rendered_artifact_hash: %s\n", artifact.ContentHash)
 	fmt.Fprintf(w, "rendered_artifact_page_count: %d\n", artifact.PageCount)
 	fmt.Fprintf(w, "rendered_artifact_byte_count: %d\n", artifact.ByteCount)
 	fmt.Fprintf(w, "payment_intent_id: %s\n", updated.PaymentIntentID)
+	fmt.Fprintln(w, "lob_request_attempted: true")
 	fmt.Fprintln(w, "operator_note: Lob test-mode submit path completed; live sends remained disabled")
+}
+
+func writeLobTestSubmissionSubmitFailure(w io.Writer, before domain.FulfillmentSubmission, after domain.FulfillmentSubmission, artifact domain.RenderedArtifact, submitErr error) {
+	if after.ID == "" {
+		after = before
+	}
+	failure := classifyLobTestSubmitFailure(submitErr)
+	fmt.Fprintln(w, "lob_test_submission_submit=false")
+	fmt.Fprintf(w, "submission_id: %s\n", emptyDash(string(before.ID)))
+	fmt.Fprintf(w, "letter_id: %s\n", emptyDash(string(before.LetterID)))
+	fmt.Fprintf(w, "provider: %s\n", emptyDash(before.Provider))
+	fmt.Fprintf(w, "lob_test_key: %t\n", app.IsLobTestAPIKey(runtimecfg.String("LOB_API_KEY", "")))
+	fmt.Fprintf(w, "fulfillment_enabled: %t\n", runtimecfg.Bool("SNAILMAIL_FULFILLMENT_ENABLED", false))
+	fmt.Fprintf(w, "live_sends_enabled: %t\n", runtimecfg.Bool("SNAILMAIL_FULFILLMENT_LIVE_SENDS", false))
+	fmt.Fprintf(w, "worker_loop_enabled: %t\n", runtimecfg.Bool("SNAILMAIL_FULFILLMENT_WORKER_LOOP", false))
+	fmt.Fprintf(w, "before_status: %s\n", emptyDash(string(before.Status)))
+	fmt.Fprintf(w, "after_status: %s\n", emptyDash(string(after.Status)))
+	fmt.Fprintf(w, "provider_submission_id_present: %t\n", after.ProviderSubmissionID != "")
+	fmt.Fprintf(w, "provider_submission_id_redacted: %s\n", redactProviderID(after.ProviderSubmissionID))
+	fmt.Fprintf(w, "fulfillment_attempt_count: %d\n", after.AttemptCount)
+	fmt.Fprintf(w, "fulfillment_next_attempt_at: %s\n", formatOptionalTime(after.NextAttemptAt))
+	fmt.Fprintf(w, "rendered_artifact_id: %s\n", emptyDash(string(artifact.ID)))
+	fmt.Fprintf(w, "rendered_artifact_hash: %s\n", emptyDash(artifact.ContentHash))
+	fmt.Fprintf(w, "rendered_artifact_page_count: %d\n", artifact.PageCount)
+	fmt.Fprintf(w, "rendered_artifact_byte_count: %d\n", artifact.ByteCount)
+	fmt.Fprintf(w, "payment_intent_id: %s\n", emptyDash(string(before.PaymentIntentID)))
+	fmt.Fprintf(w, "lob_request_attempted: %s\n", failure.RequestAttempted)
+	fmt.Fprintf(w, "failure_phase: %s\n", failure.Phase)
+	fmt.Fprintf(w, "failure_code: %s\n", failure.Code)
+	fmt.Fprintf(w, "failure_message: %s\n", emptyDash(failure.Message))
+	fmt.Fprintln(w, "operator_note: Lob test-mode submit did not complete; inspect failure_phase before retrying the same explicit submission")
+}
+
+type lobTestSubmitFailure struct {
+	RequestAttempted string
+	Phase            string
+	Code             string
+	Message          string
+}
+
+func classifyLobTestSubmitFailure(err error) lobTestSubmitFailure {
+	message := sanitizedAdminError(err)
+	switch {
+	case errors.Is(err, app.ErrLobAddressInvalid):
+		return lobTestSubmitFailure{RequestAttempted: "false", Phase: "pre_lob_request", Code: "lob_address_invalid", Message: message}
+	case errors.Is(err, app.ErrLiveFulfillmentDisabled):
+		return lobTestSubmitFailure{RequestAttempted: "false", Phase: "pre_lob_request", Code: "live_fulfillment_disabled", Message: message}
+	case errors.Is(err, app.ErrFulfillmentConfigurationInvalid):
+		return lobTestSubmitFailure{RequestAttempted: "false", Phase: "pre_lob_request", Code: "fulfillment_configuration_invalid", Message: message}
+	case errors.Is(err, app.ErrAddressValidationBlocked):
+		return lobTestSubmitFailure{RequestAttempted: "false", Phase: "pre_lob_request", Code: "address_validation_blocked", Message: message}
+	case errors.Is(err, storage.ErrInvalidArgument):
+		return lobTestSubmitFailure{RequestAttempted: "false", Phase: "pre_lob_request", Code: "invalid_fulfillment_request", Message: message}
+	}
+	var lobErr app.LobAPIError
+	if errors.As(err, &lobErr) {
+		return lobTestSubmitFailure{
+			RequestAttempted: "true",
+			Phase:            "lob_response",
+			Code:             fmt.Sprintf("lob_api_error_%d", lobErr.StatusCode),
+			Message:          fmt.Sprintf("Lob API returned HTTP %d; inspect Lob dashboard/logs using redacted metadata", lobErr.StatusCode),
+		}
+	}
+	var netErr net.Error
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.As(err, &netErr) {
+		return lobTestSubmitFailure{RequestAttempted: "unknown", Phase: "lob_request_error", Code: "lob_request_error", Message: "Lob request failed before a confirmed provider response"}
+	}
+	return lobTestSubmitFailure{RequestAttempted: "unknown", Phase: "unknown", Code: "unknown_error", Message: message}
+}
+
+func sanitizedAdminError(err error) string {
+	if err == nil {
+		return ""
+	}
+	message := strings.TrimSpace(err.Error())
+	replacer := strings.NewReplacer("\r", " ", "\n", " ", "\t", " ")
+	message = replacer.Replace(message)
+	message = strings.Join(strings.Fields(message), " ")
+	return message
 }
 
 func redactProviderID(id string) string {
