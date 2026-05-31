@@ -389,4 +389,3 @@ Preview should be mostly read-only:
   Lob letter creation does not verify `from` the same way it verifies `to`.
 - Whether a post-payment Lob strictness `422` should automatically trigger a
   refund workflow or first enter a support review queue.
-
