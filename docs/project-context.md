@@ -1068,6 +1068,33 @@ Slice 7T: staging payment read-model flip preparation.
   change `/pay`, run backfill `--apply`, enable fulfillment, or broaden web
   checkout/account behavior.
 
+Slice P11: staging payment read-model flip and Lob test-mode secret prep.
+
+- Preserved `docs/payment-read-model-staging-flip-report-2026-05-31.md`.
+- Captured fresh Fly Managed Postgres full backup
+  `backup_1780229241_b7ce6ac73631d1c8` for cluster
+  `snailmail-staging-pg` before the flip.
+- Ran limited and full payment read parity before deploy; both reported
+  `mismatches: 0` across three payment views and two latest-open comparisons.
+- Set the staging Fly secret `LOB_API_KEY` from the local operator test-mode
+  value without printing or committing the secret; runtime checks report
+  `LOB_API_KEY_MODE=test`.
+- Deployed current `main` commit `0a21e4b` to `snailmail-staging` with
+  `SNAILMAIL_PAYMENT_READ_MODEL=order_attempt`, producing Fly release version
+  `15`, release ID `JLxbo4k22JZxnTapJYkO427NA`, and image
+  `registry.fly.io/snailmail-staging:deployment-01KSYZ06AYH8SJHCGDE1ZFDYFT`.
+- Confirmed the running API process reports
+  `payment_read_model=order_attempt`, startup logs show `order_attempt` for
+  both `api` and `sshd`, and API health passed.
+- Reran limited and full payment read parity after deploy; both reported
+  `mismatches: 0`.
+- Kept fulfillment disabled, worker loop disabled, live sends disabled, and
+  default fulfillment provider `fake`; the next Fulfillment proof can use an
+  explicit operator override with `SNAILMAIL_FULFILLMENT_PROVIDER=lob`.
+- No production resources were created, no live Lob sends were enabled, no
+  worker loop was started, no fulfillment action was run, and no backfill
+  `--apply` was run.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
