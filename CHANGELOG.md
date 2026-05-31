@@ -10,6 +10,11 @@
   required, provider-normalized text should not be forced for
   provider-classified safe standardization, and Preview should not be the normal
   validation work surface.
+- Added `docs/lob-address-validation-staging-qa-2026-05-31.md` with the
+  passing staging Lob test-mode address-validation QA evidence: runtime
+  guardrails, baseline/post usage reports, explicit recipient and return checks
+  creating exactly two new Lob snapshots, saved-recipient/return-address reuse
+  creating zero repeat checks, and Lob test-mode limitations.
 - Added `docs/lob-address-validation-staging-test-posture-2026-05-31.md` to
   prepare the Platform-owned staging switch from fake address validation to Lob
   test-mode validation, including runtime guardrails, usage evidence, manual QA

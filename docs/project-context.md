@@ -706,6 +706,33 @@ Slice A13: staging Lob address validation test-mode posture.
 - No staging/production config was changed by Address, and no provider
   behavior, autocomplete path, or fulfillment gate was changed.
 
+Slice A14: staging Lob address validation QA.
+
+- Added `docs/lob-address-validation-staging-qa-2026-05-31.md` after Platform
+  switched staging to `SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=lob` with
+  `LOB_API_KEY_MODE=test` and `LOB_API_BASE_URL=unset`.
+- Runtime guardrails passed: staging API reported Postgres storage, Lob
+  address validation, fake fulfillment, fulfillment disabled, worker loop
+  disabled, and live sends disabled.
+- The baseline usage report had two prior Lob recipient snapshots; the QA run
+  measured deltas from that baseline.
+- Explicit recipient validation created exactly one new approved Lob recipient
+  snapshot; attaching it to a saved recipient allowed reuse without another
+  Lob call, and editing the saved recipient cleared validation metadata without
+  calling Lob.
+- Explicit return-address validation created exactly one new approved Lob
+  return snapshot; reopening/reviewing Account return-address state created no
+  additional Lob call.
+- Passive TUI-facing read/gate paths for saved recipient review, return
+  address review, preview, and checkout gate/read-model checks created no
+  additional Lob calls.
+- The QA used a temporary staging helper binary that called the same app
+  services the TUI consumes, printed only redacted status/count evidence, and
+  was removed after the run.
+- Lob test mode remains provider-visible integration evidence only; it does not
+  prove real deliverability for arbitrary addresses, production Lob
+  credentials/billing, live fulfillment, or autocomplete.
+
 Slice F-live-readiness-audit: recipient canonicalization review.
 
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against
