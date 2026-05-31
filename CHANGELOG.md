@@ -4,6 +4,10 @@
 
 ### Added
 
+- Prepared the reviewed staging payment read-model flip: Fly staging now has
+  the narrow `SNAILMAIL_PAYMENT_READ_MODEL=order_attempt` config change ready
+  for deployment, plus a staging flip runbook with exact deploy, verification,
+  rollback, and stop-the-line commands.
 - Added the read-only Web Checkout payment read shadow audit:
   `snailmail-admin payments order-attempts parity` compares legacy
   `payment_intents` reads with opt-in `MailOrder` / `PaymentAttempt` reads,

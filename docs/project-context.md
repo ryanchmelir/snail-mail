@@ -1056,6 +1056,18 @@ Slice P10: staging deploy/update for main commit b8e159e.
   enabled, no live sends were enabled, no `--apply` command was run, and no
   payment read model was flipped.
 
+Slice 7T: staging payment read-model flip preparation.
+
+- Prepared the narrow Web Checkout runtime read flip for Fly staging by setting
+  `SNAILMAIL_PAYMENT_READ_MODEL=order_attempt` in
+  `deploy/fly/staging/fly.toml`.
+- Added `docs/payment-read-model-staging-flip-runbook-2026-05-31.md` with the
+  exact staging deploy command, pre/post parity audits, active env check,
+  rollback command path, and stop-the-line criteria.
+- Legacy `payment_intents` remains the rollback read model; the slice does not
+  change `/pay`, run backfill `--apply`, enable fulfillment, or broaden web
+  checkout/account behavior.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully

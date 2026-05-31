@@ -138,6 +138,12 @@ expire checkout links, and keeps the served payment read model unchanged. Use
 `docs/payment-read-shadow-audit-staging-runbook-2026-05-31.md` for the staging
 evidence path.
 
+The first reviewed runtime flip is intentionally staging-only and config-only:
+`deploy/fly/staging/fly.toml` sets `SNAILMAIL_PAYMENT_READ_MODEL=order_attempt`.
+Legacy remains the rollback read model. Use
+`docs/payment-read-model-staging-flip-runbook-2026-05-31.md` for the exact
+staging deploy, verification, rollback, and stop-the-line commands.
+
 ## Core Domain Addition
 
 Add a `CheckoutLink` domain concept. It is a first-party access token for an
