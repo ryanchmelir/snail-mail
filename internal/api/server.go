@@ -484,26 +484,108 @@ func setCheckoutNoStore(w http.ResponseWriter) {
 func writeCheckoutPage(w http.ResponseWriter, status int, title string, message string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
+	escapedTitle := html.EscapeString(title)
+	escapedMessage := html.EscapeString(message)
 	_, _ = w.Write([]byte(`<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>` + html.EscapeString(title) + ` - stamps.sh</title>
+  <title>` + escapedTitle + ` - stamps.sh</title>
   <style>
-    :root { color-scheme: light dark; }
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #0f1412; color: #f4f0e8; }
-    main { width: min(34rem, calc(100vw - 2rem)); }
-    .brand { color: #7dd3c7; font-weight: 700; letter-spacing: 0; margin-bottom: 1.5rem; }
-    h1 { font-size: 1.5rem; line-height: 1.2; margin: 0 0 0.75rem; }
-    p { color: #c9c2b8; line-height: 1.6; margin: 0; }
+    :root {
+      color-scheme: dark;
+      --bg: #050505;
+      --fg: #f7f2e8;
+      --muted: #9c9488;
+      --line: #24211d;
+      --accent: #e5483e;
+      --accent-dark: #b7352d;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      background: var(--bg);
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      line-height: 1.55;
+      letter-spacing: 0;
+    }
+
+    main {
+      width: min(100%, 38rem);
+      padding: clamp(1.25rem, 5vw, 2rem);
+    }
+
+    .command {
+      color: var(--fg);
+      display: inline-flex;
+      align-items: baseline;
+      gap: 0.12ch;
+      font-size: clamp(1.25rem, 5vw, 2.15rem);
+      font-weight: 700;
+      line-height: 1;
+      margin-bottom: clamp(2.5rem, 12vh, 5.5rem);
+      overflow-wrap: anywhere;
+    }
+
+    .cursor {
+      width: 0.64ch;
+      height: 0.92em;
+      background: var(--accent);
+      display: inline-block;
+      transform: translateY(0.1em);
+    }
+
+    .label {
+      color: var(--accent);
+      font-size: 0.85rem;
+      margin: 0 0 0.7rem;
+    }
+
+    h1 {
+      margin: 0 0 0.85rem;
+      font-size: clamp(1.55rem, 5vw, 2rem);
+      line-height: 1.15;
+      font-weight: 700;
+    }
+
+    p {
+      max-width: 34rem;
+      margin: 0;
+      color: var(--muted);
+      font-size: 1rem;
+    }
+
+    .panel {
+      border-top: 1px solid var(--line);
+      padding-top: 1.35rem;
+    }
+
+    .status {
+      color: var(--fg);
+    }
   </style>
 </head>
 <body>
   <main>
-    <div class="brand">stamps.sh</div>
-    <h1>` + html.EscapeString(title) + `</h1>
-    <p>` + html.EscapeString(message) + `</p>
+    <div class="command" aria-label="ssh stamps.sh"><span>$ ssh stamps.sh</span><span class="cursor" aria-hidden="true"></span></div>
+    <div class="panel">
+      <p class="label">checkout return</p>
+      <h1><span class="status">` + escapedTitle + `</span></h1>
+      <p>` + escapedMessage + `</p>
+    </div>
   </main>
 </body>
 </html>
