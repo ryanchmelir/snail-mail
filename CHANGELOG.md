@@ -62,6 +62,12 @@
   the exact staging-safe commands for Lob test-mode paid-order queueing,
   read-only payment/artifact/submission detail, explicit submission, redacted
   evidence, and stop/rollback posture.
+- Added
+  `docs/fulfillment-lob-test-paid-order-preflight-record-2026-05-31.md` to
+  record the first staging run for order
+  `order_de63af5c7f76bd89b0ff7821bccf143e`: the Lob queue boundary succeeded,
+  the explicit submit returned `invalid argument`, and provider metadata
+  inspection found no Lob letter.
 
 ### Fixed
 
