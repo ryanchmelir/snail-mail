@@ -52,7 +52,25 @@ func TestLobProviderVerifiesUSAddressWithAuthAndComponents(t *testing.T) {
 			"secondary_line":"APT 4",
 			"urbanization":"",
 			"last_line":"ARLINGTON VA 22201-1000",
+			"valid_address":true,
 			"deliverability":"deliverable",
+			"components":{
+				"primary_number":"123",
+				"street_name":"MAIN",
+				"secondary_designator":"APT",
+				"secondary_number":"4",
+				"address_type":"residential",
+				"record_type":"street",
+				"zip_code_type":"standard",
+				"default_building_address":false
+			},
+			"deliverability_analysis":{
+				"dpv_confirmation":"Y",
+				"dpv_footnotes":"AABB",
+				"dpv_active":"Y",
+				"dpv_vacant":"N",
+				"ews_match":false
+			},
 			"lob_confidence_score":{"score":87,"level":"high"},
 			"object":"us_verification"
 		}`))
@@ -91,6 +109,15 @@ func TestLobProviderVerifiesUSAddressWithAuthAndComponents(t *testing.T) {
 	if math.Abs(result.ConfidenceScore-0.87) > 0.0001 {
 		t.Fatalf("confidence score = %f, want 0.87", result.ConfidenceScore)
 	}
+	if result.Decision.Outcome != ValidationDecisionAutoContinue || result.Decision.CorrectionClass != ValidationCorrectionSafeStandardization {
+		t.Fatalf("decision = %#v, want auto_continue/safe_standardization", result.Decision)
+	}
+	if result.Evidence.DeliveryPoint.DPVConfirmation != "Y" || !hasString(result.Evidence.DeliveryPoint.DPVFootnotes, "AA") || !hasString(result.Evidence.DeliveryPoint.DPVFootnotes, "BB") {
+		t.Fatalf("evidence delivery point = %#v", result.Evidence.DeliveryPoint)
+	}
+	if result.Evidence.Components.PrimaryNumberPresent != EvidenceYes || result.Evidence.Components.SecondaryPresent != EvidenceYes {
+		t.Fatalf("evidence components = %#v", result.Evidence.Components)
+	}
 }
 
 func TestLobProviderMapsDeliverabilityStatuses(t *testing.T) {
@@ -98,13 +125,15 @@ func TestLobProviderMapsDeliverabilityStatuses(t *testing.T) {
 		deliverability string
 		status         domain.AddressValidationStatus
 		correction     domain.AddressValidationCorrection
+		dpv            string
+		footnotes      string
 	}{
-		{"deliverable", domain.AddressValidationDeliverable, domain.AddressCorrectionNone},
-		{"deliverable_missing_unit", domain.AddressValidationNeedsCorrection, domain.AddressCorrectionMissingUnit},
-		{"deliverable_incorrect_unit", domain.AddressValidationNeedsCorrection, domain.AddressCorrectionIncorrectUnit},
-		{"deliverable_unnecessary_unit", domain.AddressValidationNeedsCorrection, domain.AddressCorrectionUnnecessaryUnit},
-		{"undeliverable", domain.AddressValidationUndeliverable, domain.AddressCorrectionUnknown},
-		{"new_lob_status", domain.AddressValidationProviderUnavailable, domain.AddressCorrectionUnknown},
+		{"deliverable", domain.AddressValidationDeliverable, domain.AddressCorrectionNone, "Y", "AABB"},
+		{"deliverable_missing_unit", domain.AddressValidationNeedsCorrection, domain.AddressCorrectionMissingUnit, "D", "AAN1"},
+		{"deliverable_incorrect_unit", domain.AddressValidationNeedsCorrection, domain.AddressCorrectionIncorrectUnit, "S", "AACC"},
+		{"deliverable_unnecessary_unit", domain.AddressValidationDeliverable, domain.AddressCorrectionNone, "Y", "AABB"},
+		{"undeliverable", domain.AddressValidationUndeliverable, domain.AddressCorrectionUnknown, "N", "AA"},
+		{"new_lob_status", domain.AddressValidationProviderUnavailable, domain.AddressCorrectionUnknown, "Y", "AABB"},
 	}
 
 	for _, tt := range tests {
@@ -116,7 +145,22 @@ func TestLobProviderMapsDeliverabilityStatuses(t *testing.T) {
 					"recipient":"GRACE HOPPER",
 					"primary_line":"123 MAIN ST",
 					"last_line":"ARLINGTON VA 22201-1000",
+					"valid_address":true,
 					"deliverability":` + strconvQuote(tt.deliverability) + `,
+					"components":{
+						"primary_number":"123",
+						"street_name":"MAIN",
+						"zip_code_type":"standard",
+						"default_building_address":false
+					},
+					"deliverability_analysis":{
+						"dpv_confirmation":` + strconvQuote(tt.dpv) + `,
+						"dpv_footnotes":` + strconvQuote(tt.footnotes) + `,
+						"dpv_active":"Y",
+						"dpv_vacant":"N",
+						"ews_match":false
+					},
+					"lob_confidence_score":{"score":95,"level":"high"},
 					"object":"us_verification"
 				}`))
 			}))
@@ -132,6 +176,68 @@ func TestLobProviderMapsDeliverabilityStatuses(t *testing.T) {
 			}
 			if result.ProviderRawStatus != tt.deliverability {
 				t.Fatalf("raw status = %q, want %q", result.ProviderRawStatus, tt.deliverability)
+			}
+		})
+	}
+}
+
+func TestLobProviderFailsClosedOnUnknownEvidence(t *testing.T) {
+	tests := []struct {
+		name     string
+		analysis string
+		reason   string
+	}{
+		{
+			name:     "missing dpv confirmation",
+			analysis: `"deliverability_analysis":{"dpv_footnotes":"AABB","dpv_active":"Y","dpv_vacant":"N"}`,
+			reason:   "missing_dpv_confirmation",
+		},
+		{
+			name:     "unknown dpv confirmation",
+			analysis: `"deliverability_analysis":{"dpv_confirmation":"Z","dpv_footnotes":"AABB","dpv_active":"Y","dpv_vacant":"N"}`,
+			reason:   "unknown_dpv_confirmation",
+		},
+		{
+			name:     "unknown dpv footnote",
+			analysis: `"deliverability_analysis":{"dpv_confirmation":"Y","dpv_footnotes":"AABBZZ","dpv_active":"Y","dpv_vacant":"N"}`,
+			reason:   "unknown_dpv_footnote",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{
+					"id":"us_ver_lob_unknown_evidence",
+					"recipient":"GRACE HOPPER",
+					"primary_line":"123 MAIN ST",
+					"last_line":"ARLINGTON VA 22201-1000",
+					"valid_address":true,
+					"deliverability":"deliverable",
+					"components":{
+						"primary_number":"123",
+						"street_name":"MAIN",
+						"zip_code_type":"standard",
+						"default_building_address":false
+					},
+					` + tt.analysis + `,
+					"lob_confidence_score":{"score":95,"level":"high"},
+					"object":"us_verification"
+				}`))
+			}))
+			defer server.Close()
+
+			provider := NewLobProvider(LobConfig{APIKey: "test_lob_key", BaseURL: server.URL})
+			result, err := provider.ValidateAddress(context.Background(), lobValidationRequest())
+			if err != nil {
+				t.Fatalf("validate address: %v", err)
+			}
+			if result.Status != domain.AddressValidationProviderUnavailable || result.Decision.Outcome != ValidationDecisionBlockProviderUnavailable {
+				t.Fatalf("result = %#v, want provider unavailable decision", result)
+			}
+			if !hasString(result.Decision.Reasons, tt.reason) {
+				t.Fatalf("decision reasons = %#v, want %q", result.Decision.Reasons, tt.reason)
 			}
 		})
 	}
@@ -157,7 +263,7 @@ func TestLobProviderFallsBackToSingleLineAddressPayload(t *testing.T) {
 	defer server.Close()
 
 	provider := NewLobProvider(LobConfig{APIKey: "test_lob_key", BaseURL: server.URL})
-	_, err := provider.ValidateAddress(context.Background(), ValidationRequest{
+	result, err := provider.ValidateAddress(context.Background(), ValidationRequest{
 		UserID:  "user_1",
 		Purpose: domain.AddressValidationPurposeRecipient,
 		Name:    "Grace Hopper",
@@ -166,6 +272,9 @@ func TestLobProviderFallsBackToSingleLineAddressPayload(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("validate address: %v", err)
+	}
+	if result.Status != domain.AddressValidationProviderUnavailable || !hasString(result.Decision.Reasons, "missing_dpv_confirmation") {
+		t.Fatalf("result = %#v, want fail-closed missing DPV evidence", result)
 	}
 }
 
@@ -217,4 +326,13 @@ func lobValidationRequest() ValidationRequest {
 func strconvQuote(value string) string {
 	b, _ := json.Marshal(value)
 	return string(b)
+}
+
+func hasString(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
 }

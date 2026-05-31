@@ -4,6 +4,9 @@
 
 ### Added
 
+- Added provider-independent address validation evidence and decision
+  classification for Lob responses, including DPV confirmation/footnote,
+  inactive/vacant/risk, confidence, unknown-evidence, and fail-closed tests.
 - Added `docs/address-validation-provider-evidence-decision-model.md` to define
   the provider-evidence-backed decision model for minimal-keystroke address
   validation, including safe standardization versus material correction,

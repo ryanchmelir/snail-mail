@@ -756,6 +756,29 @@ Slice A15: provider-evidence decision model for minimal-keystroke validation.
 - No TUI implementation, provider behavior, autocomplete, or fulfillment gate
   relaxation was included in this slice.
 
+Slice A16: provider-independent evidence classifier implementation.
+
+- Added provider-independent evidence and decision types under
+  `internal/address`, including decision outcomes for `auto_continue`,
+  `needs_user_choice`, `block_undeliverable`, and
+  `block_provider_unavailable`.
+- Lob US Verification responses now map `deliverability`, `valid_address`,
+  `components`, `deliverability_analysis` DPV signals, and
+  `lob_confidence_score` into that evidence model before deriving legacy
+  snapshot status/correction fields.
+- The classifier auto-continues only with provider-backed safe standardization
+  evidence such as DPV `Y`, AA/BB footnotes, active/not-vacant signals, and
+  high/unknown confidence; material unit/risk signals require user choice.
+- Undeliverable evidence such as DPV `N`, missing/invalid primary, invalid box,
+  and phantom route signals blocks mail. Unknown deliverability, unknown DPV
+  confirmation/footnotes, invalid confidence levels, contradictory
+  `valid_address=false`, and provider/API errors fail closed as provider
+  unavailable.
+- Added focused tests for DPV `Y/D/S/N`, missing/invalid units,
+  inactive/vacant/EWS risk flags, confidence, unknown Lob statuses, and
+  unknown evidence. No TUI behavior, checkout gate relaxation, fulfillment gate
+  relaxation, autocomplete, or provider switch was included.
+
 Slice F-live-readiness-audit: recipient canonicalization review.
 
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against

@@ -83,6 +83,9 @@ func TestFakeProviderDeterministicScenarios(t *testing.T) {
 			if result.ProviderReferenceID == "" {
 				t.Fatal("provider reference id should be assigned")
 			}
+			if result.Evidence.Provider != ProviderFake || result.Decision.Outcome == "" {
+				t.Fatalf("provider evidence/decision should be assigned: evidence=%#v decision=%#v", result.Evidence, result.Decision)
+			}
 		})
 	}
 }
