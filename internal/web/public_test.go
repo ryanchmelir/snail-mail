@@ -107,6 +107,7 @@ func TestHomepageKeepsCopyMinimal(t *testing.T) {
 		"<ol",
 		"<footer",
 		"accent-soft",
+		"#18795d",
 	} {
 		if strings.Contains(body, removed) {
 			t.Fatalf("homepage still contains %q", removed)
@@ -128,11 +129,15 @@ func TestHomepageCommandIsCopyButton(t *testing.T) {
 		`data-copy-command="ssh stamps.sh"`,
 		`aria-label="Copy command: ssh stamps.sh"`,
 		`aria-describedby="copy-status"`,
-		`class="cursor"`,
+		`class="terminal-cursor"`,
 		`class="copy-affordance"`,
 		`role="status" aria-live="polite"`,
 		`navigator.clipboard.writeText(text)`,
 		`Copied ssh stamps.sh`,
+		`--accent: #e5483e`,
+		`--accent-dark: #b7352d`,
+		`width: 0.64ch`,
+		`@media (prefers-reduced-motion: reduce)`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("homepage copy command missing %q", want)
@@ -142,6 +147,9 @@ func TestHomepageCommandIsCopyButton(t *testing.T) {
 	for _, removed := range []string{
 		`<p class="command"`,
 		`<code>ssh stamps.sh</code>`,
+		`class="terminal-cursor-label"`,
+		`min-width: 4.25ch`,
+		`min-width: 5.8ch`,
 	} {
 		if strings.Contains(body, removed) {
 			t.Fatalf("homepage still contains static command markup %q", removed)
