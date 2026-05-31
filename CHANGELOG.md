@@ -4,6 +4,11 @@
 
 ### Added
 
+- Added `docs/lob-address-validation-staging-test-posture-2026-05-31.md` to
+  prepare the Platform-owned staging switch from fake address validation to Lob
+  test-mode validation, including runtime guardrails, usage evidence, manual QA
+  for saved-recipient/return-address reuse, rollback, and Lob test-mode
+  limitations.
 - Prepared the reviewed staging payment read-model flip: Fly staging now has
   the narrow `SNAILMAIL_PAYMENT_READ_MODEL=order_attempt` config change ready
   for deployment, plus a staging flip runbook with exact deploy, verification,
