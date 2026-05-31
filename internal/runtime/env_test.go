@@ -145,6 +145,12 @@ func TestCheckoutLinkConfigRejectsDevFallbackForProductionEnv(t *testing.T) {
 func TestPaymentProviderFromEnvBuildsStripeProvider(t *testing.T) {
 	t.Setenv("SNAILMAIL_PAYMENT_PROVIDER", "stripe")
 	t.Setenv("STRIPE_SECRET_KEY", "sk_test_secret")
+	t.Setenv("STRIPE_API_VERSION", "2025-09-30.clover")
+	t.Setenv("STRIPE_CHECKOUT_BRANDING_DISPLAY_NAME", "stamps.sh")
+	t.Setenv("STRIPE_CHECKOUT_BRANDING_BACKGROUND_COLOR", "#050505")
+	t.Setenv("STRIPE_CHECKOUT_BRANDING_BUTTON_COLOR", "#e5483e")
+	t.Setenv("STRIPE_CHECKOUT_BRANDING_BORDER_STYLE", "rectangular")
+	t.Setenv("STRIPE_CHECKOUT_BRANDING_FONT_FAMILY", "inconsolata")
 
 	provider, name, err := PaymentProviderFromEnv()
 	if err != nil {
@@ -162,6 +168,16 @@ func TestPaymentProviderFromEnvBuildsStripeProvider(t *testing.T) {
 	}
 	if stripeProvider.SuccessURL != "http://127.0.0.1:23235/payments/stripe/success?session_id={CHECKOUT_SESSION_ID}" {
 		t.Fatalf("success url = %q", stripeProvider.SuccessURL)
+	}
+	if stripeProvider.APIVersion != "2025-09-30.clover" {
+		t.Fatalf("api version = %q", stripeProvider.APIVersion)
+	}
+	if stripeProvider.Branding.DisplayName != "stamps.sh" ||
+		stripeProvider.Branding.BackgroundColor != "#050505" ||
+		stripeProvider.Branding.ButtonColor != "#e5483e" ||
+		stripeProvider.Branding.BorderStyle != "rectangular" ||
+		stripeProvider.Branding.FontFamily != "inconsolata" {
+		t.Fatalf("branding config = %#v", stripeProvider.Branding)
 	}
 }
 

@@ -17,7 +17,17 @@ type StripeCheckoutConfig struct {
 	SuccessURL string
 	CancelURL  string
 	BaseURL    string
+	APIVersion string
+	Branding   StripeCheckoutBranding
 	HTTPClient *http.Client
+}
+
+type StripeCheckoutBranding struct {
+	DisplayName     string
+	BackgroundColor string
+	ButtonColor     string
+	BorderStyle     string
+	FontFamily      string
 }
 
 type StripeCheckoutProvider struct {
@@ -25,6 +35,8 @@ type StripeCheckoutProvider struct {
 	SuccessURL string
 	CancelURL  string
 	BaseURL    string
+	APIVersion string
+	Branding   StripeCheckoutBranding
 	HTTPClient *http.Client
 }
 
@@ -34,6 +46,8 @@ func NewStripeCheckoutProvider(config StripeCheckoutConfig) *StripeCheckoutProvi
 		SuccessURL: config.SuccessURL,
 		CancelURL:  config.CancelURL,
 		BaseURL:    config.BaseURL,
+		APIVersion: config.APIVersion,
+		Branding:   config.Branding,
 		HTTPClient: defaultStripeHTTPClient(config.HTTPClient),
 	}
 }
@@ -63,12 +77,16 @@ func (p *StripeCheckoutProvider) CreatePaymentIntent(ctx context.Context, reques
 	form.Set("line_items[0][price_data][product_data][description]", checkoutDescription(request.PageCount))
 	setStripeMetadata(form, "metadata", request)
 	setStripeMetadata(form, "payment_intent_data[metadata]", request)
+	setStripeCheckoutBranding(form, p.Branding)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(stripeBaseURL(p.BaseURL), "/")+"/v1/checkout/sessions", strings.NewReader(form.Encode()))
 	if err != nil {
 		return PaymentIntent{}, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if apiVersion := strings.TrimSpace(p.APIVersion); apiVersion != "" {
+		req.Header.Set("Stripe-Version", apiVersion)
+	}
 	req.SetBasicAuth(strings.TrimSpace(p.SecretKey), "")
 	if request.IdempotencyKey != "" {
 		req.Header.Set("Idempotency-Key", request.IdempotencyKey)
@@ -163,6 +181,20 @@ func setStripeMetadata(form url.Values, prefix string, request PaymentIntentRequ
 	}
 	if request.PageCount > 0 {
 		form.Set(prefix+"[page_count]", strconv.Itoa(request.PageCount))
+	}
+}
+
+func setStripeCheckoutBranding(form url.Values, branding StripeCheckoutBranding) {
+	setStripeFormIfNotEmpty(form, "branding_settings[display_name]", branding.DisplayName)
+	setStripeFormIfNotEmpty(form, "branding_settings[background_color]", branding.BackgroundColor)
+	setStripeFormIfNotEmpty(form, "branding_settings[button_color]", branding.ButtonColor)
+	setStripeFormIfNotEmpty(form, "branding_settings[border_style]", branding.BorderStyle)
+	setStripeFormIfNotEmpty(form, "branding_settings[font_family]", branding.FontFamily)
+}
+
+func setStripeFormIfNotEmpty(form url.Values, key, value string) {
+	if value = strings.TrimSpace(value); value != "" {
+		form.Set(key, value)
 	}
 }
 
