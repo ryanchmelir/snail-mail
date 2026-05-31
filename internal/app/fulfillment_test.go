@@ -54,6 +54,75 @@ func TestFulfillmentServiceQueuesPaidLetterIdempotently(t *testing.T) {
 	}
 }
 
+func TestFulfillmentServiceQueuesPaidOrderForConfiguredProvider(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createPaidOrderFulfillmentFixture(t, store, "fake")
+	service := NewFulfillmentService(store, NewFakeFulfillmentProvider()).
+		WithAddressValidationService(NewAddressValidationService(store, nil))
+
+	dryRun, err := service.QueuePaidOrder(ctx, FulfillmentQueuePaidOrderRequest{
+		OrderID: fixture.order.ID,
+		DryRun:  true,
+	})
+	if err != nil {
+		t.Fatalf("dry-run queue paid order: %v", err)
+	}
+	if !dryRun.Ready() || dryRun.Submission.ID != "" {
+		t.Fatalf("dry-run result = %#v", dryRun)
+	}
+	if _, err := store.GetFulfillmentSubmissionByLetter(ctx, fixture.letter.ID); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("dry-run created submission err = %v", err)
+	}
+
+	applied, err := service.QueuePaidOrder(ctx, FulfillmentQueuePaidOrderRequest{OrderID: fixture.order.ID})
+	if err != nil {
+		t.Fatalf("apply queue paid order: %v", err)
+	}
+	if !applied.Created || applied.Submission.ID == "" || applied.Submission.Provider != FulfillmentProviderFake || applied.Submission.Status != domain.FulfillmentStatusPending {
+		t.Fatalf("applied result = %#v", applied)
+	}
+	if applied.Submission.ArtifactID != fixture.artifact.ID || applied.Submission.PaymentIntentID != fixture.intent.ID {
+		t.Fatalf("submission artifact/payment = %s/%s", applied.Submission.ArtifactID, applied.Submission.PaymentIntentID)
+	}
+	letter, err := store.GetLetter(ctx, fixture.letter.ID)
+	if err != nil {
+		t.Fatalf("get letter: %v", err)
+	}
+	if letter.State != domain.StateQueued {
+		t.Fatalf("letter state = %s, want queued", letter.State)
+	}
+
+	again, err := service.QueuePaidOrder(ctx, FulfillmentQueuePaidOrderRequest{OrderID: fixture.order.ID})
+	if err != nil {
+		t.Fatalf("queue paid order again: %v", err)
+	}
+	if again.Created || again.Submission.ID != applied.Submission.ID {
+		t.Fatalf("again result = %#v, want existing %s", again, applied.Submission.ID)
+	}
+}
+
+func TestFulfillmentServiceQueuePaidOrderBlocksMismatchedActiveSubmission(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createPaidOrderFulfillmentFixture(t, store, "fake")
+	existing := domain.NewFulfillmentSubmission(fixture.user.ID, fixture.letter.ID, fixture.artifact.ID, fixture.intent.ID, DefaultFulfillmentIdempotencyKey(fixture.user.ID, fixture.letter.ID, fixture.artifact.ID, fixture.intent.ID))
+	existing.Provider = FulfillmentProviderLob
+	if _, err := store.CreateFulfillmentSubmission(ctx, existing); err != nil {
+		t.Fatalf("create existing submission: %v", err)
+	}
+	service := NewFulfillmentService(store, NewFakeFulfillmentProvider()).
+		WithAddressValidationService(NewAddressValidationService(store, nil))
+
+	result, err := service.QueuePaidOrder(ctx, FulfillmentQueuePaidOrderRequest{OrderID: fixture.order.ID})
+	if !errors.Is(err, ErrFulfillmentQueueBlocked) {
+		t.Fatalf("error = %v, want ErrFulfillmentQueueBlocked", err)
+	}
+	if !containsString(result.Issues, "fulfillment_provider_mismatch") {
+		t.Fatalf("issues = %v, want provider mismatch", result.Issues)
+	}
+}
+
 func TestFulfillmentServiceRequiresApprovedRecipientAddressBeforeQueue(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
@@ -900,6 +969,67 @@ type paidFulfillmentFixture struct {
 	intent   domain.PaymentIntent
 }
 
+type paidOrderFulfillmentFixture struct {
+	paidFulfillmentFixture
+	order               domain.MailOrder
+	attempt             domain.PaymentAttempt
+	recipientValidation domain.AddressValidation
+	returnValidation    domain.AddressValidation
+}
+
+func createPaidOrderFulfillmentFixture(t *testing.T, store storage.Store, paymentProvider string) paidOrderFulfillmentFixture {
+	t.Helper()
+	ctx := context.Background()
+	address := domain.NewAddress("123 MAIN ST\nARLINGTON, VA 22201")
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	validationService := NewAddressValidationService(store, nil)
+	recipientValidation := approveFulfillmentAddressValidation(t, validationService, user.ID, domain.AddressValidationPurposeRecipient, "Grace", address)
+	returnAddress := domain.NewAddress("987 RETURN RD\nARLINGTON, VA 22201")
+	returnValidation := approveFulfillmentAddressValidation(t, validationService, user.ID, domain.AddressValidationPurposeReturn, "Ada", returnAddress)
+	storedReturn := domain.NewReturnAddress(user.ID, "Ada", returnAddress, "US")
+	storedReturn.AddressValidationID = returnValidation.ID
+	if _, err := store.SaveReturnAddress(ctx, storedReturn); err != nil {
+		t.Fatalf("save return address: %v", err)
+	}
+	base := createPaidFulfillmentFixtureForUser(t, store, user, address, recipientValidation.ID)
+	order := domain.NewMailOrder(user.ID, base.letter.ID, base.artifact.ID, "order-paid-order")
+	order.Currency = base.intent.Currency
+	order.AmountCents = base.intent.AmountCents
+	order.ArtifactHash = base.artifact.ContentHash
+	order.PageCount = base.artifact.PageCount
+	order.RecipientAddressValidationID = recipientValidation.ID
+	order, err = store.CreateMailOrder(ctx, order)
+	if err != nil {
+		t.Fatalf("create mail order: %v", err)
+	}
+	attempt := domain.NewPaymentAttempt(user.ID, order.ID, 1, "attempt-paid-order")
+	attempt.Provider = paymentProvider
+	attempt.ProviderIntentID = base.intent.ProviderIntentID
+	attempt.ProviderCheckoutSessionID = base.intent.ProviderCheckoutSessionID
+	attempt.ProviderPaymentIntentID = base.intent.ProviderPaymentIntentID
+	attempt.Status = domain.PaymentAttemptPaid
+	attempt.Currency = base.intent.Currency
+	attempt.AmountCents = base.intent.AmountCents
+	attempt, err = store.CreatePaymentAttempt(ctx, attempt)
+	if err != nil {
+		t.Fatalf("create payment attempt: %v", err)
+	}
+	order, err = store.UpdateMailOrderPaymentState(ctx, order.ID, domain.MailOrderPaid, attempt.ID, attempt.ID)
+	if err != nil {
+		t.Fatalf("mark order paid: %v", err)
+	}
+	return paidOrderFulfillmentFixture{
+		paidFulfillmentFixture: base,
+		order:                  order,
+		attempt:                attempt,
+		recipientValidation:    recipientValidation,
+		returnValidation:       returnValidation,
+	}
+}
+
 func createPaidFulfillmentFixture(t *testing.T, store storage.Store) paidFulfillmentFixture {
 	return createPaidFulfillmentFixtureWithAddress(t, store, domain.NewAddress("123 MAIN ST\nARLINGTON, VA 22201"))
 }
@@ -975,6 +1105,15 @@ func approveFulfillmentAddressValidation(t *testing.T, service *AddressValidatio
 		t.Fatalf("approve %s address: %v", purpose, err)
 	}
 	return validation
+}
+
+func containsString(values []string, target string) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+	return false
 }
 
 type failingFulfillmentProvider struct{}

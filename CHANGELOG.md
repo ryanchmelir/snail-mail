@@ -9,12 +9,19 @@
   `payment_intents` reads with opt-in `MailOrder` / `PaymentAttempt` reads,
   reports mismatches without changing user-facing behavior, and includes a Fly
   staging evidence runbook.
+- Added `FulfillmentService.QueuePaidOrder` and
+  `snailmail-admin fulfillment queue paid-order` so an operator can dry-run or
+  create exactly one pending Lob test-mode fulfillment submission from one
+  explicit paid, validated order while fulfillment, live sends, and worker loop
+  remain disabled.
+- Added `snailmail-admin fulfillment submissions submit-lob-test` to submit
+  one explicit pending Lob submission with a Lob `test_...` key, redacted
+  provider evidence, and no worker queue claim.
 - Added
-  `docs/fulfillment-fake-provider-queue-boundary-slice-plan-2026-05-31.md` to
-  define the next fulfillment slice: an operator-safe admin/app boundary that
-  creates exactly one pending fake-provider fulfillment submission from one
-  explicit paid, validated staging order without Lob live sends, worker-loop
-  mode, or broad queue scanning.
+  `docs/fulfillment-lob-test-paid-order-preflight-runbook-2026-05-31.md` with
+  the exact staging-safe commands for Lob test-mode paid-order queueing,
+  read-only payment/artifact/submission detail, explicit submission, redacted
+  evidence, and stop/rollback posture.
 
 ## 2026-05-30
 

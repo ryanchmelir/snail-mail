@@ -11,6 +11,7 @@ import (
 
 	"github.com/ryanchmelir/snail-mail/internal/app"
 	"github.com/ryanchmelir/snail-mail/internal/domain"
+	"github.com/ryanchmelir/snail-mail/internal/render"
 	runtimecfg "github.com/ryanchmelir/snail-mail/internal/runtime"
 	"github.com/ryanchmelir/snail-mail/internal/storage"
 	"github.com/ryanchmelir/snail-mail/internal/storage/memory"
@@ -511,6 +512,167 @@ func TestAdminPaymentsOrdersDetailRequiresSingleSelector(t *testing.T) {
 	}
 }
 
+func TestAdminFulfillmentQueuePaidOrderCreatesOneLobPendingSubmission(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createAdminLobPaidOrderFixture(t, store, "lob-queue")
+	setLobTestModeAdminEnv(t, "")
+
+	var dryRunOut bytes.Buffer
+	if err := runAdmin(ctx, []string{
+		"fulfillment", "queue", "paid-order",
+		"--order-id", string(fixture.order.ID),
+	}, &dryRunOut, ioDiscard(), testStoreOpener(store)); err != nil {
+		t.Fatalf("dry-run queue paid order: %v", err)
+	}
+	dryRunText := dryRunOut.String()
+	for _, want := range []string{
+		"fulfillment_queue_paid_order=true",
+		"mode: dry-run",
+		"provider: lob",
+		"lob_test_key: true",
+		"live_sends_enabled: false",
+		"worker_loop_enabled: false",
+		"ready_to_queue_lob_test_submission: true",
+		"ready_for_lob_test_paid_preflight: false",
+		"queue_issue_count: 0",
+	} {
+		if !strings.Contains(dryRunText, want) {
+			t.Fatalf("dry-run output = %q, missing %q", dryRunText, want)
+		}
+	}
+	if _, err := store.GetFulfillmentSubmissionByLetter(ctx, fixture.letter.ID); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("dry-run created submission err = %v", err)
+	}
+
+	var applyOut bytes.Buffer
+	if err := runAdmin(ctx, []string{
+		"fulfillment", "queue", "paid-order",
+		"--order-id", string(fixture.order.ID),
+		"--confirm-lob-test-mode",
+		"--confirm-queue-one",
+	}, &applyOut, ioDiscard(), testStoreOpener(store)); err != nil {
+		t.Fatalf("apply queue paid order: %v", err)
+	}
+	applyText := applyOut.String()
+	for _, want := range []string{
+		"mode: apply",
+		"created: true",
+		"fulfillment_submission_provider: lob",
+		"fulfillment_provider_submission_id_present: false",
+		"ready_for_lob_test_paid_preflight: true",
+		"queue_issue_count: 0",
+	} {
+		if !strings.Contains(applyText, want) {
+			t.Fatalf("apply output = %q, missing %q", applyText, want)
+		}
+	}
+	for _, leaked := range []string{
+		"Sensitive Sender",
+		"Sensitive Recipient",
+		"Secret body",
+		"123 Private",
+		"456 Return",
+		"pi_secret_lob",
+		"cs_secret_lob",
+		"https://checkout.example.test/private",
+	} {
+		if strings.Contains(applyText, leaked) || strings.Contains(dryRunText, leaked) {
+			t.Fatalf("queue output leaked %q\ndry-run=%q\napply=%q", leaked, dryRunText, applyText)
+		}
+	}
+	submission, err := store.GetFulfillmentSubmissionByLetter(ctx, fixture.letter.ID)
+	if err != nil {
+		t.Fatalf("get queued submission: %v", err)
+	}
+	if submission.Provider != app.FulfillmentProviderLob || submission.Status != domain.FulfillmentStatusPending || submission.ProviderSubmissionID != "" {
+		t.Fatalf("submission = %#v", submission)
+	}
+}
+
+func TestAdminFulfillmentSubmitLobTestTargetsOneSubmissionAndRedactsProviderID(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createAdminLobPaidOrderFixture(t, store, "lob-submit")
+	lobServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/letters" || r.Method != http.MethodPost {
+			t.Fatalf("unexpected Lob request %s %s", r.Method, r.URL.Path)
+		}
+		user, password, ok := r.BasicAuth()
+		if !ok || user != "test_lob_key" || password != "" {
+			t.Fatalf("bad basic auth user=%q password=%q ok=%t", user, password, ok)
+		}
+		if r.Header.Get("Idempotency-Key") == "" {
+			t.Fatalf("missing idempotency key")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"ltr_secret_dashboard_123456","status":"rendered"}`))
+	}))
+	defer lobServer.Close()
+	setLobTestModeAdminEnv(t, lobServer.URL)
+
+	provider := app.NewLobFulfillmentProvider(app.LobConfig{
+		APIKey:         "test_lob_key",
+		BaseURL:        lobServer.URL,
+		AllowLiveSends: false,
+	})
+	queued, err := app.NewFulfillmentService(store, provider).
+		WithAddressValidationService(app.NewAddressValidationService(store, nil)).
+		QueuePaidOrder(ctx, app.FulfillmentQueuePaidOrderRequest{OrderID: fixture.order.ID})
+	if err != nil {
+		t.Fatalf("queue paid order: %v", err)
+	}
+
+	var out bytes.Buffer
+	err = runAdmin(ctx, []string{
+		"fulfillment", "submissions", "submit-lob-test",
+		"--submission-id", string(queued.Submission.ID),
+		"--confirm-lob-test-mode",
+	}, &out, ioDiscard(), testStoreOpener(store))
+	if err != nil {
+		t.Fatalf("submit lob test: %v", err)
+	}
+	text := out.String()
+	for _, want := range []string{
+		"lob_test_submission_submit=true",
+		"provider: lob",
+		"lob_test_key: true",
+		"live_sends_enabled: false",
+		"worker_loop_enabled: false",
+		"before_status: pending",
+		"after_status: accepted",
+		"provider_submission_id_present: true",
+		"provider_submission_id_redacted: ltr_...3456",
+		"rendered_artifact_id: " + string(fixture.artifact.ID),
+		"rendered_artifact_hash: " + fixture.artifact.ContentHash,
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("submit output = %q, missing %q", text, want)
+		}
+	}
+	for _, leaked := range []string{
+		"ltr_secret_dashboard_123456",
+		"Sensitive Sender",
+		"Sensitive Recipient",
+		"Secret body",
+		"123 Private",
+		"456 Return",
+		"pi_secret_lob",
+		"cs_secret_lob",
+	} {
+		if strings.Contains(text, leaked) {
+			t.Fatalf("submit output leaked %q: %q", leaked, text)
+		}
+	}
+	updated, err := store.GetFulfillmentSubmission(ctx, queued.Submission.ID)
+	if err != nil {
+		t.Fatalf("get submitted row: %v", err)
+	}
+	if updated.ProviderSubmissionID != "ltr_secret_dashboard_123456" || updated.Status != domain.FulfillmentStatusAccepted {
+		t.Fatalf("updated submission = %#v", updated)
+	}
+}
+
 func TestAdminPaymentsOrderAttemptsParity(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
@@ -841,6 +1003,136 @@ func createAdminPaidOrderFulfillmentFixture(t *testing.T, store storage.Store, i
 		recipientValidation: recipientValidation,
 		returnValidation:    returnValidation,
 	}
+}
+
+func createAdminLobPaidOrderFixture(t *testing.T, store storage.Store, idempotencyKey string) adminPaidOrderFulfillmentFixture {
+	t.Helper()
+	ctx := context.Background()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	validationService := app.NewAddressValidationService(store, nil)
+	recipientAddress := domain.NewAddress("123 Private Lane\nArlington, VA 22201")
+	returnAddressValue := domain.NewAddress("456 Return Road\nArlington, VA 22201")
+	recipientValidation := createAdminApprovedAddressValidation(t, validationService, user.ID, domain.AddressValidationPurposeRecipient, "Sensitive Recipient", recipientAddress)
+	returnValidation := createAdminApprovedAddressValidation(t, validationService, user.ID, domain.AddressValidationPurposeReturn, "Sensitive Sender", returnAddressValue)
+	recipientCanonical, ok := app.ApprovedCanonicalAddress(recipientValidation)
+	if !ok {
+		t.Fatalf("recipient validation missing canonical address")
+	}
+	returnCanonical, ok := app.ApprovedCanonicalAddress(returnValidation)
+	if !ok {
+		t.Fatalf("return validation missing canonical address")
+	}
+	returnAddress := domain.NewReturnAddress(user.ID, returnCanonical.Name, returnCanonical.Address, returnCanonical.Country)
+	returnAddress.AddressValidationID = returnValidation.ID
+	if _, err := store.SaveReturnAddress(ctx, returnAddress); err != nil {
+		t.Fatalf("save return address: %v", err)
+	}
+
+	letter := domain.NewLetterDraft(returnCanonical.Name, recipientCanonical.Name, recipientCanonical.Address, "Secret body that must not appear in admin output.")
+	letter.UserID = user.ID
+	letter.State = domain.StatePaymentAuthorized
+	letter.RecipientAddressValidationID = recipientValidation.ID
+	letter, err = store.SaveLetter(ctx, letter)
+	if err != nil {
+		t.Fatalf("save letter: %v", err)
+	}
+	pdf := render.RenderPDFLetter(letter, render.PDFOptions{})
+	artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedArtifact(
+		letter,
+		pdf.Format,
+		pdf.ContentHash,
+		pdf.PageCount,
+		pdf.Content,
+		render.PreviewLines(pdf, 6),
+	))
+	if err != nil {
+		t.Fatalf("create artifact: %v", err)
+	}
+	intent := domain.NewPaymentIntent(user.ID, letter.ID, artifact.ID, "payment-lob-"+idempotencyKey)
+	intent.Provider = "stripe"
+	intent.ProviderIntentID = "cs_secret_lob_" + idempotencyKey
+	intent.ProviderCheckoutSessionID = "cs_secret_lob_" + idempotencyKey
+	intent.ProviderPaymentIntentID = "pi_secret_lob_" + idempotencyKey
+	intent.CheckoutURL = "https://checkout.example.test/private/" + idempotencyKey
+	intent.Status = domain.PaymentIntentSucceeded
+	intent.Currency = "USD"
+	intent.AmountCents = 299
+	intent.ArtifactHash = artifact.ContentHash
+	intent.PageCount = artifact.PageCount
+	intent, err = store.CreatePaymentIntent(ctx, intent)
+	if err != nil {
+		t.Fatalf("create payment intent: %v", err)
+	}
+	order := domain.NewMailOrder(user.ID, letter.ID, artifact.ID, "order-lob-"+idempotencyKey)
+	order.Currency = "USD"
+	order.AmountCents = 299
+	order.ArtifactHash = artifact.ContentHash
+	order.PageCount = artifact.PageCount
+	order.ReturnName = "Sensitive Sender"
+	order.ReturnAddress = returnAddressValue
+	order.RecipientAddressValidationID = recipientValidation.ID
+	order, err = store.CreateMailOrder(ctx, order)
+	if err != nil {
+		t.Fatalf("create mail order: %v", err)
+	}
+	attempt := domain.NewPaymentAttempt(user.ID, order.ID, 1, "attempt-lob-"+idempotencyKey)
+	attempt.Provider = "stripe"
+	attempt.ProviderIntentID = intent.ProviderIntentID
+	attempt.ProviderCheckoutSessionID = intent.ProviderCheckoutSessionID
+	attempt.ProviderPaymentIntentID = intent.ProviderPaymentIntentID
+	attempt.CheckoutURL = intent.CheckoutURL
+	attempt.Status = domain.PaymentAttemptPaid
+	attempt.Currency = "USD"
+	attempt.AmountCents = 299
+	attempt, err = store.CreatePaymentAttempt(ctx, attempt)
+	if err != nil {
+		t.Fatalf("create payment attempt: %v", err)
+	}
+	order, err = store.UpdateMailOrderPaymentState(ctx, order.ID, domain.MailOrderPaid, attempt.ID, attempt.ID)
+	if err != nil {
+		t.Fatalf("mark order paid: %v", err)
+	}
+	return adminPaidOrderFulfillmentFixture{
+		letter:              letter,
+		artifact:            artifact,
+		intent:              intent,
+		order:               order,
+		attempt:             attempt,
+		recipientValidation: recipientValidation,
+		returnValidation:    returnValidation,
+	}
+}
+
+func createAdminApprovedAddressValidation(t *testing.T, service *app.AddressValidationService, userID domain.UserID, purpose domain.AddressValidationPurpose, name string, address domain.Address) domain.AddressValidation {
+	t.Helper()
+	validation, err := service.ValidateAddress(context.Background(), app.AddressValidationInput{
+		UserID:  userID,
+		Purpose: purpose,
+		Name:    name,
+		Address: address,
+		Country: "US",
+	})
+	if err != nil {
+		t.Fatalf("validate %s address: %v", purpose, err)
+	}
+	validation, err = service.ApproveAddressValidation(context.Background(), userID, validation.ID)
+	if err != nil {
+		t.Fatalf("approve %s address: %v", purpose, err)
+	}
+	return validation
+}
+
+func setLobTestModeAdminEnv(t *testing.T, baseURL string) {
+	t.Helper()
+	t.Setenv("SNAILMAIL_FULFILLMENT_ENABLED", "false")
+	t.Setenv("SNAILMAIL_FULFILLMENT_LIVE_SENDS", "false")
+	t.Setenv("SNAILMAIL_FULFILLMENT_WORKER_LOOP", "false")
+	t.Setenv("SNAILMAIL_FULFILLMENT_PROVIDER", "lob")
+	t.Setenv("LOB_API_KEY", "test_lob_key")
+	t.Setenv("LOB_API_BASE_URL", baseURL)
 }
 
 func createAdminFulfillmentSubmission(t *testing.T, store storage.Store, idempotencyKey string) domain.FulfillmentSubmission {

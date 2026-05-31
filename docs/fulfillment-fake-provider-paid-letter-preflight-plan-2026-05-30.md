@@ -1,12 +1,18 @@
 # Fulfillment Fake-Provider Paid-Letter Preflight Plan
 
 Date: 2026-05-30
-Status: plan only; not executed.
+Status: historical plan; not the current staging proof.
 Target release commit: set by operator/approval record.
 
 This plan defines the staging-safe fulfillment preflight for the first paid
 letter path using the fake provider. It does not approve Lob live sends, does
 not submit live Lob mail, and does not start the worker loop.
+
+Update 2026-05-31: the current staging proof path has moved to Lob test mode so
+provider integration is visible in Lob's dashboard/logs while live sends remain
+disabled. Use
+`docs/fulfillment-lob-test-paid-order-preflight-runbook-2026-05-31.md` for the
+current preflight.
 
 ## Prerequisite Evidence
 

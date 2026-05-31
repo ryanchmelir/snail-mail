@@ -15,6 +15,7 @@ import (
 const FulfillmentProviderFake = "fake"
 
 var ErrFulfillmentConfigurationInvalid = errors.New("fulfillment configuration invalid")
+var ErrFulfillmentQueueBlocked = errors.New("fulfillment queue paid order blocked")
 
 type FulfillmentRequest struct {
 	IdempotencyKey string
@@ -122,6 +123,36 @@ type FulfillmentProviderInspection struct {
 	CheckedAt            string
 }
 
+type FulfillmentQueuePaidOrderRequest struct {
+	OrderID domain.MailOrderID
+	DryRun  bool
+}
+
+type FulfillmentQueuePaidOrderResult struct {
+	DryRun  bool
+	Created bool
+
+	Provider      string
+	Order         domain.MailOrder
+	Letter        domain.Letter
+	Artifact      domain.RenderedArtifact
+	Attempt       domain.PaymentAttempt
+	AttemptFound  bool
+	PaymentIntent domain.PaymentIntent
+	Submission    domain.FulfillmentSubmission
+
+	Issues []string
+}
+
+func (r FulfillmentQueuePaidOrderResult) Ready() bool {
+	return len(r.Issues) == 0 &&
+		r.Order.ID != "" &&
+		r.Letter.ID != "" &&
+		r.Artifact.ID != "" &&
+		r.Attempt.ID != "" &&
+		r.PaymentIntent.ID != ""
+}
+
 type FulfillmentService struct {
 	store             storage.Store
 	provider          FulfillmentProvider
@@ -161,6 +192,110 @@ func (s *FulfillmentService) WithReturnAddressForValidation(name string, address
 		country: normalizeValidationCountry(country),
 	}
 	return s
+}
+
+func (s *FulfillmentService) QueuePaidOrder(ctx context.Context, request FulfillmentQueuePaidOrderRequest) (FulfillmentQueuePaidOrderResult, error) {
+	result := FulfillmentQueuePaidOrderResult{DryRun: request.DryRun}
+	if s.store == nil || request.OrderID == "" || s.provider == nil {
+		return result, storage.ErrInvalidArgument
+	}
+	result.Provider = strings.TrimSpace(s.provider.ProviderName())
+	switch result.Provider {
+	case FulfillmentProviderFake, FulfillmentProviderLob:
+	default:
+		result.Issues = append(result.Issues, "fulfillment_provider_not_supported")
+	}
+
+	var err error
+	result.Order, err = s.store.GetMailOrder(ctx, request.OrderID)
+	if err != nil {
+		return result, err
+	}
+	result.Letter, err = s.store.GetLetter(ctx, result.Order.LetterID)
+	if err != nil {
+		return result, err
+	}
+	result.Artifact, err = s.store.GetRenderedArtifact(ctx, result.Order.ArtifactID)
+	if err != nil {
+		return result, err
+	}
+	if result.Order.PaidAttemptID != "" {
+		result.Attempt, err = s.store.GetPaymentAttempt(ctx, result.Order.PaidAttemptID)
+		if err != nil {
+			return result, err
+		}
+		result.AttemptFound = true
+		result.PaymentIntent, err = s.paymentIntentForPaidAttempt(ctx, result.Attempt)
+		if err != nil && !errors.Is(err, storage.ErrNotFound) && !errors.Is(err, storage.ErrConflict) {
+			return result, err
+		}
+		if errors.Is(err, storage.ErrConflict) {
+			result.Issues = append(result.Issues, "payment_intent_reference_conflict")
+		}
+	}
+
+	result.Issues = append(result.Issues, s.queuePaidOrderIssues(ctx, result)...)
+	if result.PaymentIntent.ID != "" {
+		idempotencyKey := DefaultFulfillmentIdempotencyKey(result.Order.UserID, result.Order.LetterID, result.Order.ArtifactID, result.PaymentIntent.ID)
+		existing, getErr := s.store.GetFulfillmentSubmissionByIdempotencyKey(ctx, result.Order.UserID, idempotencyKey)
+		if getErr == nil {
+			result.Submission = existing
+			result.Issues = append(result.Issues, queuePaidOrderExistingSubmissionIssues(result, existing, idempotencyKey)...)
+		} else if !errors.Is(getErr, storage.ErrNotFound) {
+			return result, getErr
+		}
+	}
+	existingByLetter, getErr := s.store.GetFulfillmentSubmissionByLetter(ctx, result.Order.LetterID)
+	if getErr == nil {
+		if result.Submission.ID == "" {
+			result.Submission = existingByLetter
+		}
+		if result.PaymentIntent.ID == "" || existingByLetter.PaymentIntentID != result.PaymentIntent.ID || existingByLetter.ArtifactID != result.Order.ArtifactID || existingByLetter.Provider != result.Provider {
+			result.Issues = append(result.Issues, "active_fulfillment_submission_exists")
+		}
+	} else if !errors.Is(getErr, storage.ErrNotFound) {
+		return result, getErr
+	}
+
+	if !result.Ready() {
+		if request.DryRun {
+			return result, nil
+		}
+		return result, ErrFulfillmentQueueBlocked
+	}
+	if result.Submission.ID != "" {
+		return result, nil
+	}
+	if result.Letter.State != domain.StatePaymentAuthorized {
+		result.Issues = append(result.Issues, "letter_not_ready_for_new_submission")
+		if request.DryRun {
+			return result, nil
+		}
+		return result, ErrFulfillmentQueueBlocked
+	}
+	if request.DryRun {
+		return result, nil
+	}
+
+	idempotencyKey := DefaultFulfillmentIdempotencyKey(result.Order.UserID, result.Order.LetterID, result.Order.ArtifactID, result.PaymentIntent.ID)
+	submission := domain.NewFulfillmentSubmission(result.Order.UserID, result.Order.LetterID, result.Order.ArtifactID, result.PaymentIntent.ID, idempotencyKey)
+	submission.Provider = result.Provider
+	submission, err = s.store.CreateFulfillmentSubmission(ctx, submission)
+	if err != nil {
+		if errors.Is(err, storage.ErrConflict) {
+			if existing, getErr := s.store.GetFulfillmentSubmissionByIdempotencyKey(ctx, result.Order.UserID, idempotencyKey); getErr == nil {
+				result.Submission = existing
+				return result, nil
+			}
+		}
+		return result, err
+	}
+	result.Submission = submission
+	result.Created = true
+	if _, err := s.advanceLetter(ctx, result.Letter, domain.StateQueued, "fulfillment queued"); err != nil {
+		return result, err
+	}
+	return result, nil
 }
 
 func (s *FulfillmentService) QueuePaidLetter(ctx context.Context, letterID domain.LetterID) (domain.FulfillmentSubmission, error) {
@@ -238,6 +373,164 @@ func (s *FulfillmentService) QueuePaidLetter(ctx context.Context, letterID domai
 		return domain.FulfillmentSubmission{}, err
 	}
 	return submission, nil
+}
+
+func (s *FulfillmentService) queuePaidOrderIssues(ctx context.Context, result FulfillmentQueuePaidOrderResult) []string {
+	var issues []string
+	add := func(issue string) {
+		for _, existing := range issues {
+			if existing == issue {
+				return
+			}
+		}
+		issues = append(issues, issue)
+	}
+	if result.Order.Status != domain.MailOrderPaid {
+		add("mail_order_not_paid")
+	}
+	if result.Order.PaidAttemptID == "" {
+		add("paid_attempt_missing")
+	}
+	if !result.AttemptFound {
+		add("payment_attempt_missing")
+	} else {
+		if result.Attempt.ID != result.Order.PaidAttemptID {
+			add("selected_attempt_is_not_paid_attempt")
+		}
+		if result.Attempt.OrderID != result.Order.ID || result.Attempt.UserID != result.Order.UserID {
+			add("payment_attempt_order_mismatch")
+		}
+		if result.Attempt.Status != domain.PaymentAttemptPaid {
+			add("payment_attempt_not_paid")
+		}
+		if strings.TrimSpace(result.Attempt.Provider) == "" {
+			add("payment_provider_missing")
+		}
+		if result.Attempt.ProviderIntentID == "" && result.Attempt.ProviderCheckoutSessionID == "" && result.Attempt.ProviderPaymentIntentID == "" {
+			add("payment_attempt_provider_reference_missing")
+		}
+	}
+	if result.PaymentIntent.ID == "" {
+		add("payment_intent_missing")
+	} else {
+		if !result.PaymentIntent.Status.Paid() {
+			add("payment_intent_not_paid")
+		}
+		if result.PaymentIntent.UserID != result.Order.UserID || result.PaymentIntent.LetterID != result.Order.LetterID || result.PaymentIntent.ArtifactID != result.Order.ArtifactID {
+			add("payment_intent_order_mismatch")
+		}
+		if result.PaymentIntent.ArtifactHash != result.Artifact.ContentHash || result.PaymentIntent.PageCount != result.Artifact.PageCount {
+			add("payment_intent_artifact_mismatch")
+		}
+		if result.PaymentIntent.Currency != result.Order.Currency || result.PaymentIntent.AmountCents != result.Order.AmountCents {
+			add("payment_intent_amount_mismatch")
+		}
+	}
+	if result.Artifact.ID != result.Order.ArtifactID || result.Artifact.LetterID != result.Order.LetterID || result.Artifact.UserID != result.Order.UserID {
+		add("artifact_order_mismatch")
+	}
+	if result.Order.ArtifactHash == "" || result.Artifact.ContentHash != result.Order.ArtifactHash {
+		add("artifact_hash_mismatch")
+	}
+	if result.Order.PageCount <= 0 || result.Artifact.PageCount != result.Order.PageCount {
+		add("artifact_page_count_mismatch")
+	}
+	if !renderedArtifactMatchesLetter(result.Letter, result.Artifact) {
+		add("artifact_letter_render_mismatch")
+	}
+	if result.Letter.State != domain.StatePaymentAuthorized && result.Letter.State != domain.StateQueued {
+		add("letter_not_queueable")
+	}
+	if result.Order.RecipientAddressValidationID == "" {
+		add("recipient_validation_missing")
+	}
+	if result.Letter.RecipientAddressValidationID == "" {
+		add("letter_recipient_validation_missing")
+	}
+	if result.Order.RecipientAddressValidationID != "" && result.Letter.RecipientAddressValidationID != "" && result.Order.RecipientAddressValidationID != result.Letter.RecipientAddressValidationID {
+		add("recipient_validation_mismatch")
+	}
+
+	validation := s.addressValidation
+	if validation == nil {
+		validation = NewAddressValidationService(s.store, nil)
+	}
+	if result.Order.RecipientAddressValidationID != "" {
+		input := AddressValidationInput{
+			UserID:  result.Order.UserID,
+			Purpose: domain.AddressValidationPurposeRecipient,
+			Name:    result.Letter.ToName,
+			Address: result.Letter.ToAddress,
+			Country: "US",
+		}
+		view, err := validation.CheckApprovedAddressValidation(ctx, input, result.Order.RecipientAddressValidationID)
+		if err != nil {
+			if errors.Is(err, storage.ErrNotFound) {
+				add("recipient_validation_not_found")
+			} else {
+				add("recipient_validation_error")
+			}
+		} else if !view.Ready {
+			add("recipient_validation_" + string(view.Reason))
+		}
+	}
+
+	returnAddress, err := s.returnAddressForUser(ctx, result.Order.UserID)
+	if err != nil {
+		add("return_address_error")
+	} else if strings.TrimSpace(returnAddress.name) == "" || returnAddress.address.Empty() {
+		add("return_address_missing")
+	} else if returnAddress.validationID == "" {
+		add("return_validation_missing")
+	} else {
+		input := AddressValidationInput{
+			UserID:  result.Order.UserID,
+			Purpose: domain.AddressValidationPurposeReturn,
+			Name:    returnAddress.name,
+			Address: returnAddress.address,
+			Country: returnAddress.country,
+		}
+		view, err := validation.CheckApprovedAddressValidation(ctx, input, returnAddress.validationID)
+		if err != nil {
+			if errors.Is(err, storage.ErrNotFound) {
+				add("return_validation_not_found")
+			} else {
+				add("return_validation_error")
+			}
+		} else if !view.Ready {
+			add("return_validation_" + string(view.Reason))
+		}
+	}
+	return issues
+}
+
+func queuePaidOrderExistingSubmissionIssues(result FulfillmentQueuePaidOrderResult, existing domain.FulfillmentSubmission, idempotencyKey string) []string {
+	var issues []string
+	if existing.UserID != result.Order.UserID || existing.LetterID != result.Order.LetterID || existing.ArtifactID != result.Order.ArtifactID || existing.PaymentIntentID != result.PaymentIntent.ID {
+		issues = append(issues, "fulfillment_submission_order_mismatch")
+	}
+	if existing.IdempotencyKey != idempotencyKey {
+		issues = append(issues, "fulfillment_submission_idempotency_mismatch")
+	}
+	if existing.Provider != result.Provider {
+		issues = append(issues, "fulfillment_provider_mismatch")
+	}
+	if existing.Status != domain.FulfillmentStatusPending {
+		issues = append(issues, "fulfillment_submission_not_pending")
+	}
+	if existing.ProviderSubmissionID != "" {
+		issues = append(issues, "fulfillment_provider_submission_present")
+	}
+	if existing.AttemptCount != 0 {
+		issues = append(issues, "fulfillment_attempt_count_nonzero")
+	}
+	if existing.NextAttemptAt != nil {
+		issues = append(issues, "fulfillment_next_attempt_scheduled")
+	}
+	if existing.LeaseOwner != "" {
+		issues = append(issues, "fulfillment_submission_leased")
+	}
+	return issues
 }
 
 func (s *FulfillmentService) SubmitQueuedLetter(ctx context.Context, submissionID domain.FulfillmentSubmissionID) (domain.FulfillmentSubmission, error) {
@@ -668,6 +961,59 @@ func (s *FulfillmentService) latestPaidPaymentIntent(ctx context.Context, letter
 		return domain.PaymentIntent{}, storage.ErrNotFound
 	}
 	return latest, nil
+}
+
+func (s *FulfillmentService) paymentIntentForPaidAttempt(ctx context.Context, attempt domain.PaymentAttempt) (domain.PaymentIntent, error) {
+	if s.store == nil || strings.TrimSpace(attempt.Provider) == "" {
+		return domain.PaymentIntent{}, storage.ErrInvalidArgument
+	}
+	refs := uniquePaymentAttemptProviderReferences(attempt)
+	if len(refs) == 0 {
+		return domain.PaymentIntent{}, storage.ErrNotFound
+	}
+	var (
+		found bool
+		match domain.PaymentIntent
+	)
+	for _, ref := range refs {
+		intent, err := s.store.GetPaymentIntentByProviderReference(ctx, attempt.Provider, ref)
+		if errors.Is(err, storage.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return domain.PaymentIntent{}, err
+		}
+		if found && intent.ID != match.ID {
+			return domain.PaymentIntent{}, storage.ErrConflict
+		}
+		match = intent
+		found = true
+	}
+	if !found {
+		return domain.PaymentIntent{}, storage.ErrNotFound
+	}
+	return match, nil
+}
+
+func uniquePaymentAttemptProviderReferences(attempt domain.PaymentAttempt) []string {
+	seen := make(map[string]struct{}, 3)
+	var refs []string
+	for _, ref := range []string{
+		attempt.ProviderIntentID,
+		attempt.ProviderCheckoutSessionID,
+		attempt.ProviderPaymentIntentID,
+	} {
+		ref = strings.TrimSpace(ref)
+		if ref == "" {
+			continue
+		}
+		if _, ok := seen[ref]; ok {
+			continue
+		}
+		seen[ref] = struct{}{}
+		refs = append(refs, ref)
+	}
+	return refs
 }
 
 func fulfillmentInspectionTime(now func() time.Time) string {
