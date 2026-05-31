@@ -656,6 +656,22 @@ Slice A10: address validation cost/reuse launch readiness audit.
 - The remaining standalone verification follow-up is still the real Postgres
   store contract with `SNAILMAIL_TEST_DATABASE_URL`.
 
+Slice A11: target-environment Lob validation switch runbook.
+
+- Added `docs/lob-address-validation-switch-runbook-2026-05-30.md` as the
+  operator checklist for switching a target environment from
+  `SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=fake` to `lob`.
+- The runbook records exact environment/secret names only, requires a real
+  Postgres store contract with `SNAILMAIL_TEST_DATABASE_URL`, and uses the
+  read-only address-validation usage report with the launch
+  `--lob-unit-cost-cents 5` estimate.
+- It defines rollback to `SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=fake` and
+  manual QA for saved-recipient checked reuse plus explicit return-address
+  validation.
+- No provider behavior changed; autocomplete remains out of scope, and
+  fulfillment live-send gates remain disabled until the separate fulfillment
+  approval path completes.
+
 Slice F-live-readiness-audit: recipient canonicalization review.
 
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against
