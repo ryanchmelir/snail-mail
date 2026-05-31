@@ -16,6 +16,14 @@
   `SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=fake`, so no new checkout was created
   and no Fulfillment `mail_order_id` was handed off.
 - Added
+  `docs/staging-stripe-checkout-webhook-proof-lob-success-2026-05-31.md`,
+  preserving the fresh SSH/TUI Stripe Checkout proof on Lob-validation staging:
+  Stripe hosted Checkout showed stamps.sh branding, the signed
+  `checkout.session.completed` webhook converged app state to paid, `/pay`
+  return pages stayed `no-store`, parity remained zero mismatch, and
+  `order_de63af5c7f76bd89b0ff7821bccf143e` is approved for Fulfillment's Lob
+  test-mode paid-order preflight.
+- Added
   `docs/staging-stripe-checkout-webhook-proof-paid-order-2026-05-31.md`,
   preserving the fresh Fly staging SSH/TUI Stripe Checkout proof against
   release v16. Payment, webhook convergence, first-party return page
