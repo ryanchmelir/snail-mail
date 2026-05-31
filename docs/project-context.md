@@ -1022,6 +1022,23 @@ Slice P8: staging deploy/update for main commit 90a9774.
   enabled, no live sends were enabled, no `--apply` command was run, and no
   payment read model was flipped.
 
+Slice P9: staging deploy/update for main commit 88f41dd.
+
+- Preserved `docs/staging-main-88f41dd-deploy-2026-05-31.md`.
+- Deployed current `main` commit `88f41dd` to `snailmail-staging` with the
+  staging Fly config and rolling strategy after the next integration batch
+  advanced `main`.
+- Recorded Fly release version `11`, release ID `DD1znLMGG6J1jF9aglwQAlR7Y`,
+  and image
+  `registry.fly.io/snailmail-staging:deployment-01KSXVZ8116MVBG2CHXJWJMG2J`.
+- Verified API health, updated homepage and public web pages, Stripe
+  success/cancel pages, public SSH reaching the Go/Wish auth path, Stripe
+  test-mode webhook endpoint configuration, legacy-default payment read model,
+  and runtime guardrails.
+- No production resources were created, no worker loop or fulfillment was
+  enabled, no live sends were enabled, no `--apply` command was run, and no
+  payment read model was flipped.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
