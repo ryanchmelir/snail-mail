@@ -400,3 +400,23 @@ environment:
 
 Until those criteria are met, keep the active payment read model on legacy
 `payment_intents`.
+
+## Staging Flip Slice
+
+The first runtime flip slice is intentionally limited to Fly staging config:
+
+```text
+deploy/fly/staging/fly.toml
+SNAILMAIL_PAYMENT_READ_MODEL=order_attempt
+```
+
+The deployment and rollback path is preserved in
+`docs/payment-read-model-staging-flip-runbook-2026-05-31.md`. The prior
+accepted staging shadow report is
+`docs/payment-read-shadow-audit-staging-report-2026-05-31.md`, with zero
+mismatches across `3` payment intents, `2` users, `3` payment views, and `2`
+latest-open comparisons.
+
+Legacy remains the rollback read model. This flip slice does not change `/pay`,
+run backfill `--apply`, enable fulfillment, or broaden checkout/account web
+behavior.
