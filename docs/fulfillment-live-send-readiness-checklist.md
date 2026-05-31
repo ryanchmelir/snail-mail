@@ -38,6 +38,10 @@ Known blockers:
   `docs/staging-stripe-checkout-webhook-proof-success-2026-05-30.md`; this is
   now a prerequisite for fake-provider paid-letter fulfillment preflight, not a
   live-send approval.
+- Exact-release fake-provider paid-letter preflight discovery was attempted on
+  2026-05-31 and stopped before queue inspection because Fly staging did not
+  yet include `snailmail-admin payments orders detail`. See
+  `docs/fulfillment-fake-provider-paid-letter-preflight-discovery-2026-05-31.md`.
 - Remaining blockers are exact-release preflight execution, exact-release
   fake-provider paid-letter preflight execution, exact-release payment/artifact
   admin detail execution, production Lob account/webhook/secret review,

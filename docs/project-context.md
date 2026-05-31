@@ -1136,7 +1136,11 @@ false promises:
   pending fake fulfillment submission together without printing addresses,
   letter body, checkout URL, or raw provider ids. The fake one-shot worker run
   remains blocked until that command is executed against the exact release and
-  reports no preflight issues.
+  reports no preflight issues. The first staging discovery attempt is recorded
+  in
+  `docs/fulfillment-fake-provider-paid-letter-preflight-discovery-2026-05-31.md`;
+  it stopped before queue inspection because staging did not yet include the
+  new admin command.
 - Live sends: not approved. The readiness checklist requires address
   validation cost/usage observability, exact-release preflight, fake-provider
   paid-letter preflight, alert routing or an explicit operational exception,
