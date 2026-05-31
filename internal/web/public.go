@@ -248,7 +248,8 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
       --fg: #171717;
       --muted: #555f5a;
       --line: #e5e7e6;
-      --accent: #18795d;
+      --accent: #e5483e;
+      --accent-dark: #b7352d;
     }
 
     * {
@@ -346,55 +347,60 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
       padding: 0;
       text-align: left;
       font-size: 2.25rem;
-      line-height: 1.08;
+      line-height: 1;
       font-weight: 700;
       overflow-wrap: anywhere;
     }
 
     .command-copy:focus-visible {
-      outline: 2px solid var(--accent);
+      outline: 2px solid var(--accent-dark);
       outline-offset: 0.35rem;
     }
 
-    .cursor {
-      display: inline-block;
-      width: 0.52em;
-      height: 0.78em;
-      margin-left: 0.08em;
+    .terminal-cursor {
       background: var(--fg);
-      transform: translateY(0.1em);
-      transition: opacity 160ms ease, transform 160ms ease;
+      display: inline-block;
+      height: 1em;
+      line-height: 1;
+      margin-left: 0.12ch;
+      min-width: 1ch;
+      overflow: hidden;
+      padding: 0;
+      transform: translateY(0.12em);
+      transition: background-color 160ms ease, color 160ms ease, min-width 180ms ease, padding 180ms ease;
+      vertical-align: baseline;
     }
 
-    .copy-affordance {
-      color: var(--accent);
-      display: inline-block;
-      font-size: 0.36em;
+    .terminal-cursor-label {
+      color: var(--bg);
+      display: block;
+      font-size: 0.38em;
       font-weight: 700;
-      margin-left: 0;
-      max-width: 0;
+      line-height: 1;
       opacity: 0;
-      overflow: hidden;
-      transform: translateX(-0.35rem);
-      transition: margin-left 180ms ease, max-width 180ms ease, opacity 180ms ease, transform 180ms ease;
-      vertical-align: 0.18em;
+      padding-top: 0.28em;
+      text-align: center;
+      transition: opacity 140ms ease;
       white-space: nowrap;
     }
 
-    .command-copy:hover .cursor,
-    .command-copy:focus-visible .cursor,
-    .command-copy.is-copied .cursor {
-      opacity: 0.34;
-      transform: translateY(0.1em) scaleX(0.74);
+    .command-copy:hover .terminal-cursor,
+    .command-copy:focus-visible .terminal-cursor {
+      background: var(--accent);
+      min-width: 4.25ch;
+      padding: 0 0.5ch;
     }
 
-    .command-copy:hover .copy-affordance,
-    .command-copy:focus-visible .copy-affordance,
-    .command-copy.is-copied .copy-affordance {
-      margin-left: 0.7rem;
-      max-width: 4.5rem;
+    .command-copy.is-copied .terminal-cursor {
+      background: var(--accent-dark);
+      min-width: 5.8ch;
+      padding: 0 0.55ch;
+    }
+
+    .command-copy:hover .terminal-cursor-label,
+    .command-copy:focus-visible .terminal-cursor-label,
+    .command-copy.is-copied .terminal-cursor-label {
       opacity: 1;
-      transform: translateX(0);
     }
 
     h1 {
@@ -432,6 +438,13 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
       color: var(--muted);
       margin-top: 2.6rem;
       font-size: 0.92rem;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .terminal-cursor,
+      .terminal-cursor-label {
+        transition: none;
+      }
     }
 
     .sr-only {
@@ -519,7 +532,7 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
       {{if .Home.Command}}
         <div class="home">
           <button class="command-copy" type="button" data-copy-command="{{.Home.Command}}" aria-label="Copy command: {{.Home.Command}}" aria-describedby="copy-status">
-            <span>$ {{.Home.Command}}</span><span class="cursor" aria-hidden="true"></span><span class="copy-affordance" aria-hidden="true">copy</span>
+            <span>$ {{.Home.Command}}</span><span class="terminal-cursor" aria-hidden="true"><span class="terminal-cursor-label">copy</span></span>
           </button>
           <span id="copy-status" class="sr-only" role="status" aria-live="polite"></span>
           <h1>{{.Home.Tagline}}</h1>
@@ -555,7 +568,7 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
       const button = document.querySelector("[data-copy-command]");
       const status = document.getElementById("copy-status");
       if (!button || !status) return;
-      const label = button.querySelector(".copy-affordance");
+      const label = button.querySelector(".terminal-cursor-label");
       const command = button.dataset.copyCommand || "";
       const reset = () => {
         button.classList.remove("is-copied");
