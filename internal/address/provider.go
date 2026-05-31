@@ -23,6 +23,8 @@ type ValidationResult struct {
 	NormalizedName      string
 	NormalizedAddress   domain.Address
 	Country             string
+	Evidence            AddressValidationEvidence
+	Decision            ValidationDecision
 	Status              domain.AddressValidationStatus
 	Deliverability      string
 	CorrectionRequired  domain.AddressValidationCorrection

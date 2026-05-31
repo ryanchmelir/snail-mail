@@ -85,7 +85,81 @@ func (p *FakeProvider) ValidateAddress(ctx context.Context, request ValidationRe
 		result.ProviderRawStatus = "fake_unknown_status"
 	}
 
+	result.Evidence = fakeEvidence(result)
+	result.Decision = fakeDecision(scenario)
 	return result, nil
+}
+
+func fakeEvidence(result ValidationResult) AddressValidationEvidence {
+	score := result.ConfidenceScore * 100
+	return AddressValidationEvidence{
+		Provider:               ProviderFake,
+		ProviderReferenceID:    result.ProviderReferenceID,
+		Country:                result.Country,
+		Deliverability:         result.Deliverability,
+		ProviderDeliverability: result.ProviderRawStatus,
+		ValidAddress:           fakeValidAddressState(result.Status),
+		NormalizedName:         result.NormalizedName,
+		NormalizedAddress:      result.NormalizedAddress,
+		Components: AddressValidationComponentEvidence{
+			PrimaryNumberPresent: EvidenceUnknown,
+			SecondaryPresent:     EvidenceUnknown,
+			SecondaryRequired:    EvidenceUnknown,
+			SecondaryValid:       EvidenceUnknown,
+		},
+		DeliveryPoint: AddressValidationDeliveryPoint{
+			DPVConfirmation: "Y",
+			DPVFootnotes:    []string{"AA", "BB"},
+			DPVActive:       EvidenceYes,
+			DPVVacant:       EvidenceNo,
+		},
+		Confidence: AddressValidationConfidenceEvidence{
+			Score: &score,
+			Level: fakeConfidenceLevel(result.Status),
+		},
+	}
+}
+
+func fakeDecision(scenario string) ValidationDecision {
+	switch scenario {
+	case "deliverable":
+		return ValidationDecision{
+			Outcome:               ValidationDecisionAutoContinue,
+			CorrectionClass:       ValidationCorrectionSafeStandardization,
+			ApprovalKind:          ValidationApprovalAutoStandardized,
+			SelectedAddressSource: ValidationSelectedAddressEntered,
+			Reasons:               []string{"fake_deliverable"},
+			EvidenceVersion:       AddressValidationEvidenceVersion,
+		}
+	case "needs-correction":
+		return needsUserChoiceDecision(ValidationCorrectionMaterialCorrection, "fake_needs_correction")
+	case "undeliverable":
+		return undeliverableDecision("fake_undeliverable")
+	default:
+		return providerUnavailableDecision("fake_provider_unavailable")
+	}
+}
+
+func fakeValidAddressState(status domain.AddressValidationStatus) EvidenceState {
+	switch status {
+	case domain.AddressValidationDeliverable, domain.AddressValidationNeedsCorrection:
+		return EvidenceYes
+	case domain.AddressValidationUndeliverable:
+		return EvidenceNo
+	default:
+		return EvidenceUnknown
+	}
+}
+
+func fakeConfidenceLevel(status domain.AddressValidationStatus) string {
+	switch status {
+	case domain.AddressValidationDeliverable, domain.AddressValidationNeedsCorrection:
+		return "high"
+	case domain.AddressValidationUndeliverable:
+		return "low"
+	default:
+		return "unknown"
+	}
 }
 
 func fakeNormalizedAddress(input domain.Address) domain.Address {

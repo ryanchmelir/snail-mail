@@ -169,26 +169,118 @@ func parseLobUSAddress(lines []string) (lobUSAddress, bool) {
 }
 
 type lobUSVerificationResponse struct {
-	ID                 string             `json:"id"`
-	Recipient          string             `json:"recipient"`
-	PrimaryLine        string             `json:"primary_line"`
-	SecondaryLine      string             `json:"secondary_line"`
-	Urbanization       string             `json:"urbanization"`
-	LastLine           string             `json:"last_line"`
-	Deliverability     string             `json:"deliverability"`
-	LobConfidenceScore lobConfidenceScore `json:"lob_confidence_score"`
+	ID                     string                       `json:"id"`
+	Recipient              string                       `json:"recipient"`
+	PrimaryLine            string                       `json:"primary_line"`
+	SecondaryLine          string                       `json:"secondary_line"`
+	Urbanization           string                       `json:"urbanization"`
+	LastLine               string                       `json:"last_line"`
+	Deliverability         string                       `json:"deliverability"`
+	ValidAddress           *bool                        `json:"valid_address"`
+	Components             *lobUSVerificationComponents `json:"components"`
+	DeliverabilityAnalysis *lobDeliverabilityAnalysis   `json:"deliverability_analysis"`
+	LobConfidenceScore     lobConfidenceScore           `json:"lob_confidence_score"`
 }
 
 type lobConfidenceScore struct {
 	Score *float64 `json:"score"`
+	Level string   `json:"level"`
+}
+
+type lobUSVerificationComponents struct {
+	PrimaryNumber          string  `json:"primary_number"`
+	StreetName             string  `json:"street_name"`
+	SecondaryDesignator    string  `json:"secondary_designator"`
+	SecondaryNumber        string  `json:"secondary_number"`
+	PMBDesignator          string  `json:"pmb_designator"`
+	PMBNumber              string  `json:"pmb_number"`
+	AddressType            string  `json:"address_type"`
+	RecordType             string  `json:"record_type"`
+	ZIPCodeType            string  `json:"zip_code_type"`
+	DefaultBuildingAddress lobFlag `json:"default_building_address"`
+}
+
+type lobDeliverabilityAnalysis struct {
+	DPVConfirmation      string       `json:"dpv_confirmation"`
+	DPVFootnotes         lobFootnotes `json:"dpv_footnotes"`
+	DPVActive            lobFlag      `json:"dpv_active"`
+	DPVVacant            lobFlag      `json:"dpv_vacant"`
+	DPVCMRA              lobFlag      `json:"dpv_cmra"`
+	DPVThrowback         lobFlag      `json:"dpv_throwback"`
+	DPVNoSecureLocation  lobFlag      `json:"dpv_no_secure_location"`
+	DPVDoorNotAccessible lobFlag      `json:"dpv_door_not_accessible"`
+	EWSMatch             lobFlag      `json:"ews_match"`
+	SuiteReturnCode      string       `json:"suite_return_code"`
+	LACSIndicator        string       `json:"lacs_indicator"`
+	LACSReturnCode       string       `json:"lacs_return_code"`
+}
+
+type lobFlag struct {
+	value string
+}
+
+func (f *lobFlag) UnmarshalJSON(data []byte) error {
+	if strings.EqualFold(strings.TrimSpace(string(data)), "null") {
+		f.value = ""
+		return nil
+	}
+
+	var boolValue bool
+	if err := json.Unmarshal(data, &boolValue); err == nil {
+		if boolValue {
+			f.value = "Y"
+		} else {
+			f.value = "N"
+		}
+		return nil
+	}
+
+	var stringValue string
+	if err := json.Unmarshal(data, &stringValue); err != nil {
+		return err
+	}
+	f.value = strings.TrimSpace(stringValue)
+	return nil
+}
+
+func (f lobFlag) evidenceState() EvidenceState {
+	switch strings.ToLower(strings.TrimSpace(f.value)) {
+	case "y", "yes", "true", "1":
+		return EvidenceYes
+	case "n", "no", "false", "0":
+		return EvidenceNo
+	default:
+		return EvidenceUnknown
+	}
+}
+
+type lobFootnotes []string
+
+func (f *lobFootnotes) UnmarshalJSON(data []byte) error {
+	var list []string
+	if err := json.Unmarshal(data, &list); err == nil {
+		*f = lobFootnotes(list)
+		return nil
+	}
+
+	var stringValue string
+	if err := json.Unmarshal(data, &stringValue); err != nil {
+		return err
+	}
+	*f = lobFootnotes{stringValue}
+	return nil
 }
 
 func mapLobUSVerification(request ValidationRequest, out lobUSVerificationResponse) ValidationResult {
-	status, correction := mapLobDeliverability(out.Deliverability)
+	evidence := mapLobEvidence(request, out)
+	decision := ClassifyValidationEvidence(evidence)
+	status, correction := SnapshotFieldsFromDecision(evidence, decision)
 	return ValidationResult{
 		NormalizedName:      normalizedLobRecipient(request.Name, out.Recipient),
 		NormalizedAddress:   normalizedLobAddress(request.Address, out),
 		Country:             "US",
+		Evidence:            evidence,
+		Decision:            decision,
 		Status:              status,
 		Deliverability:      strings.TrimSpace(out.Deliverability),
 		CorrectionRequired:  correction,
@@ -199,20 +291,122 @@ func mapLobUSVerification(request ValidationRequest, out lobUSVerificationRespon
 	}
 }
 
-func mapLobDeliverability(deliverability string) (domain.AddressValidationStatus, domain.AddressValidationCorrection) {
-	switch strings.TrimSpace(deliverability) {
-	case "deliverable":
-		return domain.AddressValidationDeliverable, domain.AddressCorrectionNone
+func mapLobEvidence(request ValidationRequest, out lobUSVerificationResponse) AddressValidationEvidence {
+	evidence := AddressValidationEvidence{
+		Provider:               ProviderLob,
+		ProviderReferenceID:    strings.TrimSpace(out.ID),
+		Country:                "US",
+		Deliverability:         strings.TrimSpace(out.Deliverability),
+		ProviderDeliverability: strings.TrimSpace(out.Deliverability),
+		ValidAddress:           evidenceStateFromBool(out.ValidAddress),
+		NormalizedName:         normalizedLobRecipient(request.Name, out.Recipient),
+		NormalizedAddress:      normalizedLobAddress(request.Address, out),
+		Confidence: AddressValidationConfidenceEvidence{
+			Score: out.LobConfidenceScore.Score,
+			Level: strings.TrimSpace(out.LobConfidenceScore.Level),
+		},
+	}
+
+	if out.Components != nil {
+		evidence.Components = AddressValidationComponentEvidence{
+			PrimaryNumberPresent:   evidenceStateFromPresent(out.Components.PrimaryNumber),
+			SecondaryPresent:       evidenceStateFromPresent(out.Components.SecondaryDesignator, out.Components.SecondaryNumber),
+			PMBPresent:             evidenceStateFromPresent(out.Components.PMBDesignator, out.Components.PMBNumber),
+			AddressType:            strings.TrimSpace(out.Components.AddressType),
+			RecordType:             strings.TrimSpace(out.Components.RecordType),
+			ZIPCodeType:            strings.TrimSpace(out.Components.ZIPCodeType),
+			DefaultBuildingAddress: out.Components.DefaultBuildingAddress.evidenceState(),
+		}
+	}
+
+	if out.DeliverabilityAnalysis != nil {
+		evidence.DeliveryPoint = AddressValidationDeliveryPoint{
+			DPVConfirmation:      out.DeliverabilityAnalysis.DPVConfirmation,
+			DPVFootnotes:         []string(out.DeliverabilityAnalysis.DPVFootnotes),
+			DPVActive:            out.DeliverabilityAnalysis.DPVActive.evidenceState(),
+			DPVVacant:            out.DeliverabilityAnalysis.DPVVacant.evidenceState(),
+			DPVCMRA:              out.DeliverabilityAnalysis.DPVCMRA.evidenceState(),
+			DPVThrowback:         out.DeliverabilityAnalysis.DPVThrowback.evidenceState(),
+			DPVNoSecureLocation:  out.DeliverabilityAnalysis.DPVNoSecureLocation.evidenceState(),
+			DPVDoorNotAccessible: out.DeliverabilityAnalysis.DPVDoorNotAccessible.evidenceState(),
+			EWSMatch:             out.DeliverabilityAnalysis.EWSMatch.evidenceState(),
+			SuiteReturnCode:      out.DeliverabilityAnalysis.SuiteReturnCode,
+			LACSIndicator:        out.DeliverabilityAnalysis.LACSIndicator,
+			LACSReturnCode:       out.DeliverabilityAnalysis.LACSReturnCode,
+		}
+	}
+
+	enrichLobEvidenceFromProviderStatus(&evidence)
+	return normalizeAddressValidationEvidence(evidence)
+}
+
+func evidenceStateFromBool(value *bool) EvidenceState {
+	if value == nil {
+		return EvidenceUnknown
+	}
+	if *value {
+		return EvidenceYes
+	}
+	return EvidenceNo
+}
+
+func evidenceStateFromPresent(values ...string) EvidenceState {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return EvidenceYes
+		}
+	}
+	return EvidenceNo
+}
+
+func enrichLobEvidenceFromProviderStatus(evidence *AddressValidationEvidence) {
+	if evidence == nil {
+		return
+	}
+	deliverability := normalizedDeliverability(evidence.Deliverability)
+	switch deliverability {
 	case "deliverable_missing_unit":
-		return domain.AddressValidationNeedsCorrection, domain.AddressCorrectionMissingUnit
+		evidence.Components.SecondaryRequired = EvidenceYes
+		evidence.Components.SecondaryPresent = EvidenceNo
+		evidence.Components.SecondaryValid = EvidenceNo
 	case "deliverable_incorrect_unit":
-		return domain.AddressValidationNeedsCorrection, domain.AddressCorrectionIncorrectUnit
+		evidence.Components.SecondaryRequired = EvidenceYes
+		evidence.Components.SecondaryPresent = EvidenceYes
+		evidence.Components.SecondaryValid = EvidenceNo
 	case "deliverable_unnecessary_unit":
-		return domain.AddressValidationNeedsCorrection, domain.AddressCorrectionUnnecessaryUnit
-	case "undeliverable":
-		return domain.AddressValidationUndeliverable, domain.AddressCorrectionUnknown
-	default:
-		return domain.AddressValidationProviderUnavailable, domain.AddressCorrectionUnknown
+		evidence.Components.SecondaryRequired = EvidenceNo
+	}
+
+	switch strings.ToUpper(strings.TrimSpace(evidence.DeliveryPoint.DPVConfirmation)) {
+	case "D":
+		evidence.Components.SecondaryRequired = EvidenceYes
+		evidence.Components.SecondaryPresent = EvidenceNo
+		evidence.Components.SecondaryValid = EvidenceNo
+	case "S":
+		evidence.Components.SecondaryRequired = EvidenceYes
+		evidence.Components.SecondaryPresent = EvidenceYes
+		evidence.Components.SecondaryValid = EvidenceNo
+	}
+
+	for _, footnote := range normalizeFootnotes(evidence.DeliveryPoint.DPVFootnotes) {
+		switch footnote {
+		case "N1", "C1":
+			evidence.Components.SecondaryRequired = EvidenceYes
+			evidence.Components.SecondaryPresent = EvidenceNo
+			evidence.Components.SecondaryValid = EvidenceNo
+		case "CC":
+			evidence.Components.SecondaryRequired = EvidenceYes
+			evidence.Components.SecondaryPresent = EvidenceYes
+			evidence.Components.SecondaryValid = EvidenceNo
+		case "R1":
+			evidence.Components.PMBRequired = EvidenceYes
+			evidence.Components.PMBPresent = EvidenceNo
+		case "M1", "M3":
+			evidence.Components.PrimaryNumberPresent = EvidenceNo
+		case "P1", "P3":
+			evidence.Components.POBoxOrRRBoxRequired = EvidenceYes
+			evidence.Components.POBoxOrRRBoxValid = EvidenceNo
+		}
 	}
 }
 
