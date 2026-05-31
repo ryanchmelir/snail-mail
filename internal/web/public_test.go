@@ -17,7 +17,7 @@ func TestPublicPagesRender(t *testing.T) {
 	}{
 		{
 			path: "/",
-			want: []string{"ssh stamps.sh", "Real mail, sent like code.", "Write something worth mailing."},
+			want: []string{"$ ssh stamps.sh", "Real mail, sent like code.", "terminal -&gt; paper -&gt; mailbox"},
 		},
 		{
 			path: "/pricing",
@@ -99,11 +99,14 @@ func TestHomepageKeepsCopyMinimal(t *testing.T) {
 
 	body := rec.Body.String()
 	for _, removed := range []string{
+		"Write something worth mailing.",
 		"Preview the page.",
 		"Pay in the browser.",
 		"USPS-compatible fulfillment",
 		"The website is the front porch.",
 		"<ol",
+		"<footer",
+		"accent-soft",
 	} {
 		if strings.Contains(body, removed) {
 			t.Fatalf("homepage still contains %q", removed)
