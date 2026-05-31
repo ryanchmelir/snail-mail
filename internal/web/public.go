@@ -292,7 +292,7 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
 
     .wordmark,
     code,
-    .command,
+    .command-copy,
     .mail-hint {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
     }
@@ -334,21 +334,67 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
       padding-top: clamp(2.5rem, 10vh, 6rem);
     }
 
-    .command {
+    .command-copy {
+      appearance: none;
+      background: transparent;
+      border: 0;
+      color: var(--fg);
+      cursor: pointer;
+      display: inline-block;
       margin: 0 0 1.15rem;
+      max-width: 100%;
+      padding: 0;
+      text-align: left;
       font-size: 2.25rem;
       line-height: 1.08;
       font-weight: 700;
       overflow-wrap: anywhere;
     }
 
+    .command-copy:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 0.35rem;
+    }
+
     .cursor {
       display: inline-block;
-      width: 0.56em;
-      height: 0.1em;
+      width: 0.52em;
+      height: 0.78em;
       margin-left: 0.08em;
       background: var(--fg);
-      transform: translateY(-0.12em);
+      transform: translateY(0.1em);
+      transition: opacity 160ms ease, transform 160ms ease;
+    }
+
+    .copy-affordance {
+      color: var(--accent);
+      display: inline-block;
+      font-size: 0.36em;
+      font-weight: 700;
+      margin-left: 0;
+      max-width: 0;
+      opacity: 0;
+      overflow: hidden;
+      transform: translateX(-0.35rem);
+      transition: margin-left 180ms ease, max-width 180ms ease, opacity 180ms ease, transform 180ms ease;
+      vertical-align: 0.18em;
+      white-space: nowrap;
+    }
+
+    .command-copy:hover .cursor,
+    .command-copy:focus-visible .cursor,
+    .command-copy.is-copied .cursor {
+      opacity: 0.34;
+      transform: translateY(0.1em) scaleX(0.74);
+    }
+
+    .command-copy:hover .copy-affordance,
+    .command-copy:focus-visible .copy-affordance,
+    .command-copy.is-copied .copy-affordance {
+      margin-left: 0.7rem;
+      max-width: 4.5rem;
+      opacity: 1;
+      transform: translateX(0);
     }
 
     h1 {
@@ -386,6 +432,18 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
       color: var(--muted);
       margin-top: 2.6rem;
       font-size: 0.92rem;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
     }
 
     section {
@@ -435,7 +493,7 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
         margin-top: 0.85rem;
       }
 
-      .command {
+      .command-copy {
         font-size: 1.72rem;
       }
 
@@ -460,7 +518,10 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
     <main>
       {{if .Home.Command}}
         <div class="home">
-          <p class="command" aria-label="$ {{.Home.Command}}"><span>$ {{.Home.Command}}</span><span class="cursor" aria-hidden="true"></span></p>
+          <button class="command-copy" type="button" data-copy-command="{{.Home.Command}}" aria-label="Copy command: {{.Home.Command}}" aria-describedby="copy-status">
+            <span>$ {{.Home.Command}}</span><span class="cursor" aria-hidden="true"></span><span class="copy-affordance" aria-hidden="true">copy</span>
+          </button>
+          <span id="copy-status" class="sr-only" role="status" aria-live="polite"></span>
           <h1>{{.Home.Tagline}}</h1>
           <p class="mail-hint">{{.Home.Hint}}</p>
         </div>
@@ -489,6 +550,58 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
       {{end}}
     </main>
   </div>
+  <script>
+    (() => {
+      const button = document.querySelector("[data-copy-command]");
+      const status = document.getElementById("copy-status");
+      if (!button || !status) return;
+      const label = button.querySelector(".copy-affordance");
+      const command = button.dataset.copyCommand || "";
+      const reset = () => {
+        button.classList.remove("is-copied");
+        if (label) label.textContent = "copy";
+      };
+      let resetTimer;
+      const writeClipboard = async (text) => {
+        if (typeof navigator !== "undefined" && navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          return;
+        }
+        const field = document.createElement("textarea");
+        field.value = text;
+        field.setAttribute("readonly", "");
+        field.style.position = "fixed";
+        field.style.left = "-9999px";
+        document.body.appendChild(field);
+        field.select();
+        try {
+          if (!document.execCommand("copy")) {
+            throw new Error("copy command failed");
+          }
+        } finally {
+          field.remove();
+        }
+      };
+      const copyCommand = async () => {
+        try {
+          await writeClipboard(command);
+          button.classList.add("is-copied");
+          if (label) label.textContent = "copied";
+          status.textContent = "Copied ssh stamps.sh";
+          clearTimeout(resetTimer);
+          resetTimer = window.setTimeout(reset, 1800);
+        } catch {
+          status.textContent = "Copy failed";
+        }
+      };
+      button.addEventListener("click", copyCommand);
+      button.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        copyCommand();
+      });
+    })();
+  </script>
 </body>
 </html>
 `))

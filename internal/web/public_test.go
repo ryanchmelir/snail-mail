@@ -114,6 +114,41 @@ func TestHomepageKeepsCopyMinimal(t *testing.T) {
 	}
 }
 
+func TestHomepageCommandIsCopyButton(t *testing.T) {
+	mux := http.NewServeMux()
+	RegisterPublicRoutes(mux)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	mux.ServeHTTP(rec, req)
+
+	body := rec.Body.String()
+	for _, want := range []string{
+		`<button class="command-copy" type="button"`,
+		`data-copy-command="ssh stamps.sh"`,
+		`aria-label="Copy command: ssh stamps.sh"`,
+		`aria-describedby="copy-status"`,
+		`class="cursor"`,
+		`class="copy-affordance"`,
+		`role="status" aria-live="polite"`,
+		`navigator.clipboard.writeText(text)`,
+		`Copied ssh stamps.sh`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("homepage copy command missing %q", want)
+		}
+	}
+
+	for _, removed := range []string{
+		`<p class="command"`,
+		`<code>ssh stamps.sh</code>`,
+	} {
+		if strings.Contains(body, removed) {
+			t.Fatalf("homepage still contains static command markup %q", removed)
+		}
+	}
+}
+
 func TestPublicRoutesAreExact(t *testing.T) {
 	mux := http.NewServeMux()
 	RegisterPublicRoutes(mux)
