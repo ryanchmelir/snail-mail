@@ -1353,6 +1353,14 @@ false promises:
   and explicit principal/product approval before live Lob mail can be submitted.
 - Address parsing: Lob address splitting is intentionally temporary and should
   be replaced by a dedicated address validation/correction slice.
+- Address validation UX correction: `docs/address-validation-minimal-keystroke-ux-redesign.md`
+  supersedes the preview-centered, manually checked/approved validation flow as
+  the next product direction. Normal valid addresses should not require extra
+  validation keystrokes; `tab` from Sender/Recipient should check or reuse
+  validation once, advance automatically when no user decision is required, and
+  preserve user choice for cosmetic provider normalization. Preview should be
+  an approval surface, not the normal place to discover address-validation
+  work.
 
 ## Next Slice
 
@@ -1386,9 +1394,11 @@ Current downstream role split:
   order/payment-attempt model before hardening account/receipt history.
 - Keep extending TUI final-send/status surfaces through app read models only;
   do not add storage or provider calls to the TUI.
-- Preserve the address-validation cost contract: real Lob validation must stay
-  explicit, snapshot-backed, and observable; do not add background validation or
-  autocomplete without product approval on cost and UX.
+- Preserve the address-validation cost contract while redesigning the UX:
+  automatic checks on Sender/Recipient progression are acceptable only with
+  exact fingerprint reuse, in-flight dedupe, snapshot-backed persistence, and
+  usage observability. Do not add passive render/preview/autosave/reconnect
+  provider calls or autocomplete without product approval.
 - Continue saved-contact UX hardening with edit/delete/merge once the app
   contracts exist.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment
