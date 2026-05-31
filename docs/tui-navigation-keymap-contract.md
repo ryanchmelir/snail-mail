@@ -119,6 +119,9 @@ supersedes the older preview-centered validation flow. Sender and Recipient
 should own their own validation gates: `tab` checks/reuses validation when
 needed, advances automatically when no user decision is required, and stays on
 the same step for material corrections or hard failures.
+[TUI Address Validation Minimal-Keystroke Plan](tui-address-validation-minimal-keystroke-plan.md)
+defines the TUI behavior, keymap, and test plan to implement after Address
+exposes the app-level decision model.
 
 Primary Write progression:
 
@@ -135,7 +138,9 @@ Primary next action:
 
 - `tab` is the only visible generic "next field / next step" key in Write.
   It moves sender name -> return address when needed -> receipt -> recipient
-  name -> recipient address -> letter -> preview. It does not submit payment.
+  name -> recipient address -> letter -> preview. When Address exposes the
+  decision model, `tab` from final Sender/Recipient address-owning focus checks
+  or reuses validation and continues only when safe. It does not submit payment.
 - `enter` activates a visibly focused action, uses a selected list item, or
   inserts a newline in multiline fields. It is not generic next-page behavior.
 - `ctrl+n` is not a Write progression key. Do not keep hidden `ctrl+n`
@@ -151,8 +156,8 @@ Allowed key meanings by workflow:
 | Context | `enter` | `tab` | `ctrl+n` | `ctrl+s` |
 | --- | --- | --- | --- | --- |
 | Welcome | Start Write because the start action is focused | No generic field movement before compose fields | No-op | No visible save action. |
-| Sender name/profile/email | Text input behavior only | Move to next sender field or Recipient after final sender field | No-op | Save sender profile only when that profile editor is focused. |
-| Recipient name/address | Newline only in multiline address; otherwise text input behavior | Move name -> address -> letter | No-op | Save/update recipient when complete and identified. |
+| Sender name/profile/email | Text input behavior only, or choose a visible address decision | Move to next sender field; from final sender focus, check/reuse sender validation and continue when safe | No-op | Save sender profile only when that profile editor is focused. |
+| Recipient name/address | Newline only in multiline address; otherwise text input behavior, or choose a visible address decision | Move name -> address; from address, check/reuse recipient validation and continue when safe | No-op | Save/update recipient when complete and identified. |
 | Saved-recipient picker | Use selected recipient | Return to manual address field | No-op | No picker save action. |
 | Letter body | Insert newline | Preview | No-op | No visible save action. |
 | Preview | Select/apply only when a visible preview action owns `enter`; otherwise no-op | Review only when checks allow it, or sender profile when required | No-op | No visible save action. |
@@ -166,16 +171,19 @@ Sender profile copy:
   sender profile.
 - `ctrl+s save profile` saves those defaults only. It does not imply the
   address has been checked.
-- `ctrl+v check address` runs the return-address check.
-- `ctrl+y use address` accepts a suggested checked return address.
+- In the target minimal-keystroke flow, ordinary progress should not require
+  separate `ctrl+v check address` or `ctrl+y use address` keys. `tab` should
+  call the app continue/check/reuse boundary. Material corrections get visible
+  decision actions in-place.
 
 Saved-recipient address-check persistence:
 
 - Recipient compose should reuse approved address validations through contact
   metadata exposed by `domain.Contact` and `ContactService`.
-- When a saved recipient is used, keep the source contact ID. If the user checks
-  and approves that same recipient in Preview, attach the approved validation
-  with `ContactService.AttachApprovedAddressValidation(ctx, userID, contactID,
+- When a saved recipient is used, keep the source contact ID. If the app
+  recipient continue boundary returns approved reusable evidence for that same
+  recipient, attach the approved validation with
+  `ContactService.AttachApprovedAddressValidation(ctx, userID, contactID,
   validationID)` and refresh contacts.
 - If approval canonicalizes the saved recipient, update the selected contact
   through `ContactService.SaveContact` with `AddressValidationID` only when the

@@ -1330,9 +1330,14 @@ false promises:
   validation/approval, aggregate usage/cost observability, and saved-recipient
   validation reuse exist. Remaining product gaps are address autocomplete as a
   separate paid-product decision and broader live-send verification. Normal TUI
-  copy should describe this as an address check with `check address` /
-  `use address` actions; avoid exposing validation, approval, snapshot, or
-  provider terminology on customer surfaces.
+  copy should describe this as an address check and avoid exposing validation,
+  approval, snapshot, or provider terminology on customer surfaces. The next
+  intended TUI direction is documented in
+  `docs/tui-address-validation-minimal-keystroke-plan.md`: once Address exposes
+  a provider-independent decision model, `tab` from Sender and Recipient should
+  check or reuse validation and continue when safe, material corrections should
+  stay in-place with explicit decisions, and Preview should show final selected
+  address state instead of becoming the ordinary validation work screen.
 - Checkout/payment navigation: Checkout is not a true top-level tab. Payment is
   contextual to a completed draft, active payment attempt, or relevant Account
   order. Ambient `c checkout` behavior has been removed from the TUI nav and
