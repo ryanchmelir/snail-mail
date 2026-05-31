@@ -78,6 +78,18 @@
 
 ### Fixed
 
+- Fixed the Lob test-mode paid-order submit diagnostics so
+  `snailmail-admin fulfillment submissions submit-lob-test` prints a redacted
+  failure-phase report before returning nonzero, including whether the failure
+  happened before a Lob request, in a Lob response, or in request transport.
+- Fixed the temporary Lob fulfillment address conversion to accept approved
+  canonical last lines in either `City, ST ZIP` or `City ST ZIP` form and to
+  report recipient/return parse failures with actionable context instead of a
+  bare `invalid argument`.
+- Fixed `snailmail-admin payments orders detail --order-id` so it can inspect
+  paid order/payment/artifact readiness before any fulfillment submission
+  exists, reporting the expected `fulfillment_submission_missing` pre-queue
+  issue without printing private content.
 - Fixed Write sender setup at default 80x24 terminal size so the promoted
   return-address field and receipt field are visible without expanding the
   macOS terminal, restored muted example-style placeholders for address and

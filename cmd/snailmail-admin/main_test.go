@@ -492,6 +492,53 @@ func TestAdminPaymentsOrdersDetailByOrderID(t *testing.T) {
 	}
 }
 
+func TestAdminPaymentsOrdersDetailByOrderIDWithoutSubmissionReportsQueueReadiness(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createAdminLobPaidOrderFixture(t, store, "paid-detail-no-submission")
+
+	var out bytes.Buffer
+	err := runAdmin(ctx, []string{
+		"payments", "orders", "detail",
+		"--order-id", string(fixture.order.ID),
+	}, &out, ioDiscard(), testStoreOpener(store))
+	if err != nil {
+		t.Fatalf("run payments orders detail by order id without submission: %v", err)
+	}
+	text := out.String()
+	for _, want := range []string{
+		"lookup: order_id",
+		"mail_order_id: " + string(fixture.order.ID),
+		"payment_intent_id: " + string(fixture.intent.ID),
+		"payment_intent_status: succeeded",
+		"artifact_matches_order: true",
+		"artifact_matches_submission: false",
+		"fulfillment_submission_id: -",
+		"ready_to_queue_lob_test_submission: true",
+		"ready_for_lob_test_paid_preflight: false",
+		"preflight_issue_count: 1",
+		"preflight_issue: fulfillment_submission_missing",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("detail output = %q, missing %q", text, want)
+		}
+	}
+	for _, leaked := range []string{
+		"Sensitive Sender",
+		"Sensitive Recipient",
+		"Secret body",
+		"123 Private",
+		"456 Return",
+		"pi_secret_lob",
+		"cs_secret_lob",
+		"https://checkout.example.test/private",
+	} {
+		if strings.Contains(text, leaked) {
+			t.Fatalf("detail output leaked %q: %q", leaked, text)
+		}
+	}
+}
+
 func TestAdminPaymentsOrdersDetailRequiresSingleSelector(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
@@ -670,6 +717,124 @@ func TestAdminFulfillmentSubmitLobTestTargetsOneSubmissionAndRedactsProviderID(t
 	}
 	if updated.ProviderSubmissionID != "ltr_secret_dashboard_123456" || updated.Status != domain.FulfillmentStatusAccepted {
 		t.Fatalf("updated submission = %#v", updated)
+	}
+}
+
+func TestAdminFulfillmentSubmitLobTestReportsPreRequestAddressFailure(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createAdminLobPaidOrderFixture(t, store, "lob-submit-address-failure")
+	validationService := app.NewAddressValidationService(store, nil)
+	invalidReturnValidation := createAdminApprovedAddressValidation(
+		t,
+		validationService,
+		fixture.order.UserID,
+		domain.AddressValidationPurposeReturn,
+		"Sensitive Sender",
+		domain.NewAddress("456 Return Road\nParser Cannot Split"),
+	)
+	invalidReturnCanonical, ok := app.ApprovedCanonicalAddress(invalidReturnValidation)
+	if !ok {
+		t.Fatalf("return validation missing canonical address")
+	}
+	invalidReturnAddress := domain.NewReturnAddress(fixture.order.UserID, invalidReturnCanonical.Name, invalidReturnCanonical.Address, invalidReturnCanonical.Country)
+	invalidReturnAddress.AddressValidationID = invalidReturnValidation.ID
+	if _, err := store.SaveReturnAddress(ctx, invalidReturnAddress); err != nil {
+		t.Fatalf("save invalid return address: %v", err)
+	}
+
+	var sawRequest bool
+	lobServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawRequest = true
+		http.Error(w, "should not be called", http.StatusInternalServerError)
+	}))
+	defer lobServer.Close()
+	setLobTestModeAdminEnv(t, lobServer.URL)
+
+	provider := app.NewLobFulfillmentProvider(app.LobConfig{
+		APIKey:         "test_lob_key",
+		BaseURL:        lobServer.URL,
+		AllowLiveSends: false,
+	})
+	queued, err := app.NewFulfillmentService(store, provider).
+		WithAddressValidationService(validationService).
+		QueuePaidOrder(ctx, app.FulfillmentQueuePaidOrderRequest{OrderID: fixture.order.ID})
+	if err != nil {
+		t.Fatalf("queue paid order: %v", err)
+	}
+	if !queued.Ready() || queued.Submission.ID == "" {
+		t.Fatalf("queued result = %#v", queued)
+	}
+
+	var out bytes.Buffer
+	err = runAdmin(ctx, []string{
+		"fulfillment", "submissions", "submit-lob-test",
+		"--submission-id", string(queued.Submission.ID),
+		"--confirm-lob-test-mode",
+	}, &out, ioDiscard(), testStoreOpener(store))
+	if err == nil || !strings.Contains(err.Error(), "lob return address invalid") {
+		t.Fatalf("error = %v, want return address parse context", err)
+	}
+	if sawRequest {
+		t.Fatal("Lob test server saw request for pre-request address failure")
+	}
+	text := out.String()
+	for _, want := range []string{
+		"lob_test_submission_submit=false",
+		"provider: lob",
+		"lob_test_key: true",
+		"live_sends_enabled: false",
+		"worker_loop_enabled: false",
+		"before_status: pending",
+		"after_status: pending",
+		"provider_submission_id_present: false",
+		"fulfillment_attempt_count: 0",
+		"fulfillment_next_attempt_at: -",
+		"lob_request_attempted: false",
+		"failure_phase: pre_lob_request",
+		"failure_code: lob_address_invalid",
+		"lob return address invalid",
+		"last line",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("submit failure output = %q, missing %q", text, want)
+		}
+	}
+	for _, leaked := range []string{
+		"Parser Cannot Split",
+		"Sensitive Sender",
+		"Sensitive Recipient",
+		"Secret body",
+		"123 Private",
+		"456 Return",
+		"pi_secret_lob",
+		"cs_secret_lob",
+	} {
+		if strings.Contains(text, leaked) {
+			t.Fatalf("submit failure output leaked %q: %q", leaked, text)
+		}
+	}
+	updated, err := store.GetFulfillmentSubmission(ctx, queued.Submission.ID)
+	if err != nil {
+		t.Fatalf("get submitted row: %v", err)
+	}
+	if updated.Status != domain.FulfillmentStatusPending || updated.AttemptCount != 0 || updated.NextAttemptAt != nil || updated.ProviderSubmissionID != "" {
+		t.Fatalf("updated submission = %#v", updated)
+	}
+}
+
+func TestClassifyLobTestSubmitFailureRedactsLobAPIMessage(t *testing.T) {
+	failure := classifyLobTestSubmitFailure(app.LobAPIError{
+		StatusCode: http.StatusUnprocessableEntity,
+		Message:    "bad address 123 Private Lane pi_secret_lob",
+	})
+	if failure.RequestAttempted != "true" || failure.Phase != "lob_response" || failure.Code != "lob_api_error_422" {
+		t.Fatalf("failure = %#v", failure)
+	}
+	for _, leaked := range []string{"123 Private", "pi_secret_lob", "bad address"} {
+		if strings.Contains(failure.Message, leaked) {
+			t.Fatalf("failure message leaked %q: %#v", leaked, failure)
+		}
 	}
 }
 
