@@ -177,6 +177,20 @@ func TestStripePaymentReturnPages(t *testing.T) {
 		if !strings.Contains(rec.Body.String(), tc.want) {
 			t.Fatalf("%s body = %q", tc.path, rec.Body.String())
 		}
+		for _, want := range []string{
+			"$ ssh stamps.sh",
+			"checkout return",
+			"--accent: #e5483e",
+			"color-scheme: dark",
+			`class="cursor"`,
+		} {
+			if !strings.Contains(rec.Body.String(), want) {
+				t.Fatalf("%s body = %q, missing %q", tc.path, rec.Body.String(), want)
+			}
+		}
+		if strings.Contains(rec.Body.String(), "#7dd3c7") {
+			t.Fatalf("%s checkout return page still uses old cyan accent: %s", tc.path, rec.Body.String())
+		}
 		if rec.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("%s cache control = %q", tc.path, rec.Header().Get("Cache-Control"))
 		}
