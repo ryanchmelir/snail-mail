@@ -170,6 +170,15 @@ func PaymentProviderFromEnv() (app.PaymentProvider, string, error) {
 	}
 }
 
+func PaymentReadModelFromEnv() (app.PaymentReadModel, string, error) {
+	raw := String("SNAILMAIL_PAYMENT_READ_MODEL", "")
+	readModel := app.NormalizePaymentReadModel(raw)
+	if !readModel.Valid() {
+		return "", "", fmt.Errorf("unknown SNAILMAIL_PAYMENT_READ_MODEL %q", raw)
+	}
+	return readModel, string(readModel), nil
+}
+
 func FulfillmentProviderFromEnv() (app.FulfillmentProvider, string, error) {
 	provider := strings.ToLower(String("SNAILMAIL_FULFILLMENT_PROVIDER", "fake"))
 	switch provider {

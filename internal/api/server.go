@@ -31,6 +31,7 @@ type Options struct {
 	PublicBaseURL                string
 	CheckoutLinkSecret           string
 	CheckoutLinks                *app.CheckoutLinkService
+	PaymentReadModel             app.PaymentReadModel
 	CheckoutRateLimit            int
 	CheckoutRateWindow           time.Duration
 	FulfillmentAlertWebhookToken string
@@ -199,7 +200,9 @@ func (s *server) checkoutStatusView(ctx context.Context, resolution app.Checkout
 	if s.store == nil || resolution.Payment.ID == "" {
 		return app.PaymentStatusView{}, false
 	}
-	view, err := app.NewPaymentStatusServiceWithCheckoutLinks(s.store, s.checkoutLinks).GetPayment(ctx, resolution.Payment.ID)
+	view, err := app.NewPaymentStatusServiceWithCheckoutLinks(s.store, s.checkoutLinks).
+		WithReadModel(s.opts.PaymentReadModel).
+		GetPayment(ctx, resolution.Payment.ID)
 	if err != nil {
 		return app.PaymentStatusView{}, false
 	}

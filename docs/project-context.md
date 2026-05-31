@@ -834,6 +834,24 @@ Slice 7Q: controlled payment read-model flip plan.
 - No runtime reads were flipped, no `/pay` behavior changed, no `--apply`
   command was run, and fulfillment/live sends stayed disabled.
 
+Slice 7R: opt-in order/attempt payment status reader.
+
+- Added `app.PaymentReadModel` with `legacy` and `order_attempt` modes.
+  `PaymentStatusService` still defaults to legacy `payment_intents`, and the
+  order/attempt reader is only selected through explicit service wiring or
+  `SNAILMAIL_PAYMENT_READ_MODEL=order_attempt`.
+- Wired the SSH/TUI and API entrypoints to parse the runtime setting while
+  preserving `legacy` as the default.
+- The order/attempt reader uses `MailOrder` and `PaymentAttempt` status,
+  attempt pointers, provider refs, checkout links, and expiry behavior while
+  preserving the current TUI/API compatibility shape around legacy
+  `PaymentIntentID`.
+- Added parity coverage comparing the legacy and order/attempt readers for
+  open, paid, failed, canceled, expired, retry, and superseded states, including
+  payment lists and latest-open checkout lookup.
+- No runtime read model was flipped, no `/pay` behavior changed by default, no
+  `--apply` command was run, and fulfillment/live sends stayed disabled.
+
 Slice P1: platform staging/release foundation.
 
 - Added `docs/staging-release-foundation.md` as the minimum staging target and

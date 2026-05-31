@@ -48,6 +48,11 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Printf("snail-mail payments: %s", paymentName)
+	paymentReadModel, paymentReadModelName, err := runtimecfg.PaymentReadModelFromEnv()
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("snail-mail payment read model: %s", paymentReadModelName)
 
 	addressProvider, addressProviderName, err := runtimecfg.AddressValidationProviderFromEnv()
 	if err != nil {
@@ -65,7 +70,8 @@ func main() {
 		log.Fatal(err)
 	}
 	checkoutLinkService := app.NewCheckoutLinkService(store.Store, checkoutLinkConfig)
-	paymentStatusService := app.NewPaymentStatusServiceWithCheckoutLinks(store.Store, checkoutLinkService)
+	paymentStatusService := app.NewPaymentStatusServiceWithCheckoutLinks(store.Store, checkoutLinkService).
+		WithReadModel(paymentReadModel)
 	fulfillmentStatusService := app.NewFulfillmentService(store.Store, nil)
 	checkoutService := app.NewPersistentCheckoutService(store.Store, app.DefaultPricingPolicy(), payments).
 		WithCheckoutLinkService(checkoutLinkService)
