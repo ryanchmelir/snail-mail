@@ -1,5 +1,12 @@
 # Address Correction Canonicalization Design
 
+> Product correction, 2026-05-31: this document records the original strict
+> canonicalization decision. The next implementation direction is revised in
+> [Address Validation Minimal-Keystroke UX Redesign](address-validation-minimal-keystroke-ux-redesign.md).
+> The revised direction keeps validation evidence mandatory, but no longer
+> treats provider-normalized text as something users must accept for every
+> deliverable/cosmetic change.
+
 This document defines the design boundary for approved address corrections.
 It is intentionally design-first: no schema or runtime behavior changes are
 made in this slice.

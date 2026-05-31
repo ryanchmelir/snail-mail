@@ -113,6 +113,13 @@ What replaces `c checkout` in Account:
 
 ## Step Progression
 
+Address validation correction, 2026-05-31:
+[Address Validation Minimal-Keystroke UX Redesign](address-validation-minimal-keystroke-ux-redesign.md)
+supersedes the older preview-centered validation flow. Sender and Recipient
+should own their own validation gates: `tab` checks/reuses validation when
+needed, advances automatically when no user decision is required, and stays on
+the same step for material corrections or hard failures.
+
 Primary Write progression:
 
 1. Welcome
