@@ -67,6 +67,14 @@ Lob already performs important address handling during Print & Mail creation:
   edge cases such as missing, unnecessary, or incorrect unit; `Relaxed`
   attempts delivery regardless of address validity.
 - Under `Strict` or `Normal`, non-allowed `to` addresses return `422`.
+- Lob's US Verification response exposes more than normalized text:
+  `deliverability`, `components`, `deliverability_analysis` with DPV signals,
+  and `lob_confidence_score`. Do not infer mailability from string diffs alone.
+- USPS-style DPV signals distinguish a full delivery-point match from missing
+  or invalid primary/secondary information. For example, USPS Web Tools
+  documents DPV confirmation and DPV footnotes such as matched components,
+  missing secondary number, invalid secondary number, missing/invalid primary
+  number, General Delivery, military, unique ZIP, and CMRA-related outcomes.
 - Lob documents Autoverify for US Print & Mail before pieces go to print
   partners.
 - Lob documents that `from` addresses are standardized uppercase without being
@@ -80,6 +88,7 @@ Sources:
 - [Lob address handling](https://help.lob.com/print-and-mail/reaching-your-audience/all-about-addresses)
 - [Lob US Address Verification](https://help.lob.com/address-verification/ready-to-start-av/us-av-product-suite)
 - [Lob API docs](https://docs.lob.com/)
+- [USPS Address Information API guide](https://www.usps.com/business/web-tools-apis/address-information-api.pdf)
 
 Conclusion: our app still needs pre-payment evidence so users do not pay for
 mail that will immediately fail, but we should not duplicate Lob by forcing
@@ -160,10 +169,11 @@ not "the user accepted every provider-normalized field."
 Classification:
 
 - No change: auto-approve and continue.
-- Cosmetic change: auto-approve and continue while preserving the user's typed
-  display address when safe. Cosmetic examples include casing, punctuation,
-  USPS abbreviation, ZIP+4 addition, and city aliases that do not change
-  deliverability.
+- Provider-classified safe standardization: auto-approve and continue while
+  preserving the user's typed display address when safe. Candidate examples may
+  include casing, punctuation, USPS abbreviation, ZIP+4 addition, and city
+  aliases, but only after the app can prove from provider fields that
+  deliverability and the material delivery point did not change.
 - Material correction: ask the user. Show entered and suggested forms. Provide
   `enter use suggested`, `o keep original`, and `e edit`.
 - Undeliverable: block and ask the user to edit or retry. Do not offer
@@ -175,6 +185,12 @@ If the user chooses `keep original`, store an explicit override tied to the
 validation snapshot. The override is allowed only when the provider result and
 Lob mail strictness posture indicate the original address is still acceptable
 for mailing.
+
+Do not implement this classification as naive string comparison. The first
+implementation should map provider-independent validation data from Lob's
+deliverability, components, deliverability analysis, and confidence fields into
+an app-level `ValidationDecision`. If those fields do not prove that a change
+is safe to auto-continue, ask the user or block before payment.
 
 ## Data Model Correction
 
@@ -214,7 +230,7 @@ Implementation likely needs either new approval fields on
 - approved/mailing address;
 - approval kind: `auto_entered`, `auto_normalized`, `user_suggested`,
   `user_override`;
-- approval reason/classification: `none`, `cosmetic`, `material`;
+- approval reason/classification: `none`, `safe_standardization`, `material`;
 - selected validation ID;
 - selected at timestamp.
 
@@ -324,10 +340,11 @@ Preview should be mostly read-only:
 
 ## Implementation Slices
 
-1. Define the new validation decision model.
-   Add classification and selected-mailing-address concepts to the app layer.
-   Decide whether to extend `address_validations` or add a separate approval
-   table/record.
+1. Research and define the new validation decision model.
+   Use Lob response fields and USPS/DPV concepts as the source of truth, not
+   hand-written string-diff intuition. Add classification and
+   selected-mailing-address concepts to the app layer. Decide whether to extend
+   `address_validations` or add a separate approval table/record.
 
 2. Rework recipient TUI progression.
    `tab` from Recipient checks/reuses validation and advances only when safe.
@@ -365,7 +382,7 @@ Preview should be mostly read-only:
 - Repeated `tab` on the same address does not create repeated Lob requests.
 - Saved checked recipients and ready sender profiles reuse metadata without
   provider calls.
-- Cosmetic provider normalization does not stop the flow.
+- Provider-classified safe standardization does not stop the flow.
 - Material provider changes require one clear decision.
 - Undeliverable and provider-unavailable states block before payment.
 - Preview never surprises the user by sending `tab` backward without an
@@ -379,12 +396,14 @@ Preview should be mostly read-only:
 - Whether launch should use Lob US Mail strictness `Normal` or `Strict`.
   `Normal` probably fits a consumer novelty product better because it avoids
   overblocking secondary-unit edge cases, but this needs owner approval.
-- Which differences count as cosmetic versus material. Start conservative:
-  case, punctuation, abbreviations, ZIP+4, and city aliases are cosmetic;
-  street number, street name, unit, state, ZIP5, or country changes are
-  material.
+- Which provider fields are sufficient to classify safe standardization versus
+  material correction. Do not let this be owned by UX copy or string diffs
+  alone. Address should map Lob's `deliverability`, `components`,
+  `deliverability_analysis`, DPV footnotes, and confidence data into a
+  provider-independent decision.
 - Whether `keep original` should be allowed for every deliverable-ish result or
-  only for cosmetic/material-corrected states accepted under Lob `Normal`.
+  only for safe-standardization/material-corrected states accepted under Lob
+  `Normal`.
 - Whether return-address checks can be lighter than recipient checks because
   Lob letter creation does not verify `from` the same way it verifies `to`.
 - Whether a post-payment Lob strictness `422` should automatically trigger a

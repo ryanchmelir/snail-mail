@@ -7,8 +7,9 @@
 - Added `docs/address-validation-minimal-keystroke-ux-redesign.md` to capture
   the product correction for address validation: `tab` should check/reuse
   validation and continue without extra keystrokes when no user decision is
-  required, provider-normalized text should not be forced for cosmetic changes,
-  and Preview should not be the normal validation work surface.
+  required, provider-normalized text should not be forced for
+  provider-classified safe standardization, and Preview should not be the normal
+  validation work surface.
 - Added `docs/lob-address-validation-staging-test-posture-2026-05-31.md` to
   prepare the Platform-owned staging switch from fake address validation to Lob
   test-mode validation, including runtime guardrails, usage evidence, manual QA
