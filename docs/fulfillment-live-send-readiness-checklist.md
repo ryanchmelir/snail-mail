@@ -42,6 +42,10 @@ Known blockers:
   2026-05-31 and stopped before queue inspection because Fly staging did not
   yet include `snailmail-admin payments orders detail`. See
   `docs/fulfillment-fake-provider-paid-letter-preflight-discovery-2026-05-31.md`.
+- The rerun against staging v10 confirmed the admin command is available and
+  order/attempt rows are consistent, then stopped because no pending fake
+  fulfillment submissions exist. See
+  `docs/fulfillment-fake-provider-paid-letter-preflight-discovery-rerun-2026-05-31.md`.
 - Remaining blockers are exact-release preflight execution, exact-release
   fake-provider paid-letter preflight execution, exact-release payment/artifact
   admin detail execution, production Lob account/webhook/secret review,
@@ -108,6 +112,8 @@ checked off.
   fulfillment submissions for the same letter.
 - [x] Operator detail output can show the paid order/payment attempt and
   rendered artifact used for the fulfillment submission.
+- [ ] Exactly one paid staging order is queued through the approved app-layer
+  fulfillment boundary as a pending fake-provider submission.
 - [ ] Exact-release fake-provider paid-letter preflight is executed after the
   target paid order, rendered artifact, and fulfillment submission are tied
   together by read-only admin evidence.

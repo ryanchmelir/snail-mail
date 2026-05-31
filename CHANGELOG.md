@@ -116,6 +116,10 @@
   to record the first staging preflight discovery attempt. It stopped before
   queue inspection because the deployed staging admin binary did not yet include
   `snailmail-admin payments orders detail`.
+- Added `docs/fulfillment-fake-provider-paid-letter-preflight-discovery-rerun-2026-05-31.md`
+  to record the staging rerun after the admin command deployed. The command was
+  available and order/attempt rows were consistent, but discovery stopped
+  because no pending fake fulfillment submission existed.
 
 ### Changed
 
