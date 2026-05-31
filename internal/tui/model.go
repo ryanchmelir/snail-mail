@@ -438,8 +438,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 
-		if cmd, handled := m.dispatchAction(key); handled {
-			return m, cmd
+		if !m.fieldEditing() || !printableKey(msg) {
+			if cmd, handled := m.dispatchAction(key); handled {
+				return m, cmd
+			}
 		}
 	}
 
@@ -551,6 +553,23 @@ func (m *Model) qQuits() bool {
 
 func (m *Model) editing() bool {
 	return m.step == stepFrom || m.step == stepTo || m.step == stepAddress || m.step == stepBody
+}
+
+func (m *Model) fieldEditing() bool {
+	switch m.step {
+	case stepFrom, stepAddress, stepBody:
+		return true
+	case stepTo:
+		return m.recipientField == recipientFieldName || m.recipientField == recipientFieldAddress
+	case stepAccount:
+		return m.accountFocus == accountFocusReturnAddress
+	default:
+		return false
+	}
+}
+
+func printableKey(msg tea.KeyMsg) bool {
+	return msg.Type == tea.KeyRunes && len(msg.Runes) > 0
 }
 
 func action(label string, keys []string, run func(*Model, string) tea.Cmd) tuiAction {
@@ -803,7 +822,7 @@ func (m *Model) recipientActions() []tuiAction {
 			action("enter newline", nil, nil),
 		)
 		if m.savedRecipientPickerAvailable() {
-			actions = append(actions, action("right saved", []string{"right", "l"}, func(m *Model, _ string) tea.Cmd {
+			actions = append(actions, action("right saved", []string{"right"}, func(m *Model, _ string) tea.Cmd {
 				m.focusSavedRecipients()
 				return nil
 			}))
@@ -817,7 +836,7 @@ func (m *Model) recipientActions() []tuiAction {
 		)
 		if m.savedRecipientPickerAvailable() {
 			actions = append(actions,
-				action("right saved", []string{"right", "l"}, func(m *Model, _ string) tea.Cmd {
+				action("right saved", []string{"right"}, func(m *Model, _ string) tea.Cmd {
 					m.focusSavedRecipients()
 					return nil
 				}),

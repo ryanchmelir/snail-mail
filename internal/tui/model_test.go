@@ -2311,9 +2311,23 @@ func TestSavedAddressRequiresPickerFocusBeforeEnterApplies(t *testing.T) {
 	if m.recipientField != recipientFieldName {
 		t.Fatalf("enter from name should stay on name, got %d", m.recipientField)
 	}
+	updateForTest(t, m, runeKey('l'))
+	if got := m.toName.Value(); got != "xl" {
+		t.Fatalf("typing l in recipient name should enter text, got %q", got)
+	}
+	if m.recipientField != recipientFieldName {
+		t.Fatalf("typing l in recipient name should not focus saved-recipient picker, got %d", m.recipientField)
+	}
 	updateForTest(t, m, controlKey(tea.KeyTab))
 	if m.recipientField != recipientFieldAddress {
 		t.Fatalf("tab from name should focus address, got %d", m.recipientField)
+	}
+	updateForTest(t, m, runeKey('l'))
+	if got := m.address.Value(); got != "l" {
+		t.Fatalf("typing l in recipient address should enter text, got %q", got)
+	}
+	if m.recipientField != recipientFieldAddress {
+		t.Fatalf("typing l in recipient address should not focus saved-recipient picker, got %d", m.recipientField)
 	}
 	if status := m.statusText(); strings.Contains(status, "ctrl+n") || strings.Contains(status, "shift+tab") || strings.Contains(status, "enter/tab") {
 		t.Fatalf("recipient footer should avoid duplicate progress keys: %q", status)
