@@ -1095,6 +1095,29 @@ Slice P11: staging payment read-model flip and Lob test-mode secret prep.
   worker loop was started, no fulfillment action was run, and no backfill
   `--apply` was run.
 
+Slice P12: staging deploy/update for main commit 1f16050 and provider-test posture.
+
+- Preserved `docs/staging-main-1f16050-deploy-2026-05-31.md`.
+- Preserved `docs/staging-provider-test-posture-2026-05-31.md`.
+- Deployed current `main` commit `1f16050` to `snailmail-staging` with the
+  staging Fly config and rolling strategy after the payment return page
+  restyle plus TUI/public web accent polish landed.
+- Recorded Fly release version `16`, release ID `DD1znLMGG6J1jF9jGevLBABPY`,
+  and image
+  `registry.fly.io/snailmail-staging:deployment-01KSZ03EZZZD55QCBW3FEDM4TW`.
+- Verified API health, public web pages, Stripe fallback return pages, invalid
+  token checkout return-page no-store behavior, payment return visual/status
+  signals in headless Chrome, `payment_read_model=order_attempt`, and runtime
+  guardrails.
+- Confirmed `LOB_API_KEY_MODE=test` by mode only; no secret values were printed
+  or committed.
+- Documented the next coordinated staging path for
+  `SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=lob` while keeping the current staging
+  address provider on `fake`.
+- No production resources were created, no live Lob sends were enabled, no
+  worker loop was started, no fulfillment action was run, and no backfill
+  `--apply` was run.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
