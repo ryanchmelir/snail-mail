@@ -733,6 +733,29 @@ Slice A14: staging Lob address validation QA.
   prove real deliverability for arbitrary addresses, production Lob
   credentials/billing, live fulfillment, or autocomplete.
 
+Slice A15: provider-evidence decision model for minimal-keystroke validation.
+
+- Added `docs/address-validation-provider-evidence-decision-model.md` as the
+  app-contract design for deciding auto-continue, needs-user-choice,
+  block-undeliverable, and block-provider-unavailable from provider evidence
+  rather than raw string diffs.
+- The model maps Lob `deliverability`, `components`,
+  `deliverability_analysis`, DPV confirmation/footnotes, active/vacant/risk
+  flags, and `lob_confidence_score` into provider-independent evidence and a
+  `ValidationDecision`.
+- Safe standardization requires evidence such as deliverable status, DPV `Y`,
+  AA/BB-style footnotes, no missing/invalid secondary or primary signals, no
+  inactive/vacant/EWS risk, and high/unknown confidence; material corrections
+  and risks require user choice or fail closed.
+- Proposed storage separates immutable entered/provider-normalized validation
+  snapshots from selected mailing-address approval records so preview, render,
+  payment audit, and fulfillment agree on the exact approved address.
+- The test plan covers decision fixtures, storage parity, checkout/fulfillment
+  gates, and repeated-tab/reuse paths so auto-validation does not create
+  duplicate provider calls.
+- No TUI implementation, provider behavior, autocomplete, or fulfillment gate
+  relaxation was included in this slice.
+
 Slice F-live-readiness-audit: recipient canonicalization review.
 
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against

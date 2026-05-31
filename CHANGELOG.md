@@ -4,6 +4,11 @@
 
 ### Added
 
+- Added `docs/address-validation-provider-evidence-decision-model.md` to define
+  the provider-evidence-backed decision model for minimal-keystroke address
+  validation, including safe standardization versus material correction,
+  selected mailing-address storage, checkout/fulfillment gate implications, and
+  duplicate-call test coverage.
 - Added `docs/address-validation-minimal-keystroke-ux-redesign.md` to capture
   the product correction for address validation: `tab` should check/reuse
   validation and continue without extra keystrokes when no user decision is
