@@ -940,6 +940,21 @@ Slice P6: production environment planning.
   endpoint, secret, worker loop, live-send setting, `--apply`, or read-model
   flip was created or changed.
 
+Slice P7: staging deploy/update from integrated main.
+
+- Preserved `docs/staging-main-deploy-update-2026-05-30.md`.
+- Deployed current `main` commit `9aeb868` to `snailmail-staging` with the
+  staging Fly config and rolling strategy.
+- Recorded Fly release version `9`, release ID `nRqjnzJmmaOq8HpynyJoAwK5V`,
+  and image
+  `registry.fly.io/snailmail-staging:deployment-01KSXK9M1HJMWJV1CH5M3E0BED`.
+- Verified API health, public web pages, Stripe success/cancel pages, public
+  SSH reaching the Go/Wish auth path, Stripe test-mode webhook endpoint
+  configuration, and runtime guardrails.
+- No production resources were created, no worker loop or fulfillment was
+  enabled, no live sends were enabled, no `--apply` command was run, and no
+  payment read model was flipped.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
