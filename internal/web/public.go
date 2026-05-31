@@ -360,47 +360,50 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
     .terminal-cursor {
       background: var(--fg);
       display: inline-block;
-      height: 1em;
+      height: 0.92em;
       line-height: 1;
       margin-left: 0.12ch;
-      min-width: 1ch;
+      width: 0.64ch;
       overflow: hidden;
       padding: 0;
-      transform: translateY(0.12em);
-      transition: background-color 160ms ease, color 160ms ease, min-width 180ms ease, padding 180ms ease;
+      transform: translateY(0.1em);
+      transition: background-color 160ms ease;
       vertical-align: baseline;
     }
 
-    .terminal-cursor-label {
-      color: var(--bg);
-      display: block;
-      font-size: 0.38em;
+    .copy-affordance {
+      color: var(--accent);
+      display: inline-block;
+      font-size: 0.36em;
       font-weight: 700;
       line-height: 1;
+      margin-left: 0;
+      max-width: 0;
       opacity: 0;
-      padding-top: 0.28em;
-      text-align: center;
-      transition: opacity 140ms ease;
+      overflow: hidden;
+      transform: translateX(-0.35rem);
+      transition: margin-left 180ms ease, max-width 180ms ease, opacity 180ms ease, transform 180ms ease;
+      vertical-align: 0.2em;
       white-space: nowrap;
     }
 
     .command-copy:hover .terminal-cursor,
-    .command-copy:focus-visible .terminal-cursor {
+    .command-copy:focus-visible .terminal-cursor,
+    .command-copy.is-copied .terminal-cursor {
       background: var(--accent);
-      min-width: 4.25ch;
-      padding: 0 0.5ch;
     }
 
     .command-copy.is-copied .terminal-cursor {
       background: var(--accent-dark);
-      min-width: 5.8ch;
-      padding: 0 0.55ch;
     }
 
-    .command-copy:hover .terminal-cursor-label,
-    .command-copy:focus-visible .terminal-cursor-label,
-    .command-copy.is-copied .terminal-cursor-label {
+    .command-copy:hover .copy-affordance,
+    .command-copy:focus-visible .copy-affordance,
+    .command-copy.is-copied .copy-affordance {
+      margin-left: 0.7rem;
+      max-width: 4.5rem;
       opacity: 1;
+      transform: translateX(0);
     }
 
     h1 {
@@ -442,7 +445,7 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
 
     @media (prefers-reduced-motion: reduce) {
       .terminal-cursor,
-      .terminal-cursor-label {
+      .copy-affordance {
         transition: none;
       }
     }
@@ -532,7 +535,7 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
       {{if .Home.Command}}
         <div class="home">
           <button class="command-copy" type="button" data-copy-command="{{.Home.Command}}" aria-label="Copy command: {{.Home.Command}}" aria-describedby="copy-status">
-            <span>$ {{.Home.Command}}</span><span class="terminal-cursor" aria-hidden="true"><span class="terminal-cursor-label">copy</span></span>
+            <span>$ {{.Home.Command}}</span><span class="terminal-cursor" aria-hidden="true"></span><span class="copy-affordance" aria-hidden="true">copy</span>
           </button>
           <span id="copy-status" class="sr-only" role="status" aria-live="polite"></span>
           <h1>{{.Home.Tagline}}</h1>
@@ -568,7 +571,7 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
       const button = document.querySelector("[data-copy-command]");
       const status = document.getElementById("copy-status");
       if (!button || !status) return;
-      const label = button.querySelector(".terminal-cursor-label");
+      const label = button.querySelector(".copy-affordance");
       const command = button.dataset.copyCommand || "";
       const reset = () => {
         button.classList.remove("is-copied");
@@ -577,16 +580,23 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
       let resetTimer;
       const writeClipboard = async (text) => {
         if (typeof navigator !== "undefined" && navigator.clipboard && window.isSecureContext) {
-          await navigator.clipboard.writeText(text);
-          return;
+          try {
+            await navigator.clipboard.writeText(text);
+            return;
+          } catch {
+            // Fall back to a selected textarea for older or stricter browsers.
+          }
         }
         const field = document.createElement("textarea");
         field.value = text;
         field.setAttribute("readonly", "");
         field.style.position = "fixed";
         field.style.left = "-9999px";
+        field.style.top = "0";
         document.body.appendChild(field);
+        field.focus({ preventScroll: true });
         field.select();
+        field.setSelectionRange(0, text.length);
         try {
           if (!document.execCommand("copy")) {
             throw new Error("copy command failed");

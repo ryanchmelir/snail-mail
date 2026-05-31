@@ -130,12 +130,13 @@ func TestHomepageCommandIsCopyButton(t *testing.T) {
 		`aria-label="Copy command: ssh stamps.sh"`,
 		`aria-describedby="copy-status"`,
 		`class="terminal-cursor"`,
-		`class="terminal-cursor-label"`,
+		`class="copy-affordance"`,
 		`role="status" aria-live="polite"`,
 		`navigator.clipboard.writeText(text)`,
 		`Copied ssh stamps.sh`,
 		`--accent: #e5483e`,
 		`--accent-dark: #b7352d`,
+		`width: 0.64ch`,
 		`@media (prefers-reduced-motion: reduce)`,
 	} {
 		if !strings.Contains(body, want) {
@@ -146,7 +147,9 @@ func TestHomepageCommandIsCopyButton(t *testing.T) {
 	for _, removed := range []string{
 		`<p class="command"`,
 		`<code>ssh stamps.sh</code>`,
-		`class="copy-affordance"`,
+		`class="terminal-cursor-label"`,
+		`min-width: 4.25ch`,
+		`min-width: 5.8ch`,
 	} {
 		if strings.Contains(body, removed) {
 			t.Fatalf("homepage still contains static command markup %q", removed)
