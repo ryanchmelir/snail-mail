@@ -86,6 +86,11 @@ const (
 	mailPaidNotQueuedStatus = "paid, not queued yet"
 )
 
+var tuiAccent = lipgloss.AdaptiveColor{
+	Light: "#b7352d",
+	Dark:  "#e5483e",
+}
+
 type launchReadyMsg struct{}
 type paymentStatusTickMsg struct{}
 type clearTerminalSequenceMsg struct{}
@@ -283,7 +288,7 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 		ti.Prompt = "> "
 		ti.TextStyle = r.NewStyle()
 		ti.PlaceholderStyle = r.NewStyle().Foreground(lipgloss.Color("241"))
-		ti.Cursor.Style = r.NewStyle().Foreground(lipgloss.Color("51"))
+		ti.Cursor.Style = r.NewStyle().Foreground(tuiAccent)
 		return ti
 	}
 
@@ -291,7 +296,7 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 	addr.Placeholder = "123 Main St\nCity, ST 12345"
 	addr.Prompt = "> "
 	addr.ShowLineNumbers = false
-	addr.Cursor.Style = r.NewStyle().Foreground(lipgloss.Color("51"))
+	addr.Cursor.Style = r.NewStyle().Foreground(tuiAccent)
 	addr.FocusedStyle.CursorLine = r.NewStyle().Background(lipgloss.Color("235"))
 	addr.KeyMap.InsertNewline.SetEnabled(true)
 
@@ -299,7 +304,7 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 	returnAddr.Placeholder = "1 Return Way\nCity, ST 12345"
 	returnAddr.Prompt = "> "
 	returnAddr.ShowLineNumbers = false
-	returnAddr.Cursor.Style = r.NewStyle().Foreground(lipgloss.Color("51"))
+	returnAddr.Cursor.Style = r.NewStyle().Foreground(tuiAccent)
 	returnAddr.FocusedStyle.CursorLine = r.NewStyle().Background(lipgloss.Color("235"))
 	returnAddr.KeyMap.InsertNewline.SetEnabled(true)
 
@@ -307,7 +312,7 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 	body.Placeholder = "Write your letter…"
 	body.Prompt = ""
 	body.ShowLineNumbers = false
-	body.Cursor.Style = r.NewStyle().Foreground(lipgloss.Color("51"))
+	body.Cursor.Style = r.NewStyle().Foreground(tuiAccent)
 	body.FocusedStyle.CursorLine = r.NewStyle().Background(lipgloss.Color("235"))
 	body.KeyMap.InsertNewline.SetEnabled(true)
 
@@ -1611,7 +1616,7 @@ func (m *Model) savedContactListText() string {
 		style := m.r.NewStyle().Foreground(lipgloss.Color("244"))
 		if i == selected && m.recipientField == recipientFieldSaved {
 			prefix = "› "
-			style = m.r.NewStyle().Bold(true).Foreground(lipgloss.Color("51"))
+			style = m.r.NewStyle().Bold(true).Foreground(tuiAccent)
 		}
 		lines = append(lines, style.Render(prefix+contact.Name))
 		if firstLine := contactAddressFirstLine(contact); firstLine != "" {
@@ -1628,7 +1633,7 @@ func (m *Model) savedContactListText() string {
 func (m *Model) letterView() string {
 	editor := m.r.NewStyle().
 		Border(lipgloss.Border{Left: "│"}).
-		BorderForeground(lipgloss.Color("51")).
+		BorderForeground(tuiAccent).
 		PaddingLeft(1).
 		Width(m.appWidth() - 2).
 		Render(m.body.View())
@@ -1642,15 +1647,15 @@ func (m *Model) letterView() string {
 }
 
 func (m *Model) fieldView(label, control string, focused bool) string {
-	borderColor := lipgloss.Color("238")
 	labelStyle := m.r.NewStyle().Foreground(lipgloss.Color("244"))
+	fieldStyle := m.r.NewStyle().
+		Border(lipgloss.Border{Left: "│"}).
+		BorderForeground(lipgloss.Color("238"))
 	if focused {
-		borderColor = lipgloss.Color("51")
+		fieldStyle = fieldStyle.BorderForeground(tuiAccent)
 		labelStyle = labelStyle.Foreground(lipgloss.Color("15")).Bold(true)
 	}
-	return m.r.NewStyle().
-		Border(lipgloss.Border{Left: "│"}).
-		BorderForeground(borderColor).
+	return fieldStyle.
 		PaddingLeft(1).
 		Render(lipgloss.JoinVertical(
 			lipgloss.Left,
@@ -2451,7 +2456,7 @@ func (m *Model) accountMenuText() string {
 		prefix := "  "
 		style := m.r.NewStyle().Foreground(lipgloss.Color("244"))
 		if m.accountSection == item.section {
-			style = style.Bold(true).Foreground(lipgloss.Color("51"))
+			style = style.Bold(true).Foreground(tuiAccent)
 			if m.accountFocus == accountFocusDashboard {
 				prefix = "› "
 			}
@@ -2468,7 +2473,7 @@ func (m *Model) accountCompactMenuText() string {
 	}
 	return m.r.NewStyle().
 		Bold(true).
-		Foreground(lipgloss.Color("51")).
+		Foreground(tuiAccent).
 		Render(prefix + m.accountSectionLabel(m.accountSection))
 }
 
@@ -2562,7 +2567,7 @@ func (m *Model) copyCheckoutURL() string {
 }
 
 func (m *Model) checkoutLinkLine(url string) string {
-	label := m.r.NewStyle().Bold(true).Foreground(lipgloss.Color("51")).Render(url)
+	label := m.r.NewStyle().Bold(true).Foreground(tuiAccent).Render(url)
 	return osc8Link(url, label)
 }
 
@@ -2726,7 +2731,7 @@ func (m *Model) accountAddressBookText() string {
 			style := m.r.NewStyle()
 			if i == selected && listActive {
 				prefix = "› "
-				style = style.Bold(true).Foreground(lipgloss.Color("51"))
+				style = style.Bold(true).Foreground(tuiAccent)
 			}
 			lines = append(lines, style.Render(prefix+contact.Name))
 			if firstLine := contactAddressFirstLine(contact); firstLine != "" {
@@ -2792,7 +2797,7 @@ func (m *Model) mailHistoryText() string {
 		nameStyle := m.r.NewStyle()
 		if i == selected && listActive {
 			prefix = "› "
-			nameStyle = nameStyle.Bold(true).Foreground(lipgloss.Color("51"))
+			nameStyle = nameStyle.Bold(true).Foreground(tuiAccent)
 		}
 		lines = append(lines, lipgloss.JoinVertical(
 			lipgloss.Left,
@@ -3392,7 +3397,7 @@ func (m *Model) navBar() string {
 			textStyle = textStyle.Bold(true).Foreground(lipgloss.Color("15"))
 		}
 		if isActive {
-			textStyle = textStyle.Bold(true).Foreground(lipgloss.Color("51"))
+			textStyle = textStyle.Bold(true).Foreground(tuiAccent)
 		}
 		cells = append(cells, style.Render(textStyle.Render(fitNavLabel(item.label, widths[i]))))
 	}

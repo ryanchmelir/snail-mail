@@ -165,6 +165,10 @@
   `esc` for back, `enter` for activation/newlines, and `ctrl+s` for saving.
   Saved recipients now reuse approved address checks through the app read model
   and show checked state when the approved address still matches.
+- Replaced the borrowed cyan TUI focus color with a restrained stamps.sh accent
+  palette: active navigation, focused fields/cursors, selected rows, and the
+  first-party payment link now use `#e5483e` on dark terminal surfaces and
+  `#b7352d` on light/paper surfaces.
 
 ## 2026-05-29
 
