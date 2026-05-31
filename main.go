@@ -74,7 +74,8 @@ func main() {
 		WithReadModel(paymentReadModel)
 	fulfillmentStatusService := app.NewFulfillmentService(store.Store, nil)
 	checkoutService := app.NewPersistentCheckoutService(store.Store, app.DefaultPricingPolicy(), payments).
-		WithCheckoutLinkService(checkoutLinkService)
+		WithCheckoutLinkService(checkoutLinkService).
+		WithAddressValidationService(addressValidationService)
 	if paymentName == app.PaymentProviderStripe {
 		checkoutService.WithCheckoutCoordinator(app.NewCheckoutCoordinator(store.Store, app.DefaultPricingPolicy(), payments, checkoutLinkService, paymentName))
 	}

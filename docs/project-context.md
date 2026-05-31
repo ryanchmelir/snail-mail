@@ -1313,6 +1313,16 @@ false promises:
   provider id in operator evidence. The earlier fake-provider discovery records
   remain historical context; the next staging proof is Lob test mode, not a
   fake-provider worker pass.
+- Web Checkout staging proof on Fly release v16 confirmed fresh SSH/TUI Stripe
+  Checkout payment, webhook convergence, branded `/pay/<token>/success`
+  `no-store`, and post-paid `/pay/<token>` non-redirect behavior. The same
+  proof stopped the Fulfillment handoff because the fresh paid
+  `mail_orders` row did not carry an approved recipient validation snapshot.
+  Root cause was SSH runtime checkout wiring: the TUI had address validation,
+  but `CheckoutService`/Stripe coordinator did not. The follow-up fix wires the
+  live SSH checkout service with `AddressValidationService`; Platform must
+  deploy it and Web Checkout must create a new fresh paid order before handing
+  Fulfillment an approved `mail_order_id` for Lob test-mode preflight.
 - Live sends: not approved. The readiness checklist requires address
   validation cost/usage observability, exact-release preflight, Lob test-mode
   paid-order preflight, alert routing or an explicit operational exception,
