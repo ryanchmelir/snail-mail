@@ -1161,6 +1161,13 @@ false promises:
   removes hidden `ctrl+n`/`enter` progression aliases from ordinary compose
   fields, Preview, and Review; `tab` is now the forward Write key, `esc` is
   back, `enter` selects or inserts newlines, and `ctrl+s` saves.
+- TUI palette direction: use the stamps.sh accent sparingly for orientation
+  and focus. The primary accent is `#e5483e`; on light/paper surfaces use
+  `#b7352d` when a darker tone is needed. In the terminal, reserve the accent
+  for active top navigation, focused field/cursor indicators, selected menu or
+  list rows, and the primary first-party payment link. Do not use it for
+  success, warning, error, paid, checked, blocked, provider, payment, or
+  fulfillment status, and do not use accent as decorative panel trim.
 - Write customer-copy polish: Sender profile copy now presents one saved sender
   profile for outgoing mail, with save/check actions separated: saving stores
   defaults, while checking verifies the return address. Preview uses
