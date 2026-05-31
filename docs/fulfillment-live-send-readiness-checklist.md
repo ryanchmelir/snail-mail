@@ -40,9 +40,9 @@ Known blockers:
   live-send approval.
 - Remaining blockers are exact-release preflight execution, exact-release
   fake-provider paid-letter preflight execution, exact-release payment/artifact
-  admin detail, production Lob account/webhook/secret review, central log
-  retention posture, and explicit principal/product approval for real physical
-  mail.
+  admin detail execution, production Lob account/webhook/secret review,
+  central log retention posture, and explicit principal/product approval for
+  real physical mail.
 - Principal/product approval for live mail has not been granted.
 
 ## Non-Negotiable Gates
@@ -102,7 +102,7 @@ checked off.
   superseded, failed, canceled, or expired.
 - [ ] Retry checkout flows cannot accidentally create multiple active
   fulfillment submissions for the same letter.
-- [ ] Operator detail output can show the paid order/payment attempt and
+- [x] Operator detail output can show the paid order/payment attempt and
   rendered artifact used for the fulfillment submission.
 - [ ] Exact-release fake-provider paid-letter preflight is executed after the
   target paid order, rendered artifact, and fulfillment submission are tied

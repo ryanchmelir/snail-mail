@@ -136,8 +136,9 @@ paid order, rendered artifact, or fulfillment submission.
 
 ## 3. Required Paid Order And Artifact Detail
 
-Before any fake worker pass, an operator must capture a read-only detail report
-that ties the target row together:
+Before any fake worker pass, after Section 4 identifies the single target
+submission, an operator must capture a read-only detail report that ties the
+target row together:
 
 ```text
 letter_id
@@ -156,19 +157,36 @@ recipient_validation_id
 return_validation_id or approved sender profile reference
 ```
 
-Current admin coverage is incomplete for this exact check. Existing commands
-can verify aggregate order/attempt consistency and fulfillment submission
-state, but there is not yet a dedicated read-only
-`snailmail-admin payments orders detail` command that prints a specific paid
-order, payment attempt, and rendered artifact without exposing customer
-content.
+Run:
 
-Do not run the fake-provider worker against staging until one of these is true:
+```bash
+flyctl ssh console -a "$FLY_APP" --process-group "$FLY_PROCESS_GROUP" \
+  --command "sh -lc 'cd /app && SNAILMAIL_RUN_MIGRATIONS=false SNAILMAIL_FULFILLMENT_ENABLED=false SNAILMAIL_FULFILLMENT_LIVE_SENDS=false ./snailmail-admin payments orders detail --submission-id \"$FULFILLMENT_SUBMISSION_ID\"'" \
+  2>&1 | tee "$PREFLIGHT_LOG_DIR/payment-order-detail.txt"
+```
 
-- a dedicated read-only admin detail command exists and prints the fields
-  above; or
-- the integration owner records an explicit, redacted, read-only replacement
-  report for the exact release and target row.
+Required result:
+
+- `payment_order_detail=true`;
+- `mail_order_status: paid`;
+- `payment_attempt_status: paid`;
+- `payment_provider: stripe`;
+- `payment_intent_status: succeeded`;
+- `payment_intent_artifact_match: true`;
+- `artifact_matches_order: true`;
+- `artifact_matches_submission: true`;
+- `fulfillment_submission_status: pending`;
+- `fulfillment_submission_provider: fake`;
+- `fulfillment_provider_submission_id_present: false`;
+- `fulfillment_attempt_count: 0`;
+- `recipient_validation_approved: true`;
+- `return_validation_approved: true`;
+- `ready_for_fake_paid_preflight: true`; and
+- `preflight_issue_count: 0`.
+
+The command must not print addresses, names, letter bodies, preview lines,
+checkout URLs, raw Stripe provider ids, or Lob provider ids. Stop if any
+`preflight_issue` is present.
 
 ## 4. Inspect Fulfillment Queue
 
@@ -214,6 +232,9 @@ Required detail result:
 - `next_attempt_at: -`;
 - `lease_owner: -`; and
 - `operator_note: pending submission is due for worker claim`.
+
+Then run Section 3 and stop unless the paid order, paid attempt, rendered
+artifact, address-validation metadata, and fulfillment submission all match.
 
 ## 5. Fake Provider Inspection
 

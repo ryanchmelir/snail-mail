@@ -407,6 +407,110 @@ func TestAdminPaymentsOrderAttemptsBackfillDryRunAndApply(t *testing.T) {
 	}
 }
 
+func TestAdminPaymentsOrdersDetailBySubmissionID(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createAdminPaidOrderFulfillmentFixture(t, store, "paid-detail-submission")
+
+	var out bytes.Buffer
+	err := runAdmin(ctx, []string{
+		"payments", "orders", "detail",
+		"--submission-id", string(fixture.submission.ID),
+	}, &out, ioDiscard(), testStoreOpener(store))
+	if err != nil {
+		t.Fatalf("run payments orders detail: %v", err)
+	}
+	text := out.String()
+	for _, want := range []string{
+		"payment_order_detail=true",
+		"lookup: submission_id",
+		"mail_order_id: " + string(fixture.order.ID),
+		"letter_id: " + string(fixture.letter.ID),
+		"mail_order_status: paid",
+		"paid_attempt_id: " + string(fixture.attempt.ID),
+		"payment_attempt_status: paid",
+		"payment_provider: stripe",
+		"provider_intent_present: true",
+		"provider_checkout_session_present: true",
+		"provider_payment_intent_present: true",
+		"payment_intent_status: succeeded",
+		"payment_intent_artifact_match: true",
+		"rendered_artifact_id: " + string(fixture.artifact.ID),
+		"rendered_artifact_hash: " + fixture.artifact.ContentHash,
+		"artifact_matches_order: true",
+		"artifact_matches_submission: true",
+		"fulfillment_submission_id: " + string(fixture.submission.ID),
+		"fulfillment_submission_status: pending",
+		"fulfillment_submission_provider: fake",
+		"fulfillment_provider_submission_id_present: false",
+		"fulfillment_attempt_count: 0",
+		"order_recipient_validation_id: " + string(fixture.recipientValidation.ID),
+		"return_validation_id: " + string(fixture.returnValidation.ID),
+		"ready_for_fake_paid_preflight: true",
+		"preflight_issue_count: 0",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("detail output = %q, missing %q", text, want)
+		}
+	}
+	for _, leaked := range []string{
+		"Sensitive Sender",
+		"Sensitive Recipient",
+		"Secret body",
+		"123 Private",
+		"456 Return",
+		"pi_secret_paid_detail",
+		"cs_secret_paid_detail",
+		"https://checkout.example.test/private",
+	} {
+		if strings.Contains(text, leaked) {
+			t.Fatalf("detail output leaked %q: %q", leaked, text)
+		}
+	}
+}
+
+func TestAdminPaymentsOrdersDetailByOrderID(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createAdminPaidOrderFulfillmentFixture(t, store, "paid-detail-order")
+
+	var out bytes.Buffer
+	err := runAdmin(ctx, []string{
+		"payments", "orders", "detail",
+		"--order-id", string(fixture.order.ID),
+	}, &out, ioDiscard(), testStoreOpener(store))
+	if err != nil {
+		t.Fatalf("run payments orders detail by order id: %v", err)
+	}
+	text := out.String()
+	if !strings.Contains(text, "lookup: order_id") ||
+		!strings.Contains(text, "mail_order_id: "+string(fixture.order.ID)) ||
+		!strings.Contains(text, "fulfillment_submission_id: "+string(fixture.submission.ID)) ||
+		!strings.Contains(text, "ready_for_fake_paid_preflight: true") {
+		t.Fatalf("detail output = %q", text)
+	}
+}
+
+func TestAdminPaymentsOrdersDetailRequiresSingleSelector(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createAdminPaidOrderFulfillmentFixture(t, store, "paid-detail-selector")
+
+	err := runAdmin(ctx, []string{"payments", "orders", "detail"}, ioDiscard(), ioDiscard(), testStoreOpener(store))
+	if err == nil || !strings.Contains(err.Error(), "exactly one") {
+		t.Fatalf("error = %v, want selector error", err)
+	}
+
+	err = runAdmin(ctx, []string{
+		"payments", "orders", "detail",
+		"--order-id", string(fixture.order.ID),
+		"--submission-id", string(fixture.submission.ID),
+	}, ioDiscard(), ioDiscard(), testStoreOpener(store))
+	if err == nil || !strings.Contains(err.Error(), "exactly one") {
+		t.Fatalf("error = %v, want selector error", err)
+	}
+}
+
 func TestAdminUnknownReleaseRetryRequiresNoProviderMailConfirmation(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
@@ -594,6 +698,113 @@ func createAdminRetryExhaustedSubmission(t *testing.T, store storage.Store) doma
 		t.Fatalf("create retry exhausted fulfillment submission: %v", err)
 	}
 	return created
+}
+
+type adminPaidOrderFulfillmentFixture struct {
+	letter              domain.Letter
+	artifact            domain.RenderedArtifact
+	intent              domain.PaymentIntent
+	order               domain.MailOrder
+	attempt             domain.PaymentAttempt
+	submission          domain.FulfillmentSubmission
+	recipientValidation domain.AddressValidation
+	returnValidation    domain.AddressValidation
+}
+
+func createAdminPaidOrderFulfillmentFixture(t *testing.T, store storage.Store, idempotencyKey string) adminPaidOrderFulfillmentFixture {
+	t.Helper()
+	ctx := context.Background()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	recipientValidation := createAdminAddressUsageSnapshot(t, store, user.ID, "fake", domain.AddressValidationPurposeRecipient, domain.AddressValidationDeliverable, "deliverable", domain.AddressCorrectionNone, "deliverable", true)
+	returnValidation := createAdminAddressUsageSnapshot(t, store, user.ID, "fake", domain.AddressValidationPurposeReturn, domain.AddressValidationDeliverable, "deliverable", domain.AddressCorrectionNone, "deliverable", true)
+	returnAddress := domain.NewReturnAddress(user.ID, "Sensitive Sender", domain.NewAddress("456 Return Road\nArlington, VA 22201"), "US")
+	returnAddress.AddressValidationID = returnValidation.ID
+	if _, err := store.SaveReturnAddress(ctx, returnAddress); err != nil {
+		t.Fatalf("save return address: %v", err)
+	}
+
+	letter := domain.NewLetterDraft("Sensitive Sender", "Sensitive Recipient", domain.NewAddress("123 Private Lane\nArlington, VA 22201"), "Secret body that must not appear in admin output.")
+	letter.UserID = user.ID
+	letter.State = domain.StateQueued
+	letter.RecipientAddressValidationID = recipientValidation.ID
+	letter, err = store.SaveLetter(ctx, letter)
+	if err != nil {
+		t.Fatalf("save letter: %v", err)
+	}
+	artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedArtifact(
+		letter,
+		"application/pdf",
+		"admin-paid-artifact-hash-"+idempotencyKey,
+		2,
+		[]byte("%PDF-1.4 paid admin detail"),
+		[]string{"Secret preview that must not appear"},
+	))
+	if err != nil {
+		t.Fatalf("create artifact: %v", err)
+	}
+	intent := domain.NewPaymentIntent(user.ID, letter.ID, artifact.ID, "payment-"+idempotencyKey)
+	intent.Provider = "stripe"
+	intent.ProviderIntentID = "pi_secret_paid_detail_" + idempotencyKey
+	intent.ProviderCheckoutSessionID = "cs_secret_paid_detail_" + idempotencyKey
+	intent.ProviderPaymentIntentID = "pi_secret_paid_detail_final_" + idempotencyKey
+	intent.CheckoutURL = "https://checkout.example.test/private/" + idempotencyKey
+	intent.Status = domain.PaymentIntentSucceeded
+	intent.Currency = "USD"
+	intent.AmountCents = 299
+	intent.ArtifactHash = artifact.ContentHash
+	intent.PageCount = artifact.PageCount
+	intent, err = store.CreatePaymentIntent(ctx, intent)
+	if err != nil {
+		t.Fatalf("create payment intent: %v", err)
+	}
+	order := domain.NewMailOrder(user.ID, letter.ID, artifact.ID, "order-"+idempotencyKey)
+	order.Currency = "USD"
+	order.AmountCents = 299
+	order.ArtifactHash = artifact.ContentHash
+	order.PageCount = artifact.PageCount
+	order.ReturnName = "Sensitive Sender"
+	order.ReturnAddress = domain.NewAddress("456 Return Road\nArlington, VA 22201")
+	order.RecipientAddressValidationID = recipientValidation.ID
+	order, err = store.CreateMailOrder(ctx, order)
+	if err != nil {
+		t.Fatalf("create mail order: %v", err)
+	}
+	attempt := domain.NewPaymentAttempt(user.ID, order.ID, 1, "attempt-"+idempotencyKey)
+	attempt.Provider = "stripe"
+	attempt.ProviderIntentID = "pi_secret_paid_detail_" + idempotencyKey
+	attempt.ProviderCheckoutSessionID = "cs_secret_paid_detail_" + idempotencyKey
+	attempt.ProviderPaymentIntentID = "pi_secret_paid_detail_final_" + idempotencyKey
+	attempt.CheckoutURL = "https://checkout.example.test/private/" + idempotencyKey
+	attempt.Status = domain.PaymentAttemptPaid
+	attempt.Currency = "USD"
+	attempt.AmountCents = 299
+	attempt, err = store.CreatePaymentAttempt(ctx, attempt)
+	if err != nil {
+		t.Fatalf("create payment attempt: %v", err)
+	}
+	order, err = store.UpdateMailOrderPaymentState(ctx, order.ID, domain.MailOrderPaid, attempt.ID, attempt.ID)
+	if err != nil {
+		t.Fatalf("mark order paid: %v", err)
+	}
+	submission := domain.NewFulfillmentSubmission(user.ID, letter.ID, artifact.ID, intent.ID, "fulfillment-"+idempotencyKey)
+	submission.Provider = app.FulfillmentProviderFake
+	submission, err = store.CreateFulfillmentSubmission(ctx, submission)
+	if err != nil {
+		t.Fatalf("create fulfillment submission: %v", err)
+	}
+	return adminPaidOrderFulfillmentFixture{
+		letter:              letter,
+		artifact:            artifact,
+		intent:              intent,
+		order:               order,
+		attempt:             attempt,
+		submission:          submission,
+		recipientValidation: recipientValidation,
+		returnValidation:    returnValidation,
+	}
 }
 
 func createAdminFulfillmentSubmission(t *testing.T, store storage.Store, idempotencyKey string) domain.FulfillmentSubmission {

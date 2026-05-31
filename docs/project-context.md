@@ -1113,9 +1113,12 @@ false promises:
 - Fulfillment preflight: staging Stripe webhook paid-state is proven and is now
   the prerequisite for the fake-provider paid-letter preflight plan in
   `docs/fulfillment-fake-provider-paid-letter-preflight-plan-2026-05-30.md`.
-  The fake one-shot worker run remains blocked until exact-release read-only
-  evidence ties the paid order, paid attempt, rendered artifact, and single
-  pending fake fulfillment submission together.
+  `snailmail-admin payments orders detail` now provides the read-only operator
+  detail that ties a paid order, paid attempt, rendered artifact, and single
+  pending fake fulfillment submission together without printing addresses,
+  letter body, checkout URL, or raw provider ids. The fake one-shot worker run
+  remains blocked until that command is executed against the exact release and
+  reports no preflight issues.
 - Live sends: not approved. The readiness checklist requires address
   validation cost/usage observability, exact-release preflight, fake-provider
   paid-letter preflight, alert routing or an explicit operational exception,
