@@ -43,6 +43,10 @@
   target-environment Lob address-validation switch checklist: exact config and
   secret names, Postgres contract requirement, usage/cost threshold checks,
   rollback to fake provider, and saved-recipient/return-address manual QA.
+- Added `docs/lob-address-validation-target-evidence-2026-05-31.md` to define
+  the target-environment evidence packet for a future Lob address-validation
+  switch, including the safe real Postgres contract route and current pending
+  status without switching providers.
 - Added `docs/address-validation-usage-observability.md` with the operator
   command, cost controls, no-background-validation contract, and Lob test-mode
   deliverability caveat.

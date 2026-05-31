@@ -672,6 +672,21 @@ Slice A11: target-environment Lob validation switch runbook.
   fulfillment live-send gates remain disabled until the separate fulfillment
   approval path completes.
 
+Slice A12: target-environment Lob validation evidence preparation.
+
+- Added `docs/lob-address-validation-target-evidence-2026-05-31.md` to define
+  the evidence packet needed before a future target-environment switch from
+  `fake` to `lob`.
+- The record keeps the switch runbook as the source of truth for cost
+  thresholds, rollback to `fake`, and saved-recipient/return-address manual QA.
+- It documents that the real Postgres store contract is destructive and must
+  run only against an approved scratch/restored/non-production
+  `SNAILMAIL_TEST_DATABASE_URL`, from the exact reviewed commit with a Go
+  toolchain.
+- Local verification still skips because `SNAILMAIL_TEST_DATABASE_URL` is not
+  set; no provider switch, autocomplete work, or fulfillment gate relaxation was
+  performed.
+
 Slice F-live-readiness-audit: recipient canonicalization review.
 
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against
