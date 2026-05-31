@@ -102,6 +102,10 @@
   attempt, rendered artifact, payment intent, address-validation metadata, and
   fulfillment submission without printing addresses, letter bodies, checkout
   URLs, or raw provider ids.
+- Added `docs/fulfillment-fake-provider-paid-letter-preflight-discovery-2026-05-31.md`
+  to record the first staging preflight discovery attempt. It stopped before
+  queue inspection because the deployed staging admin binary did not yet include
+  `snailmail-admin payments orders detail`.
 
 ### Changed
 
