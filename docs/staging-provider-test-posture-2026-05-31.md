@@ -1,8 +1,12 @@
 # Staging Provider-Test Posture - 2026-05-31
 
-Status: coordination note only. This document prepares the next staging
-provider-test slice; it does not change production, enable live sends, or switch
-address validation by itself.
+Status: coordination note, now superseded for the address-provider switch by
+`docs/staging-main-5a9f1ca-lob-stripe-deploy-2026-05-31.md`.
+
+This document prepared the staging provider-test slice; it did not change
+production, enable live sends, or switch address validation by itself. Platform
+has since deployed staging with `SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=lob`,
+`LOB_API_KEY_MODE=test`, and `LOB_API_BASE_URL=unset`.
 
 ## Current Posture
 
@@ -13,13 +17,13 @@ address validation by itself.
 - Staging payment reads are already flipped to `order_attempt`.
 - Staging fulfillment remains disabled, the worker loop remains disabled, and
   live sends remain disabled.
-- Staging address validation remains `fake` until Address and Platform approve
-  the Lob switch together.
+- Staging address validation is now `lob`; rollback remains config-only back to
+  `fake` if Address or Platform stop the line.
 
 ## Next Address Switch Path
 
-Coordinate with Address before changing this line in
-`deploy/fly/staging/fly.toml`:
+Historical switch path, retained for rollback/audit context. Coordinate with
+Address before changing this line in `deploy/fly/staging/fly.toml`:
 
 ```diff
 -  SNAILMAIL_ADDRESS_VALIDATION_PROVIDER = "fake"

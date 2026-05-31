@@ -164,6 +164,14 @@ func PaymentProviderFromEnv() (app.PaymentProvider, string, error) {
 			SecretKey:  secretKey,
 			SuccessURL: successURL,
 			CancelURL:  cancelURL,
+			APIVersion: String("STRIPE_API_VERSION", ""),
+			Branding: app.StripeCheckoutBranding{
+				DisplayName:     String("STRIPE_CHECKOUT_BRANDING_DISPLAY_NAME", ""),
+				BackgroundColor: String("STRIPE_CHECKOUT_BRANDING_BACKGROUND_COLOR", ""),
+				ButtonColor:     String("STRIPE_CHECKOUT_BRANDING_BUTTON_COLOR", ""),
+				BorderStyle:     String("STRIPE_CHECKOUT_BRANDING_BORDER_STYLE", ""),
+				FontFamily:      String("STRIPE_CHECKOUT_BRANDING_FONT_FAMILY", ""),
+			},
 		}), "stripe", nil
 	default:
 		return nil, "", fmt.Errorf("unknown SNAILMAIL_PAYMENT_PROVIDER %q", provider)

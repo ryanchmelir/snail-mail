@@ -107,6 +107,49 @@ func TestStripeCheckoutProviderUsesRequestReturnURLs(t *testing.T) {
 	}
 }
 
+func TestStripeCheckoutProviderAppliesHostedBranding(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Stripe-Version"); got != "2025-09-30.clover" {
+			t.Fatalf("stripe version = %q", got)
+		}
+		if err := r.ParseForm(); err != nil {
+			t.Fatalf("parse form: %v", err)
+		}
+		assertFormValue(t, r, "branding_settings[display_name]", "stamps.sh")
+		assertFormValue(t, r, "branding_settings[background_color]", "#050505")
+		assertFormValue(t, r, "branding_settings[button_color]", "#e5483e")
+		assertFormValue(t, r, "branding_settings[border_style]", "rectangular")
+		assertFormValue(t, r, "branding_settings[font_family]", "inconsolata")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"cs_test_branding","status":"open","payment_status":"unpaid","currency":"usd","amount_total":348,"url":"https://checkout.stripe.com/c/pay/cs_test_branding"}`))
+	}))
+	defer server.Close()
+
+	provider := NewStripeCheckoutProvider(StripeCheckoutConfig{
+		SecretKey:  "sk_test_secret",
+		SuccessURL: "https://example.test/success",
+		CancelURL:  "https://example.test/cancel",
+		BaseURL:    server.URL,
+		APIVersion: "2025-09-30.clover",
+		Branding: StripeCheckoutBranding{
+			DisplayName:     "stamps.sh",
+			BackgroundColor: "#050505",
+			ButtonColor:     "#e5483e",
+			BorderStyle:     "rectangular",
+			FontFamily:      "inconsolata",
+		},
+	})
+
+	if _, err := provider.CreatePaymentIntent(context.Background(), PaymentIntentRequest{
+		Amount:         Money{Currency: "USD", Cents: 348},
+		IdempotencyKey: "checkout-branding-key",
+		ArtifactHash:   "hash_123",
+		PageCount:      1,
+	}); err != nil {
+		t.Fatalf("create checkout session: %v", err)
+	}
+}
+
 func TestStripeCheckoutProviderLiveSmoke(t *testing.T) {
 	if os.Getenv("SNAILMAIL_STRIPE_LIVE_SMOKE") != "true" {
 		t.Skip("set SNAILMAIL_STRIPE_LIVE_SMOKE=true to create a Stripe test-mode Checkout Session")

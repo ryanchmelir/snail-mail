@@ -1137,6 +1137,30 @@ Slice P12: staging deploy/update for main commit 1f16050 and provider-test postu
   worker loop was started, no fulfillment action was run, and no backfill
   `--apply` was run.
 
+Slice P13: staging Lob address validation and Stripe Checkout branding.
+
+- Preserved
+  `docs/staging-main-5a9f1ca-lob-stripe-deploy-2026-05-31.md`.
+- Added hosted Stripe Checkout `branding_settings` support for Checkout Session
+  creation and configured Fly staging to request display name `stamps.sh`,
+  near-black background `#050505`, button/accent `#e5483e`, rectangular
+  styling, and `inconsolata` for test-mode hosted Checkout.
+- Switched Fly staging address validation to
+  `SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=lob` with `LOB_API_KEY_MODE=test` and
+  `LOB_API_BASE_URL=unset`.
+- Deployed from current `main` baseline `5a9f1ca` plus the staging-only
+  branding/address config commit `2afeaed`, producing Fly release version `17`,
+  release ID `e03j7MNppPA38TDXpw2ypNgm`, and image
+  `registry.fly.io/snailmail-staging:deployment-01KSZ29CCX2GMQ41VDWN3AQCET`.
+- Verified API health, public pages, SSH/TUI TCP ingress, unsigned Stripe
+  webhook rejection, admin no-op, payment read parity spot check,
+  `payment_read_model=order_attempt`, `address_provider=lob`, Stripe and Lob
+  test-mode secret modes, no-store dark payment return pages, and fresh unpaid
+  hosted Stripe Checkout branding evidence.
+- Kept fulfillment disabled, worker loop disabled, live sends disabled,
+  production untouched, and did not reuse the previous paid staging order for
+  Fulfillment because it lacked an approved recipient validation snapshot.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
