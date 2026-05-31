@@ -1323,6 +1323,15 @@ false promises:
   live SSH checkout service with `AddressValidationService`; Platform must
   deploy it and Web Checkout must create a new fresh paid order before handing
   Fulfillment an approved `mail_order_id` for Lob test-mode preflight.
+- Follow-up Web Checkout Lob-validation proof attempt stopped before creating
+  checkout because Fly staging still reported
+  `SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=fake` at runtime, even though local
+  main contains the checkout validation wiring fix and `LOB_API_KEY` is present
+  in test mode. Do not reuse
+  `order_1cce97c75b4c246b06baa592f3a46e47`; rerun only after API and SSHD
+  process groups report `SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=lob`, and hand
+  Fulfillment a `mail_order_id` only when the fresh paid order has
+  `recipient_validation_approved=true` and `return_validation_approved=true`.
 - Live sends: not approved. The readiness checklist requires address
   validation cost/usage observability, exact-release preflight, Lob test-mode
   paid-order preflight, alert routing or an explicit operational exception,

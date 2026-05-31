@@ -10,6 +10,12 @@
   for saved-recipient/return-address reuse, rollback, and Lob test-mode
   limitations.
 - Added
+  `docs/staging-stripe-checkout-webhook-proof-lob-blocked-2026-05-31.md`,
+  preserving the fresh staging proof blocker: the local main contains the SSH
+  checkout validation wiring fix, but Fly staging still reports
+  `SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=fake`, so no new checkout was created
+  and no Fulfillment `mail_order_id` was handed off.
+- Added
   `docs/staging-stripe-checkout-webhook-proof-paid-order-2026-05-31.md`,
   preserving the fresh Fly staging SSH/TUI Stripe Checkout proof against
   release v16. Payment, webhook convergence, first-party return page
