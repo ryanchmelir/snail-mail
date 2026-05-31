@@ -1224,7 +1224,12 @@ false promises:
   explicit pending Lob submission with a `test_...` key and redacts the Lob
   provider id in operator evidence. The earlier fake-provider discovery records
   remain historical context; the next staging proof is Lob test mode, not a
-  fake-provider worker pass.
+  fake-provider worker pass. The first Lob test-mode paid-order preflight
+  record is
+  `docs/fulfillment-lob-test-paid-order-preflight-record-2026-05-31.md`:
+  queueing one explicit paid order succeeded, but explicit Lob submit returned
+  `invalid argument`; provider inspection by metadata found no Lob letter, so
+  dashboard-visible provider evidence is not complete.
 - Live sends: not approved. The readiness checklist requires address
   validation cost/usage observability, exact-release preflight, Lob test-mode
   paid-order preflight, alert routing or an explicit operational exception,

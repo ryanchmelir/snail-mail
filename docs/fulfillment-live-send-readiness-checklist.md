@@ -51,6 +51,11 @@ Known blockers:
 - The operator-safe queue boundary now targets one explicit paid, validated
   order and can create one pending Lob test-mode fulfillment submission while
   fulfillment, live sends, and worker loop remain disabled.
+- Lob test-mode paid-order preflight was attempted for staging order
+  `order_de63af5c7f76bd89b0ff7821bccf143e`; queueing succeeded, but explicit
+  Lob test submission failed with `invalid argument` before a provider id was
+  stored, and Lob metadata inspection found no matching letter. See
+  `docs/fulfillment-lob-test-paid-order-preflight-record-2026-05-31.md`.
 - Remaining blockers are exact-release preflight execution, exact-release
   Lob test-mode paid-order preflight execution, exact-release payment/artifact
   admin detail execution, production Lob account/webhook/secret review,
@@ -119,7 +124,7 @@ checked off.
   rendered artifact used for the fulfillment submission.
 - [x] Operator-safe queue boundary exists to create exactly one pending
   Lob test-mode fulfillment submission from one explicit paid, validated order.
-- [ ] Exactly one paid staging order is queued through the approved app-layer
+- [x] Exactly one paid staging order is queued through the approved app-layer
   fulfillment boundary as a pending Lob test-mode submission.
 - [ ] Exact-release Lob test-mode paid-order preflight is executed after the
   target paid order, rendered artifact, and fulfillment submission are tied
