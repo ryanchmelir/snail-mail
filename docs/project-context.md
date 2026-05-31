@@ -687,6 +687,25 @@ Slice A12: target-environment Lob validation evidence preparation.
   set; no provider switch, autocomplete work, or fulfillment gate relaxation was
   performed.
 
+Slice A13: staging Lob address validation test-mode posture.
+
+- Added `docs/lob-address-validation-staging-test-posture-2026-05-31.md` as
+  the Address handoff for Platform's staging-only switch from fake address
+  validation to Lob test-mode address validation.
+- The posture requires runtime evidence that staging uses
+  `SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=lob`, `LOB_API_KEY_MODE=test`, an
+  unset `LOB_API_BASE_URL`, Postgres storage, fake fulfillment, and disabled
+  fulfillment live-send guards before manual QA begins.
+- Manual QA records usage deltas for explicit recipient and return-address
+  checks, then proves saved-recipient reuse, return-address reuse, passive
+  navigation, reconnect, checkout, and fulfillment checks do not create
+  unnecessary repeat provider calls.
+- Lob test mode is documented as provider-visible request/status-mapping
+  evidence only; it does not prove real deliverability, arbitrary USPS/CASS
+  correction, production credentials, live fulfillment, or autocomplete.
+- No staging/production config was changed by Address, and no provider
+  behavior, autocomplete path, or fulfillment gate was changed.
+
 Slice F-live-readiness-audit: recipient canonicalization review.
 
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against
