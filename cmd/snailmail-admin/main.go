@@ -244,6 +244,9 @@ func runFulfillmentAdmin(ctx context.Context, args []string, stdout io.Writer, s
 		if args[0] == "lob" {
 			return runFulfillmentLobAdmin(ctx, args[1:], stdout, stderr)
 		}
+		if args[0] == "queue" {
+			return runFulfillmentQueueAdmin(ctx, args[1:], stdout, stderr, openStore)
+		}
 		writeFulfillmentUsage(stderr)
 		return fmt.Errorf("unknown fulfillment command %q", args[0])
 	}
@@ -276,12 +279,77 @@ func runFulfillmentSubmissionsAdmin(ctx context.Context, args []string, stdout i
 		return runSubmissionsDetail(ctx, args[1:], stdout, stderr, openStore)
 	case "inspect-provider":
 		return runSubmissionsInspectProvider(ctx, args[1:], stdout, stderr, openStore)
+	case "submit-lob-test":
+		return runSubmissionsSubmitLobTest(ctx, args[1:], stdout, stderr, openStore)
 	case "release-retry":
 		return runRetryExhaustedRelease(ctx, args[1:], stdout, stderr, openStore)
 	default:
 		writeSubmissionsUsage(stderr)
 		return fmt.Errorf("unknown fulfillment submissions command %q", args[0])
 	}
+}
+
+func runFulfillmentQueueAdmin(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
+	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+		writeFulfillmentQueueUsage(stdout)
+		return nil
+	}
+	switch args[0] {
+	case "paid-order":
+		return runQueuePaidOrder(ctx, args[1:], stdout, stderr, openStore)
+	default:
+		writeFulfillmentQueueUsage(stderr)
+		return fmt.Errorf("unknown fulfillment queue command %q", args[0])
+	}
+}
+
+func runQueuePaidOrder(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
+	fs := flag.NewFlagSet("snailmail-admin fulfillment queue paid-order", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	orderIDRaw := fs.String("order-id", "", "mail order id")
+	dryRunFlag := fs.Bool("dry-run", false, "report readiness without creating a fulfillment submission")
+	confirmLobTestMode := fs.Bool("confirm-lob-test-mode", false, "confirm Lob test credentials are configured and no real mail can be submitted")
+	confirmQueueOne := fs.Bool("confirm-queue-one", false, "confirm this command may create one pending submission for the explicit order")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	orderID := domain.MailOrderID(strings.TrimSpace(*orderIDRaw))
+	if orderID == "" {
+		return errors.New("--order-id is required")
+	}
+	if *dryRunFlag && (*confirmLobTestMode || *confirmQueueOne) {
+		return errors.New("--dry-run cannot be combined with queue confirmation flags")
+	}
+	if (*confirmLobTestMode || *confirmQueueOne) && !(*confirmLobTestMode && *confirmQueueOne) {
+		return errors.New("queue apply requires both --confirm-lob-test-mode and --confirm-queue-one")
+	}
+	dryRun := !(*confirmLobTestMode && *confirmQueueOne)
+
+	provider, _, err := lobTestModeAdminProviderFromEnv()
+	if err != nil {
+		return err
+	}
+
+	handle, err := openStore(ctx)
+	if err != nil {
+		return err
+	}
+	defer handle.Close()
+
+	service := app.NewFulfillmentService(handle.Store, provider).
+		WithAddressValidationService(app.NewAddressValidationService(handle.Store, nil))
+	result, err := service.QueuePaidOrder(ctx, app.FulfillmentQueuePaidOrderRequest{
+		OrderID: orderID,
+		DryRun:  dryRun,
+	})
+	writeFulfillmentQueuePaidOrderResult(stdout, result)
+	if err != nil {
+		return fmt.Errorf("queue paid order %s: %w", orderID, err)
+	}
+	return nil
 }
 
 func runFulfillmentAlertsAdmin(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer) error {
@@ -589,6 +657,101 @@ func runSubmissionsInspectProvider(ctx context.Context, args []string, stdout io
 	return nil
 }
 
+func runSubmissionsSubmitLobTest(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
+	fs := flag.NewFlagSet("snailmail-admin fulfillment submissions submit-lob-test", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	submissionIDRaw := fs.String("submission-id", "", "fulfillment submission id")
+	confirmLobTestMode := fs.Bool("confirm-lob-test-mode", false, "confirm this should submit exactly one Lob test-mode letter with a test API key")
+	timeoutSeconds := fs.Int("timeout-seconds", 15, "request timeout in seconds")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	if !*confirmLobTestMode {
+		return errors.New("submit-lob-test requires --confirm-lob-test-mode")
+	}
+	if *timeoutSeconds <= 0 {
+		return errors.New("--timeout-seconds must be greater than zero")
+	}
+	submissionID := domain.FulfillmentSubmissionID(strings.TrimSpace(*submissionIDRaw))
+	if submissionID == "" {
+		return errors.New("--submission-id is required")
+	}
+	provider, _, err := lobTestModeAdminProviderFromEnv()
+	if err != nil {
+		return err
+	}
+
+	handle, err := openStore(ctx)
+	if err != nil {
+		return err
+	}
+	defer handle.Close()
+
+	before, err := handle.Store.GetFulfillmentSubmission(ctx, submissionID)
+	if err != nil {
+		return err
+	}
+	if before.Provider != app.FulfillmentProviderLob {
+		return fmt.Errorf("submission provider %q is not lob", before.Provider)
+	}
+	if before.Status != domain.FulfillmentStatusPending {
+		return fmt.Errorf("submission status %q is not pending", before.Status)
+	}
+	if before.ProviderSubmissionID != "" {
+		return errors.New("submission already has a provider submission id")
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(*timeoutSeconds)*time.Second)
+	defer cancel()
+	service := app.NewFulfillmentService(handle.Store, provider).
+		WithAddressValidationService(app.NewAddressValidationService(handle.Store, nil))
+	updated, err := service.SubmitQueuedLetter(ctx, submissionID)
+	if err != nil {
+		return fmt.Errorf("submit Lob test submission %s: %w", submissionID, err)
+	}
+	artifact, err := handle.Store.GetRenderedArtifact(context.Background(), updated.ArtifactID)
+	if err != nil {
+		return err
+	}
+	writeLobTestSubmissionSubmit(stdout, before, updated, artifact)
+	return nil
+}
+
+func lobTestModeAdminProviderFromEnv() (app.FulfillmentProvider, string, error) {
+	if runtimecfg.Bool("SNAILMAIL_FULFILLMENT_ENABLED", false) {
+		return nil, "", errors.New("SNAILMAIL_FULFILLMENT_ENABLED must remain false for this operator path")
+	}
+	if runtimecfg.Bool("SNAILMAIL_FULFILLMENT_WORKER_LOOP", false) {
+		return nil, "", errors.New("SNAILMAIL_FULFILLMENT_WORKER_LOOP must remain false for this operator path")
+	}
+	if runtimecfg.Bool("SNAILMAIL_FULFILLMENT_LIVE_SENDS", false) {
+		return nil, "", fmt.Errorf("%w: SNAILMAIL_FULFILLMENT_LIVE_SENDS must remain false", app.ErrLiveFulfillmentDisabled)
+	}
+	apiKey := runtimecfg.String("LOB_API_KEY", "")
+	if !app.IsLobTestAPIKey(apiKey) {
+		if app.IsLobLiveAPIKey(apiKey) {
+			return nil, "", fmt.Errorf("%w: Lob test-mode preflight requires LOB_API_KEY to begin with test_", app.ErrLiveFulfillmentDisabled)
+		}
+		return nil, "", fmt.Errorf("%w: Lob test-mode preflight requires LOB_API_KEY to begin with test_", app.ErrFulfillmentConfigurationInvalid)
+	}
+	provider, providerName, err := runtimecfg.FulfillmentProviderFromEnv()
+	if err != nil {
+		return nil, "", err
+	}
+	if providerName != app.FulfillmentProviderLob {
+		return nil, "", fmt.Errorf("SNAILMAIL_FULFILLMENT_PROVIDER must be lob for this operator path, got %q", providerName)
+	}
+	if validator, ok := provider.(app.FulfillmentSubmitConfigValidator); ok {
+		if err := validator.ValidateSubmitConfig(); err != nil {
+			return nil, "", err
+		}
+	}
+	return provider, providerName, nil
+}
+
 func runRetryExhaustedRelease(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
 	fs := flag.NewFlagSet("snailmail-admin fulfillment submissions release-retry", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -701,7 +864,7 @@ func runUnknownRecovery(ctx context.Context, args []string, stdout io.Writer, st
 func writeAdminUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage:")
 	fmt.Fprintln(w, "  snailmail-admin address validations usage [flags]")
-	fmt.Fprintln(w, "  snailmail-admin fulfillment <unknown|submissions|lob> ...")
+	fmt.Fprintln(w, "  snailmail-admin fulfillment <unknown|submissions|lob|queue> ...")
 	fmt.Fprintln(w, "  snailmail-admin payments orders detail [--order-id ID|--submission-id ID]")
 	fmt.Fprintln(w, "  snailmail-admin payments order-attempts backfill [--dry-run|--apply] [--limit N]")
 	fmt.Fprintln(w, "  snailmail-admin payments order-attempts parity [--limit N]")
@@ -722,8 +885,9 @@ func writeFulfillmentUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage:")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment alerts <webhook-smoke> [flags]")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment lob <verify-test-submit> [flags]")
+	fmt.Fprintln(w, "  snailmail-admin fulfillment queue <paid-order> [flags]")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment unknown <list|release-retry|mark-failed> [flags]")
-	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions <list|detail|inspect-provider> [flags]")
+	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions <list|detail|inspect-provider|submit-lob-test> [flags]")
 }
 
 func writeFulfillmentAlertsUsage(w io.Writer) {
@@ -735,6 +899,13 @@ func writeFulfillmentAlertsUsage(w io.Writer) {
 func writeLobUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage:")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment lob verify-test-submit --confirm-lob-test-mode [--idempotency-key KEY] [--timeout-seconds N]")
+}
+
+func writeFulfillmentQueueUsage(w io.Writer) {
+	fmt.Fprintln(w, "usage:")
+	fmt.Fprintln(w, "  snailmail-admin fulfillment queue paid-order --order-id ID [--dry-run]")
+	fmt.Fprintln(w, "  snailmail-admin fulfillment queue paid-order --order-id ID --confirm-lob-test-mode --confirm-queue-one")
+	fmt.Fprintln(w, "creates at most one pending Lob test-mode submission for one explicit paid, validated order; it does not submit mail")
 }
 
 func writeUnknownUsage(w io.Writer) {
@@ -749,6 +920,7 @@ func writeSubmissionsUsage(w io.Writer) {
 	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions list [-status pending,submission_unknown,retry_exhausted,failed] [-limit N]")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions detail --submission-id ID")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions inspect-provider --submission-id ID")
+	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions submit-lob-test --submission-id ID --confirm-lob-test-mode")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions release-retry --submission-id ID --confirm-operator-reviewed")
 }
 
@@ -847,6 +1019,93 @@ func writeProviderInspection(w io.Writer, inspection app.FulfillmentProviderInsp
 	fmt.Fprintf(w, "provider_inspection_status: %s\n", emptyDash(string(inspection.Status)))
 	fmt.Fprintf(w, "provider_inspection_checked_at: %s\n", emptyDash(inspection.CheckedAt))
 	fmt.Fprintf(w, "provider_inspection_message: %s\n", emptyDash(inspection.Message))
+}
+
+func writeFulfillmentQueuePaidOrderResult(w io.Writer, result app.FulfillmentQueuePaidOrderResult) {
+	mode := "apply"
+	if result.DryRun {
+		mode = "dry-run"
+	}
+	fmt.Fprintln(w, "fulfillment_queue_paid_order=true")
+	fmt.Fprintf(w, "mode: %s\n", mode)
+	fmt.Fprintf(w, "provider: %s\n", emptyDash(result.Provider))
+	fmt.Fprintf(w, "lob_test_key: %t\n", app.IsLobTestAPIKey(runtimecfg.String("LOB_API_KEY", "")))
+	fmt.Fprintf(w, "fulfillment_enabled: %t\n", runtimecfg.Bool("SNAILMAIL_FULFILLMENT_ENABLED", false))
+	fmt.Fprintf(w, "live_sends_enabled: %t\n", runtimecfg.Bool("SNAILMAIL_FULFILLMENT_LIVE_SENDS", false))
+	fmt.Fprintf(w, "worker_loop_enabled: %t\n", runtimecfg.Bool("SNAILMAIL_FULFILLMENT_WORKER_LOOP", false))
+	fmt.Fprintf(w, "mail_order_id: %s\n", emptyDash(string(result.Order.ID)))
+	fmt.Fprintf(w, "letter_id: %s\n", emptyDash(string(result.Letter.ID)))
+	fmt.Fprintf(w, "letter_state: %s\n", emptyDash(string(result.Letter.State)))
+	fmt.Fprintf(w, "mail_order_status: %s\n", emptyDash(string(result.Order.Status)))
+	fmt.Fprintf(w, "payment_attempt_id: %s\n", emptyDash(string(result.Attempt.ID)))
+	fmt.Fprintf(w, "payment_attempt_status: %s\n", emptyDash(string(result.Attempt.Status)))
+	fmt.Fprintf(w, "payment_provider: %s\n", emptyDash(result.Attempt.Provider))
+	fmt.Fprintf(w, "payment_provider_references_present: %t\n", result.Attempt.ProviderIntentID != "" || result.Attempt.ProviderCheckoutSessionID != "" || result.Attempt.ProviderPaymentIntentID != "")
+	fmt.Fprintf(w, "payment_intent_id: %s\n", emptyDash(string(result.PaymentIntent.ID)))
+	fmt.Fprintf(w, "payment_intent_status: %s\n", emptyDash(string(result.PaymentIntent.Status)))
+	fmt.Fprintf(w, "rendered_artifact_id: %s\n", emptyDash(string(result.Artifact.ID)))
+	fmt.Fprintf(w, "rendered_artifact_hash: %s\n", emptyDash(result.Artifact.ContentHash))
+	fmt.Fprintf(w, "rendered_artifact_page_count: %d\n", result.Artifact.PageCount)
+	fmt.Fprintf(w, "rendered_artifact_byte_count: %d\n", result.Artifact.ByteCount)
+	fmt.Fprintf(w, "recipient_validation_id_present: %t\n", result.Order.RecipientAddressValidationID != "")
+	fmt.Fprintln(w, "return_validation_required: true")
+	fmt.Fprintf(w, "created: %t\n", result.Created)
+	fmt.Fprintf(w, "fulfillment_submission_id: %s\n", emptyDash(string(result.Submission.ID)))
+	fmt.Fprintf(w, "fulfillment_submission_status: %s\n", emptyDash(string(result.Submission.Status)))
+	fmt.Fprintf(w, "fulfillment_submission_provider: %s\n", emptyDash(result.Submission.Provider))
+	fmt.Fprintf(w, "fulfillment_provider_submission_id_present: %t\n", result.Submission.ProviderSubmissionID != "")
+	fmt.Fprintf(w, "fulfillment_attempt_count: %d\n", result.Submission.AttemptCount)
+	fmt.Fprintf(w, "ready_to_queue_lob_test_submission: %t\n", result.Ready())
+	fmt.Fprintf(w, "ready_for_lob_test_paid_preflight: %t\n", result.Ready() && result.Submission.ID != "" && result.Submission.Provider == app.FulfillmentProviderLob)
+	fmt.Fprintf(w, "queue_issue_count: %d\n", len(result.Issues))
+	for _, issue := range result.Issues {
+		fmt.Fprintf(w, "queue_issue: %s\n", issue)
+	}
+	if len(result.Issues) == 0 {
+		if result.Submission.ID == "" {
+			fmt.Fprintln(w, "operator_note: dry-run passed; apply once with confirmations to create one Lob test-mode pending submission")
+			return
+		}
+		fmt.Fprintln(w, "operator_note: pending Lob test-mode submission is ready for read-only detail and explicit submit-lob-test")
+		return
+	}
+	fmt.Fprintln(w, "operator_note: not safe to queue; resolve issues before creating a fulfillment submission")
+}
+
+func writeLobTestSubmissionSubmit(w io.Writer, before domain.FulfillmentSubmission, updated domain.FulfillmentSubmission, artifact domain.RenderedArtifact) {
+	fmt.Fprintln(w, "lob_test_submission_submit=true")
+	fmt.Fprintf(w, "submission_id: %s\n", updated.ID)
+	fmt.Fprintf(w, "letter_id: %s\n", updated.LetterID)
+	fmt.Fprintf(w, "provider: %s\n", updated.Provider)
+	fmt.Fprintf(w, "lob_test_key: %t\n", app.IsLobTestAPIKey(runtimecfg.String("LOB_API_KEY", "")))
+	fmt.Fprintf(w, "fulfillment_enabled: %t\n", runtimecfg.Bool("SNAILMAIL_FULFILLMENT_ENABLED", false))
+	fmt.Fprintf(w, "live_sends_enabled: %t\n", runtimecfg.Bool("SNAILMAIL_FULFILLMENT_LIVE_SENDS", false))
+	fmt.Fprintf(w, "worker_loop_enabled: %t\n", runtimecfg.Bool("SNAILMAIL_FULFILLMENT_WORKER_LOOP", false))
+	fmt.Fprintf(w, "before_status: %s\n", before.Status)
+	fmt.Fprintf(w, "after_status: %s\n", updated.Status)
+	fmt.Fprintf(w, "provider_submission_id_present: %t\n", updated.ProviderSubmissionID != "")
+	fmt.Fprintf(w, "provider_submission_id_redacted: %s\n", redactProviderID(updated.ProviderSubmissionID))
+	fmt.Fprintf(w, "rendered_artifact_id: %s\n", artifact.ID)
+	fmt.Fprintf(w, "rendered_artifact_hash: %s\n", artifact.ContentHash)
+	fmt.Fprintf(w, "rendered_artifact_page_count: %d\n", artifact.PageCount)
+	fmt.Fprintf(w, "rendered_artifact_byte_count: %d\n", artifact.ByteCount)
+	fmt.Fprintf(w, "payment_intent_id: %s\n", updated.PaymentIntentID)
+	fmt.Fprintln(w, "operator_note: Lob test-mode submit path completed; live sends remained disabled")
+}
+
+func redactProviderID(id string) string {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return "-"
+	}
+	prefix := "id"
+	if idx := strings.Index(id, "_"); idx > 0 {
+		prefix = id[:idx]
+	}
+	if len(id) <= 4 {
+		return prefix + "_..."
+	}
+	return prefix + "_..." + id[len(id)-4:]
 }
 
 func writeOrderAttemptBackfillReport(w io.Writer, report app.OrderAttemptBackfillReport) {

@@ -1212,25 +1212,22 @@ false promises:
   can create a synthetic Lob test-mode letter with a `test_...` key while
   rejecting live keys and avoiding storage/worker queues.
 - Fulfillment preflight: staging Stripe webhook paid-state is proven and is now
-  the prerequisite for the fake-provider paid-letter preflight plan in
-  `docs/fulfillment-fake-provider-paid-letter-preflight-plan-2026-05-30.md`.
-  `snailmail-admin payments orders detail` now provides the read-only operator
-  detail that ties a paid order, paid attempt, rendered artifact, and single
-  pending fake fulfillment submission together without printing addresses,
-  letter body, checkout URL, or raw provider ids. The fake one-shot worker run
-  remains blocked until that command is executed against the exact release and
-  reports no preflight issues. The first staging discovery attempt is recorded
-  in
-  `docs/fulfillment-fake-provider-paid-letter-preflight-discovery-2026-05-31.md`;
-  it stopped before queue inspection because staging did not yet include the
-  new admin command. The rerun in
-  `docs/fulfillment-fake-provider-paid-letter-preflight-discovery-rerun-2026-05-31.md`
-  confirmed the command is available and payment order/attempt rows are
-  consistent, then stopped because no pending fake fulfillment submission exists
-  to inspect or submit.
+  the prerequisite for the Lob test-mode paid-order preflight runbook in
+  `docs/fulfillment-lob-test-paid-order-preflight-runbook-2026-05-31.md`.
+  `snailmail-admin fulfillment queue paid-order` can dry-run or create exactly
+  one pending Lob test-mode submission for one explicit paid, validated order,
+  with fulfillment, live sends, and worker loop required to remain disabled.
+  `snailmail-admin payments orders detail` ties the paid order, paid attempt,
+  rendered artifact, and pending Lob submission together without printing
+  addresses, letter body, checkout URL, or raw provider ids.
+  `snailmail-admin fulfillment submissions submit-lob-test` submits only one
+  explicit pending Lob submission with a `test_...` key and redacts the Lob
+  provider id in operator evidence. The earlier fake-provider discovery records
+  remain historical context; the next staging proof is Lob test mode, not a
+  fake-provider worker pass.
 - Live sends: not approved. The readiness checklist requires address
-  validation cost/usage observability, exact-release preflight, fake-provider
-  paid-letter preflight, alert routing or an explicit operational exception,
+  validation cost/usage observability, exact-release preflight, Lob test-mode
+  paid-order preflight, alert routing or an explicit operational exception,
   and explicit principal/product approval before live Lob mail can be submitted.
 - Address parsing: Lob address splitting is intentionally temporary and should
   be replaced by a dedicated address validation/correction slice.

@@ -213,8 +213,8 @@ func paymentOrderPreflightIssues(view paymentOrderDetailView) []string {
 		if view.Submission.UserID != view.Order.UserID || view.Submission.LetterID != view.Order.LetterID || view.Submission.ArtifactID != view.Order.ArtifactID {
 			issues = append(issues, "fulfillment_submission_order_mismatch")
 		}
-		if view.Submission.Provider != app.FulfillmentProviderFake {
-			issues = append(issues, "fulfillment_provider_not_fake")
+		if view.Submission.Provider != app.FulfillmentProviderFake && view.Submission.Provider != app.FulfillmentProviderLob {
+			issues = append(issues, "fulfillment_provider_not_supported")
 		}
 		if view.Submission.Status != domain.FulfillmentStatusPending {
 			issues = append(issues, "fulfillment_submission_not_pending")
@@ -335,16 +335,18 @@ func writePaymentOrderDetail(w io.Writer, view paymentOrderDetailView) {
 	fmt.Fprintf(w, "return_validation_status: %s\n", emptyDash(string(view.ReturnValidation.Status)))
 	fmt.Fprintf(w, "return_validation_approved: %t\n", view.ReturnValidationFound && view.ReturnValidation.Approved)
 	fmt.Fprintf(w, "return_validation_provider: %s\n", emptyDash(view.ReturnValidation.Provider))
-	fmt.Fprintf(w, "ready_for_fake_paid_preflight: %t\n", len(view.Issues) == 0)
+	fmt.Fprintf(w, "ready_for_provider_paid_preflight: %t\n", len(view.Issues) == 0)
+	fmt.Fprintf(w, "ready_for_fake_paid_preflight: %t\n", len(view.Issues) == 0 && view.Submission.Provider == app.FulfillmentProviderFake)
+	fmt.Fprintf(w, "ready_for_lob_test_paid_preflight: %t\n", len(view.Issues) == 0 && view.Submission.Provider == app.FulfillmentProviderLob)
 	fmt.Fprintf(w, "preflight_issue_count: %d\n", len(view.Issues))
 	for _, issue := range view.Issues {
 		fmt.Fprintf(w, "preflight_issue: %s\n", issue)
 	}
 	if len(view.Issues) == 0 {
-		fmt.Fprintln(w, "operator_note: safe for one-shot fake-provider paid-letter preflight; keep live sends disabled")
+		fmt.Fprintln(w, "operator_note: safe for one-shot provider paid-letter preflight; keep live sends disabled")
 		return
 	}
-	fmt.Fprintln(w, "operator_note: not safe for fake-provider paid-letter preflight; resolve issues before any worker command")
+	fmt.Fprintln(w, "operator_note: not safe for provider paid-letter preflight; resolve issues before any worker command")
 }
 
 func artifactMatchesOrder(view paymentOrderDetailView) bool {

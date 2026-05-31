@@ -13,8 +13,10 @@ readiness audit is recorded in
 `41801ad`; this checklist is the current gate state after return-address UX
 landed. The exact-command preflight runbook for the current integrated baseline
 is `docs/fulfillment-live-send-preflight-runbook-2026-05-30.md`. The
-fake-provider paid-letter preflight plan for staging is
-`docs/fulfillment-fake-provider-paid-letter-preflight-plan-2026-05-30.md`.
+historical fake-provider paid-letter plan is
+`docs/fulfillment-fake-provider-paid-letter-preflight-plan-2026-05-30.md`; the
+current Lob test-mode paid-order preflight runbook is
+`docs/fulfillment-lob-test-paid-order-preflight-runbook-2026-05-31.md`.
 
 Recipient validation and correction canonicalization is now satisfied for the
 recipient side of live-send readiness: approved normalized recipient addresses
@@ -36,18 +38,21 @@ Known blockers:
   `docs/fulfillment-staging-alert-routing-smoke-2026-05-30.md`.
 - Staging paid-state through Stripe webhooks is proven in
   `docs/staging-stripe-checkout-webhook-proof-success-2026-05-30.md`; this is
-  now a prerequisite for fake-provider paid-letter fulfillment preflight, not a
+  now a prerequisite for Lob test-mode paid-order fulfillment preflight, not a
   live-send approval.
-- Exact-release fake-provider paid-letter preflight discovery was attempted on
+- Historical fake-provider paid-letter preflight discovery was attempted on
   2026-05-31 and stopped before queue inspection because Fly staging did not
   yet include `snailmail-admin payments orders detail`. See
   `docs/fulfillment-fake-provider-paid-letter-preflight-discovery-2026-05-31.md`.
-- The rerun against staging v10 confirmed the admin command is available and
-  order/attempt rows are consistent, then stopped because no pending fake
-  fulfillment submissions exist. See
+- The historical rerun against staging v10 confirmed the admin command is
+  available and order/attempt rows are consistent, then stopped because no
+  pending fake fulfillment submissions exist. See
   `docs/fulfillment-fake-provider-paid-letter-preflight-discovery-rerun-2026-05-31.md`.
+- The operator-safe queue boundary now targets one explicit paid, validated
+  order and can create one pending Lob test-mode fulfillment submission while
+  fulfillment, live sends, and worker loop remain disabled.
 - Remaining blockers are exact-release preflight execution, exact-release
-  fake-provider paid-letter preflight execution, exact-release payment/artifact
+  Lob test-mode paid-order preflight execution, exact-release payment/artifact
   admin detail execution, production Lob account/webhook/secret review,
   central log retention posture, and explicit principal/product approval for
   real physical mail.
@@ -112,9 +117,11 @@ checked off.
   fulfillment submissions for the same letter.
 - [x] Operator detail output can show the paid order/payment attempt and
   rendered artifact used for the fulfillment submission.
+- [x] Operator-safe queue boundary exists to create exactly one pending
+  Lob test-mode fulfillment submission from one explicit paid, validated order.
 - [ ] Exactly one paid staging order is queued through the approved app-layer
-  fulfillment boundary as a pending fake-provider submission.
-- [ ] Exact-release fake-provider paid-letter preflight is executed after the
+  fulfillment boundary as a pending Lob test-mode submission.
+- [ ] Exact-release Lob test-mode paid-order preflight is executed after the
   target paid order, rendered artifact, and fulfillment submission are tied
   together by read-only admin evidence.
 
@@ -181,9 +188,8 @@ Run these before requesting final live-send approval:
 - [ ] `go vet ./...`
 - [ ] Lob test-mode fulfillment verification succeeds on the exact commit.
 - [ ] Address validation tests and smoke checks pass on the exact commit.
-- [ ] Worker one-shot dry run with fake provider is green.
-- [ ] Fake-provider paid-letter one-shot preflight is green when a single safe
-  staging target row exists.
+- [ ] Lob test-mode paid-order queue and explicit `submit-lob-test` preflight
+  is green for one safe staging target row.
 - [ ] Admin list/detail/inspect-provider commands are verified in the target
   environment.
 
