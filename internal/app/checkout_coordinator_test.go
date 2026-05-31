@@ -279,6 +279,13 @@ func TestCheckoutServiceWithCoordinatorRequiresApprovedRecipientAddress(t *testi
 	if letter.RecipientAddressValidationID != validation.ID {
 		t.Fatalf("letter recipient validation id = %s, want %s", letter.RecipientAddressValidationID, validation.ID)
 	}
+	order, err := store.GetMailOrderByArtifact(ctx, user.ID, review.StoredPaymentIntent.LetterID, review.StoredPaymentIntent.ArtifactID)
+	if err != nil {
+		t.Fatalf("get checkout order: %v", err)
+	}
+	if order.RecipientAddressValidationID != validation.ID {
+		t.Fatalf("order recipient validation id = %s, want %s", order.RecipientAddressValidationID, validation.ID)
+	}
 }
 
 func TestCheckoutServiceRetryCreatesNewAttemptForCanceledPayment(t *testing.T) {

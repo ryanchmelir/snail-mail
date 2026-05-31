@@ -4,6 +4,13 @@
 
 ### Added
 
+- Added
+  `docs/staging-stripe-checkout-webhook-proof-paid-order-2026-05-31.md`,
+  preserving the fresh Fly staging SSH/TUI Stripe Checkout proof against
+  release v16. Payment, webhook convergence, first-party return page
+  `no-store`, post-paid `/pay` non-redirect behavior, and read-only parity
+  passed; Fulfillment handoff stopped because the fresh paid order lacked an
+  approved recipient validation snapshot.
 - Prepared the reviewed staging payment read-model flip: Fly staging now has
   the narrow `SNAILMAIL_PAYMENT_READ_MODEL=order_attempt` config change ready
   for deployment, plus a staging flip runbook with exact deploy, verification,
@@ -26,6 +33,13 @@
   the exact staging-safe commands for Lob test-mode paid-order queueing,
   read-only payment/artifact/submission detail, explicit submission, redacted
   evidence, and stop/rollback posture.
+
+### Fixed
+
+- Wired the live SSH checkout service with the same
+  `AddressValidationService` used by the TUI before installing the Stripe
+  checkout coordinator, so a fresh approved recipient validation can be enforced
+  and snapshotted onto checkout letters and dual-written mail orders.
 
 ## 2026-05-30
 
