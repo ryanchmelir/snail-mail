@@ -825,6 +825,12 @@ Slice A18: Lob US Verification test-mode contract correction.
 - Added `snailmail-admin address validations lob-test-fixtures
   --confirm-lob-test-mode` so staging can produce redacted, durable
   provider-visible proof after Platform deploys the fix.
+- Deployed the fix to Fly staging release `v22` and recorded
+  `docs/lob-us-verification-test-mode-staging-proof-2026-06-01.md`: Lob test
+  mode returned `deliverable` / `auto_continue` for the `deliverable` fixture,
+  user-choice states for correction fixtures, `undeliverable` for the block
+  fixture, and `provider_unavailable` with `lob_test_fixture_required` for an
+  arbitrary real-looking address.
 
 Slice F-live-readiness-audit: recipient canonicalization review.
 

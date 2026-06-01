@@ -99,3 +99,6 @@ It requires `SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=lob` and a Lob API key that
 begins with `test_`. It prints fixture labels, statuses, decisions, and reason
 codes only; it does not print full names, address lines, provider response
 bodies, or secrets.
+
+Staging proof for this contract is recorded in
+`docs/lob-us-verification-test-mode-staging-proof-2026-06-01.md`.
