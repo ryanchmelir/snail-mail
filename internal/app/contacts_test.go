@@ -115,7 +115,7 @@ func TestContactServiceAttachesApprovedAddressValidation(t *testing.T) {
 	if contact.Address.String() != "123 NEEDS-CORRECTION ST\nARLINGTON, VA 22201" {
 		t.Fatalf("contact address = %q, want canonical corrected address", contact.Address.String())
 	}
-	if contact.AddressValidationID != validation.ID || contact.AddressValidationCheckedAt == nil || !contact.HasReusableRecipientAddressValidation() {
+	if contact.AddressValidationApprovalID == "" || contact.AddressValidationID != validation.ID || contact.AddressValidationCheckedAt == nil || !contact.HasReusableRecipientAddressValidation() {
 		t.Fatalf("contact validation metadata = %#v, want reusable approved metadata", contact)
 	}
 
@@ -134,7 +134,7 @@ func TestContactServiceAttachesApprovedAddressValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("edit contact: %v", err)
 	}
-	if updated.AddressValidationID != "" || updated.AddressValidationCheckedAt != nil || updated.AddressValidationFingerprint != "" {
+	if updated.AddressValidationApprovalID != "" || updated.AddressValidationID != "" || updated.AddressValidationCheckedAt != nil || updated.AddressValidationFingerprint != "" {
 		t.Fatalf("edited contact should clear validation metadata: %#v", updated)
 	}
 }
@@ -198,7 +198,7 @@ func TestContactServiceCanAttachValidationToExistingMatchingContact(t *testing.T
 	if err != nil {
 		t.Fatalf("attach approved validation: %v", err)
 	}
-	if contact.AddressValidationID != validation.ID || !contact.HasReusableRecipientAddressValidation() {
+	if contact.AddressValidationApprovalID == "" || contact.AddressValidationID != validation.ID || !contact.HasReusableRecipientAddressValidation() {
 		t.Fatalf("attached contact = %#v, want reusable metadata", contact)
 	}
 }

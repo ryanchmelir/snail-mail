@@ -187,20 +187,24 @@ func Run(t *testing.T, factory Factory) {
 		}
 
 		validation := createStoreTestAddressValidation(t, ctx, store, user.ID, domain.AddressValidationPurposeRecipient, "Ada Lovelace", domain.NewAddress("789 CODE AVE\nARLINGTON, VA 22203"))
+		approval, err := store.GetAddressValidationApprovalByValidation(ctx, validation.ID)
+		if err != nil {
+			t.Fatalf("get contact validation approval: %v", err)
+		}
 		checkedContact := domain.NewContact(user.ID, "Ada Lovelace", domain.NewAddress("789 CODE AVE\nARLINGTON, VA 22203"))
-		checkedContact.ApplyRecipientAddressValidation(validation.ID, validation.CreatedAt)
+		checkedContact.ApplyRecipientAddressValidationApproval(approval.ID, validation.ID, validation.CreatedAt)
 		checkedContact, err = store.SaveContact(ctx, checkedContact)
 		if err != nil {
 			t.Fatalf("save checked contact: %v", err)
 		}
-		if checkedContact.AddressValidationID != validation.ID || checkedContact.AddressValidationCheckedAt == nil || !checkedContact.HasReusableRecipientAddressValidation() {
+		if checkedContact.AddressValidationApprovalID != approval.ID || checkedContact.AddressValidationID != validation.ID || checkedContact.AddressValidationCheckedAt == nil || !checkedContact.HasReusableRecipientAddressValidation() {
 			t.Fatalf("checked contact metadata = %#v", checkedContact)
 		}
 		gotChecked, err := store.GetContact(ctx, checkedContact.ID)
 		if err != nil {
 			t.Fatalf("get checked contact: %v", err)
 		}
-		if gotChecked.AddressValidationID != validation.ID || gotChecked.AddressValidationCheckedAt == nil || gotChecked.AddressValidationFingerprint != checkedContact.AddressValidationFingerprint {
+		if gotChecked.AddressValidationApprovalID != approval.ID || gotChecked.AddressValidationID != validation.ID || gotChecked.AddressValidationCheckedAt == nil || gotChecked.AddressValidationFingerprint != checkedContact.AddressValidationFingerprint {
 			t.Fatalf("stored checked contact = %#v, want metadata %#v", gotChecked, checkedContact)
 		}
 		checkedContact.Address = domain.NewAddress("999 Changed Ave\nArlington, VA 22204")
@@ -209,7 +213,7 @@ func Run(t *testing.T, factory Factory) {
 		if err != nil {
 			t.Fatalf("save edited checked contact: %v", err)
 		}
-		if checkedContact.AddressValidationID != "" || checkedContact.AddressValidationCheckedAt != nil || checkedContact.AddressValidationFingerprint != "" {
+		if checkedContact.AddressValidationApprovalID != "" || checkedContact.AddressValidationID != "" || checkedContact.AddressValidationCheckedAt != nil || checkedContact.AddressValidationFingerprint != "" {
 			t.Fatalf("edited checked contact should clear metadata: %#v", checkedContact)
 		}
 
@@ -263,10 +267,14 @@ func Run(t *testing.T, factory Factory) {
 		}
 
 		validation := createStoreTestAddressValidation(t, ctx, store, user.ID, domain.AddressValidationPurposeReturn, "Ada Lovelace", domain.NewAddress("2 Return Way\nNew York, NY 10002"))
+		approval, err := store.GetAddressValidationApprovalByValidation(ctx, validation.ID)
+		if err != nil {
+			t.Fatalf("get return validation approval: %v", err)
+		}
 		updated := domain.NewReturnAddress(user.ID, "Ada Lovelace", domain.NewAddress("2 RETURN WAY\nNEW YORK, NY 10002"), "US")
 		updated.ReceiptEmail = "receipt@example.test"
 		updated.ID = returnAddress.ID
-		updated.AddressValidationID = validation.ID
+		updated.ApplyReturnAddressValidationApproval(approval.ID, validation.ID)
 		updated, err = store.SaveReturnAddress(ctx, updated)
 		if err != nil {
 			t.Fatalf("update return address: %v", err)
@@ -277,8 +285,8 @@ func Run(t *testing.T, factory Factory) {
 		if !updated.CreatedAt.Equal(returnAddress.CreatedAt) {
 			t.Fatalf("created at changed from %s to %s", returnAddress.CreatedAt, updated.CreatedAt)
 		}
-		if updated.AddressValidationID != validation.ID {
-			t.Fatalf("validation id = %s, want %s", updated.AddressValidationID, validation.ID)
+		if updated.AddressValidationApprovalID != approval.ID || updated.AddressValidationID != validation.ID {
+			t.Fatalf("approval/validation id = %s/%s, want %s/%s", updated.AddressValidationApprovalID, updated.AddressValidationID, approval.ID, validation.ID)
 		}
 		if updated.ReceiptEmail != "receipt@example.test" {
 			t.Fatalf("updated receipt email = %q", updated.ReceiptEmail)
@@ -289,6 +297,7 @@ func Run(t *testing.T, factory Factory) {
 			t.Fatalf("create other user: %v", err)
 		}
 		updated.UserID = other.ID
+		updated.ClearAddressValidation()
 		if _, err := store.SaveReturnAddress(ctx, updated); !errors.Is(err, storage.ErrConflict) {
 			t.Fatalf("cross-user return address update error = %v, want ErrConflict", err)
 		}
@@ -319,6 +328,12 @@ func Run(t *testing.T, factory Factory) {
 		validation.ProviderReferenceID = "av_fake_contract"
 		validation.ProviderRawStatus = "needs-correction"
 		validation.ConfidenceScore = 0.86
+		validation.EvidenceVersion = "address_validation_evidence.v1"
+		validation.ProviderEvidenceJSON = `{"delivery_point":{"dpv_confirmation":"Y"}}`
+		validation.EvidenceHash = "evidence-hash-contract"
+		validation.DecisionOutcome = domain.AddressValidationDecisionNeedsUserChoice
+		validation.CorrectionClass = domain.AddressValidationCorrectionClassMaterialCorrection
+		validation.DecisionReasonCodes = []string{"provider_missing_unit"}
 
 		validation, err = store.CreateAddressValidation(ctx, validation)
 		if err != nil {
@@ -343,6 +358,37 @@ func Run(t *testing.T, factory Factory) {
 		}
 		if got.NormalizedAddress.String() != "123 INPUT ST\nARLINGTON, VA 22201" {
 			t.Fatalf("normalized address = %q", got.NormalizedAddress.String())
+		}
+		if got.EvidenceVersion != validation.EvidenceVersion ||
+			got.ProviderEvidenceJSON == "" ||
+			got.EvidenceHash != validation.EvidenceHash ||
+			got.DecisionOutcome != validation.DecisionOutcome ||
+			got.CorrectionClass != validation.CorrectionClass ||
+			len(got.DecisionReasonCodes) != 1 ||
+			got.DecisionReasonCodes[0] != "provider_missing_unit" {
+			t.Fatalf("stored evidence/decision fields = %#v", got)
+		}
+		buildApproval := func(validation domain.AddressValidation) domain.AddressValidationApproval {
+			approval := domain.AddressValidationApproval{
+				ValidationID:          validation.ID,
+				UserID:                validation.UserID,
+				Purpose:               validation.Purpose,
+				DecisionOutcome:       validation.DecisionOutcome,
+				CorrectionClass:       validation.CorrectionClass,
+				ApprovalKind:          domain.AddressValidationApprovalUserSelected,
+				SelectedName:          validation.NormalizedName,
+				SelectedAddress:       validation.NormalizedAddress,
+				SelectedCountry:       validation.Country,
+				SelectedAddressSource: domain.AddressValidationSelectedAddressProviderNormalized,
+				ReasonCodes:           validation.DecisionReasonCodes,
+				EvidenceVersion:       validation.EvidenceVersion,
+				EvidenceHash:          validation.EvidenceHash,
+			}
+			approval.SelectedAddressFingerprint = domain.AddressValidationFingerprint(approval.UserID, approval.Purpose, approval.SelectedName, approval.SelectedAddress, approval.SelectedCountry)
+			return approval
+		}
+		if _, err := store.CreateAddressValidationApproval(ctx, buildApproval(validation)); !errors.Is(err, storage.ErrConflict) {
+			t.Fatalf("unapproved validation approval error = %v, want ErrConflict", err)
 		}
 
 		second := domain.NewAddressValidation(
@@ -374,6 +420,43 @@ func Run(t *testing.T, factory Factory) {
 		}
 		if !approved.Approved || approved.ApprovedAt == nil {
 			t.Fatalf("approved validation = %#v", approved)
+		}
+		approval := buildApproval(approved)
+		approval, err = store.CreateAddressValidationApproval(ctx, approval)
+		if err != nil {
+			t.Fatalf("create address validation approval: %v", err)
+		}
+		if approval.ID == "" || approval.CreatedAt.IsZero() {
+			t.Fatalf("approval id/timestamp = %#v", approval)
+		}
+		gotApproval, err := store.GetAddressValidationApproval(ctx, approval.ID)
+		if err != nil {
+			t.Fatalf("get address validation approval: %v", err)
+		}
+		if gotApproval.SelectedAddressFingerprint != approval.SelectedAddressFingerprint ||
+			gotApproval.SelectedAddress.String() != approval.SelectedAddress.String() ||
+			len(gotApproval.ReasonCodes) != 1 ||
+			gotApproval.ReasonCodes[0] != "provider_missing_unit" {
+			t.Fatalf("stored approval = %#v, want %#v", gotApproval, approval)
+		}
+		byValidation, err := store.GetAddressValidationApprovalByValidation(ctx, approved.ID)
+		if err != nil {
+			t.Fatalf("get approval by validation: %v", err)
+		}
+		if byValidation.ID != approval.ID {
+			t.Fatalf("approval by validation id = %s, want %s", byValidation.ID, approval.ID)
+		}
+		listedApprovals, err := store.ListAddressValidationApprovals(ctx, user.ID, domain.AddressValidationPurposeRecipient, 10)
+		if err != nil {
+			t.Fatalf("list address validation approvals: %v", err)
+		}
+		if len(listedApprovals) != 1 || listedApprovals[0].ID != approval.ID {
+			t.Fatalf("listed approvals = %#v, want approval %s", listedApprovals, approval.ID)
+		}
+		duplicateApproval := approval
+		duplicateApproval.ID = ""
+		if _, err := store.CreateAddressValidationApproval(ctx, duplicateApproval); !errors.Is(err, storage.ErrConflict) {
+			t.Fatalf("duplicate approval error = %v, want ErrConflict", err)
 		}
 		if _, err := store.ApproveAddressValidation(ctx, second.ID); !errors.Is(err, storage.ErrConflict) {
 			t.Fatalf("approve undeliverable error = %v, want ErrConflict", err)
@@ -1372,9 +1455,38 @@ func createStoreTestAddressValidation(t *testing.T, ctx context.Context, store s
 	validation.Provider = "fake"
 	validation.ProviderRawStatus = "deliverable"
 	validation.Deliverability = "deliverable"
+	validation.EvidenceVersion = "storetest"
+	validation.ProviderEvidenceJSON = "{}"
+	validation.EvidenceHash = "storetest-hash"
+	validation.DecisionOutcome = domain.AddressValidationDecisionAutoContinue
+	validation.CorrectionClass = domain.AddressValidationCorrectionClassSafeStandardization
+	validation.DecisionReasonCodes = []string{"storetest"}
 	created, err := store.CreateAddressValidation(ctx, validation)
 	if err != nil {
 		t.Fatalf("create address validation: %v", err)
+	}
+	created, err = store.ApproveAddressValidation(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("approve address validation: %v", err)
+	}
+	approval := domain.AddressValidationApproval{
+		ValidationID:          created.ID,
+		UserID:                created.UserID,
+		Purpose:               created.Purpose,
+		DecisionOutcome:       domain.AddressValidationDecisionAutoContinue,
+		CorrectionClass:       domain.AddressValidationCorrectionClassSafeStandardization,
+		ApprovalKind:          domain.AddressValidationApprovalAutoStandardized,
+		SelectedName:          created.NormalizedName,
+		SelectedAddress:       created.NormalizedAddress,
+		SelectedCountry:       created.Country,
+		SelectedAddressSource: domain.AddressValidationSelectedAddressEntered,
+		ReasonCodes:           []string{"storetest"},
+		EvidenceVersion:       created.EvidenceVersion,
+		EvidenceHash:          created.EvidenceHash,
+	}
+	approval.SelectedAddressFingerprint = domain.AddressValidationFingerprint(approval.UserID, approval.Purpose, approval.SelectedName, approval.SelectedAddress, approval.SelectedCountry)
+	if _, err := store.CreateAddressValidationApproval(ctx, approval); err != nil {
+		t.Fatalf("create address validation approval: %v", err)
 	}
 	return created
 }

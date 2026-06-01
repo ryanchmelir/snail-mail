@@ -398,10 +398,9 @@ Cost/reuse tests:
 - Usage report counts increase only for explicit validation calls, not for
   reuse/read/gate paths.
 
-## Implementation Boundary
+## Implementation Status
 
-This slice is design only. Do not implement the TUI minimal-keystroke flow
-until the app contract exists:
+The backend/app contract now exists behind provider-independent types:
 
 - provider adapter maps Lob fields into provider-independent evidence;
 - app service classifies evidence into `ValidationDecision`;
@@ -409,3 +408,7 @@ until the app contract exists:
 - checkout and fulfillment gates consume approval records;
 - repeated-tab/in-flight/snapshot reuse tests prove no duplicate provider
   calls.
+
+The TUI minimal-keystroke flow remains intentionally out of scope here and
+should consume the app review/continue/reuse contract rather than provider
+payloads or storage records directly.

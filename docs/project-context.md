@@ -779,6 +779,32 @@ Slice A16: provider-independent evidence classifier implementation.
   unknown evidence. No TUI behavior, checkout gate relaxation, fulfillment gate
   relaxation, autocomplete, or provider switch was included.
 
+Slice A17: durable minimal-keystroke address decision contract.
+
+- Added durable `address_validation_approvals` storage so immutable validation
+  evidence/snapshots stay separate from the selected mailing name/address the
+  app is allowed to use for preview, payment audit, and fulfillment.
+- Address validation snapshots now persist provider-independent evidence
+  version/hash, redacted evidence JSON, decision outcome, correction class, and
+  stable reason codes.
+- `AddressValidationService` now exposes recipient/return continue paths that
+  reuse existing approvals or current-input snapshots before making an explicit
+  provider call, and collapses concurrent same-input checks into one provider
+  request.
+- Saved recipients and account return addresses now point at approval evidence
+  and selected-address fingerprints, so reuse is honest and edits clear stale
+  validation metadata. Existing checked metadata from the pre-approval-record
+  shape can be upgraded to approval-backed reuse without calling the provider
+  when the saved address still matches the approved canonical address.
+- Checkout and fulfillment gates now require approval-backed selected-address
+  matches and continue to reject missing, stale, undeliverable,
+  provider-unavailable, and selected-address mismatch states.
+- Tests cover memory/Postgres approval parity, unapproved approval rejection,
+  repeated-tab/in-flight reuse, saved-recipient reuse, return-address reuse,
+  provider-unavailable gates, and selected-address mismatch without repeat
+  provider calls. No TUI behavior, autocomplete, provider switch, live sends, or
+  fulfillment gate relaxation was included.
+
 Slice F-live-readiness-audit: recipient canonicalization review.
 
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against

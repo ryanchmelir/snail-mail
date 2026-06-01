@@ -8,9 +8,14 @@ import (
 )
 
 type AddressValidationID string
+type AddressValidationApprovalID string
 type AddressValidationPurpose string
 type AddressValidationStatus string
 type AddressValidationCorrection string
+type AddressValidationDecisionOutcome string
+type AddressValidationCorrectionClass string
+type AddressValidationApprovalKind string
+type AddressValidationSelectedAddressSource string
 
 type AddressValidationUsageFilter struct {
 	Since    time.Time
@@ -53,26 +58,81 @@ const (
 	AddressCorrectionUnknown         AddressValidationCorrection = "unknown"
 )
 
+const (
+	AddressValidationDecisionAutoContinue             AddressValidationDecisionOutcome = "auto_continue"
+	AddressValidationDecisionNeedsUserChoice          AddressValidationDecisionOutcome = "needs_user_choice"
+	AddressValidationDecisionBlockUndeliverable       AddressValidationDecisionOutcome = "block_undeliverable"
+	AddressValidationDecisionBlockProviderUnavailable AddressValidationDecisionOutcome = "block_provider_unavailable"
+)
+
+const (
+	AddressValidationCorrectionClassNone                AddressValidationCorrectionClass = "none"
+	AddressValidationCorrectionClassSafeStandardization AddressValidationCorrectionClass = "safe_standardization"
+	AddressValidationCorrectionClassMaterialCorrection  AddressValidationCorrectionClass = "material_correction"
+	AddressValidationCorrectionClassMaterialRisk        AddressValidationCorrectionClass = "material_risk"
+	AddressValidationCorrectionClassUndeliverable       AddressValidationCorrectionClass = "undeliverable"
+	AddressValidationCorrectionClassProviderUnavailable AddressValidationCorrectionClass = "provider_unavailable"
+)
+
+const (
+	AddressValidationApprovalAutoEntered      AddressValidationApprovalKind = "auto_entered"
+	AddressValidationApprovalAutoStandardized AddressValidationApprovalKind = "auto_standardized"
+	AddressValidationApprovalUserSelected     AddressValidationApprovalKind = "user_selected_provider"
+	AddressValidationApprovalUserKeptEntered  AddressValidationApprovalKind = "user_kept_entered"
+	AddressValidationApprovalBlocked          AddressValidationApprovalKind = "blocked"
+)
+
+const (
+	AddressValidationSelectedAddressEntered            AddressValidationSelectedAddressSource = "entered"
+	AddressValidationSelectedAddressProviderNormalized AddressValidationSelectedAddressSource = "provider_normalized"
+	AddressValidationSelectedAddressUserEdited         AddressValidationSelectedAddressSource = "user_edited"
+)
+
 type AddressValidation struct {
-	ID                  AddressValidationID
-	UserID              UserID
-	Purpose             AddressValidationPurpose
-	InputName           string
-	InputAddress        Address
-	NormalizedName      string
-	NormalizedAddress   Address
-	Country             string
-	Status              AddressValidationStatus
-	Deliverability      string
-	CorrectionRequired  AddressValidationCorrection
-	Approved            bool
-	Provider            string
-	ProviderReferenceID string
-	ProviderRawStatus   string
-	ConfidenceScore     float64
-	CreatedAt           time.Time
-	UpdatedAt           time.Time
-	ApprovedAt          *time.Time
+	ID                   AddressValidationID
+	UserID               UserID
+	Purpose              AddressValidationPurpose
+	InputName            string
+	InputAddress         Address
+	NormalizedName       string
+	NormalizedAddress    Address
+	Country              string
+	Status               AddressValidationStatus
+	Deliverability       string
+	CorrectionRequired   AddressValidationCorrection
+	Approved             bool
+	Provider             string
+	ProviderReferenceID  string
+	ProviderRawStatus    string
+	ConfidenceScore      float64
+	EvidenceVersion      string
+	ProviderEvidenceJSON string
+	EvidenceHash         string
+	DecisionOutcome      AddressValidationDecisionOutcome
+	CorrectionClass      AddressValidationCorrectionClass
+	DecisionReasonCodes  []string
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+	ApprovedAt           *time.Time
+}
+
+type AddressValidationApproval struct {
+	ID                         AddressValidationApprovalID
+	ValidationID               AddressValidationID
+	UserID                     UserID
+	Purpose                    AddressValidationPurpose
+	DecisionOutcome            AddressValidationDecisionOutcome
+	CorrectionClass            AddressValidationCorrectionClass
+	ApprovalKind               AddressValidationApprovalKind
+	SelectedName               string
+	SelectedAddress            Address
+	SelectedCountry            string
+	SelectedAddressFingerprint string
+	SelectedAddressSource      AddressValidationSelectedAddressSource
+	ReasonCodes                []string
+	EvidenceVersion            string
+	EvidenceHash               string
+	CreatedAt                  time.Time
 }
 
 func NewAddressValidation(userID UserID, purpose AddressValidationPurpose, inputName string, inputAddress Address) AddressValidation {
@@ -93,7 +153,23 @@ func (v AddressValidation) Valid() bool {
 		!v.InputAddress.Empty() &&
 		v.Status.Valid() &&
 		v.CorrectionRequired.Valid() &&
-		strings.TrimSpace(v.Provider) != ""
+		strings.TrimSpace(v.Provider) != "" &&
+		v.DecisionOutcome.ValidOrEmpty() &&
+		v.CorrectionClass.ValidOrEmpty()
+}
+
+func (a AddressValidationApproval) Valid() bool {
+	return a.ValidationID != "" &&
+		a.UserID != "" &&
+		a.Purpose.Valid() &&
+		a.DecisionOutcome.Valid() &&
+		a.CorrectionClass.Valid() &&
+		a.ApprovalKind.Valid() &&
+		strings.TrimSpace(a.SelectedName) != "" &&
+		!a.SelectedAddress.Empty() &&
+		strings.TrimSpace(a.SelectedCountry) != "" &&
+		a.SelectedAddressSource.Valid() &&
+		strings.TrimSpace(a.SelectedAddressFingerprint) == AddressValidationFingerprint(a.UserID, a.Purpose, a.SelectedName, a.SelectedAddress, a.SelectedCountry)
 }
 
 func (p AddressValidationPurpose) Valid() bool {
@@ -129,6 +205,64 @@ func (c AddressValidationCorrection) Valid() bool {
 		AddressCorrectionUnnecessaryUnit,
 		AddressCorrectionStandardized,
 		AddressCorrectionUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+func (o AddressValidationDecisionOutcome) Valid() bool {
+	switch o {
+	case AddressValidationDecisionAutoContinue,
+		AddressValidationDecisionNeedsUserChoice,
+		AddressValidationDecisionBlockUndeliverable,
+		AddressValidationDecisionBlockProviderUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+func (o AddressValidationDecisionOutcome) ValidOrEmpty() bool {
+	return o == "" || o.Valid()
+}
+
+func (c AddressValidationCorrectionClass) Valid() bool {
+	switch c {
+	case AddressValidationCorrectionClassNone,
+		AddressValidationCorrectionClassSafeStandardization,
+		AddressValidationCorrectionClassMaterialCorrection,
+		AddressValidationCorrectionClassMaterialRisk,
+		AddressValidationCorrectionClassUndeliverable,
+		AddressValidationCorrectionClassProviderUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+func (c AddressValidationCorrectionClass) ValidOrEmpty() bool {
+	return c == "" || c.Valid()
+}
+
+func (k AddressValidationApprovalKind) Valid() bool {
+	switch k {
+	case AddressValidationApprovalAutoEntered,
+		AddressValidationApprovalAutoStandardized,
+		AddressValidationApprovalUserSelected,
+		AddressValidationApprovalUserKeptEntered,
+		AddressValidationApprovalBlocked:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s AddressValidationSelectedAddressSource) Valid() bool {
+	switch s {
+	case AddressValidationSelectedAddressEntered,
+		AddressValidationSelectedAddressProviderNormalized,
+		AddressValidationSelectedAddressUserEdited:
 		return true
 	default:
 		return false

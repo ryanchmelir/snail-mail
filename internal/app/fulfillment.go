@@ -164,7 +164,9 @@ type fulfillmentReturnAddress struct {
 	name         string
 	address      domain.Address
 	country      string
+	approvalID   domain.AddressValidationApprovalID
 	validationID domain.AddressValidationID
+	fingerprint  string
 }
 
 func NewFulfillmentService(store storage.Store, provider FulfillmentProvider) *FulfillmentService {
@@ -482,6 +484,8 @@ func (s *FulfillmentService) queuePaidOrderIssues(ctx context.Context, result Fu
 		add("return_address_missing")
 	} else if returnAddress.validationID == "" {
 		add("return_validation_missing")
+	} else if returnAddress.approvalID == "" {
+		add("return_validation_stale")
 	} else {
 		input := AddressValidationInput{
 			UserID:  result.Order.UserID,
@@ -892,6 +896,14 @@ func (s *FulfillmentService) requireReturnAddressValidation(ctx context.Context,
 		Country: returnAddress.country,
 	}
 	if returnAddress.validationID != "" {
+		if returnAddress.approvalID == "" {
+			return fulfillmentReturnAddress{}, AddressValidationGateError{
+				Purpose:      domain.AddressValidationPurposeReturn,
+				Reason:       AddressValidationGateStale,
+				ValidationID: returnAddress.validationID,
+				ApprovalID:   returnAddress.approvalID,
+			}
+		}
 		if _, err := s.addressValidation.CheckAndRequireApprovedAddressValidation(ctx, input, returnAddress.validationID); err != nil {
 			return fulfillmentReturnAddress{}, err
 		}
@@ -911,7 +923,9 @@ func (s *FulfillmentService) returnAddressForUser(ctx context.Context, userID do
 				name:         address.Name,
 				address:      address.Address,
 				country:      address.Country,
+				approvalID:   address.AddressValidationApprovalID,
 				validationID: address.AddressValidationID,
+				fingerprint:  address.AddressValidationFingerprint,
 			}, nil
 		}
 		if err != nil && !errors.Is(err, storage.ErrNotFound) {

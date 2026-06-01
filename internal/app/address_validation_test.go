@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -439,6 +440,306 @@ func TestAddressValidationServiceProviderErrorOverridesDeliverableResult(t *test
 	}
 }
 
+func TestAddressValidationContinueAutoApprovesAndReusesWithoutDuplicateProviderCalls(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	provider := &countingContinueAddressProvider{delegate: validationprovider.NewFakeProvider()}
+	service := NewAddressValidationService(store, provider)
+	input := AddressValidationInput{
+		UserID:  user.ID,
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    "Grace Hopper",
+		Address: domain.NewAddress("123 Deliverable St\nArlington, VA 22201"),
+		Country: "US",
+	}
+
+	review, err := service.ContinueAddress(ctx, input)
+	if err != nil {
+		t.Fatalf("continue address: %v", err)
+	}
+	if !review.CanUseForMail || review.ApprovalID == "" || review.ValidationID == "" {
+		t.Fatalf("continue review = %#v, want ready approval", review)
+	}
+	if review.CanonicalAddress.String() != input.Address.String() {
+		t.Fatalf("auto selected address = %q, want entered %q", review.CanonicalAddress.String(), input.Address.String())
+	}
+	if provider.Count() != 1 {
+		t.Fatalf("provider calls = %d, want 1", provider.Count())
+	}
+
+	again, err := service.ContinueAddress(ctx, input)
+	if err != nil {
+		t.Fatalf("continue address again: %v", err)
+	}
+	if !again.CanUseForMail || again.ApprovalID != review.ApprovalID || provider.Count() != 1 {
+		t.Fatalf("second review = %#v provider calls=%d, want reuse", again, provider.Count())
+	}
+}
+
+func TestAddressValidationContinueSharesInflightProviderCall(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	provider := &countingContinueAddressProvider{
+		delegate: validationprovider.NewFakeProvider(),
+		wait:     make(chan struct{}),
+	}
+	service := NewAddressValidationService(store, provider)
+	input := AddressValidationInput{
+		UserID:  user.ID,
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    "Grace Hopper",
+		Address: domain.NewAddress("123 Deliverable St\nArlington, VA 22201"),
+		Country: "US",
+	}
+
+	type result struct {
+		review AddressValidationReview
+		err    error
+	}
+	results := make(chan result, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			review, err := service.ContinueAddress(ctx, input)
+			results <- result{review: review, err: err}
+		}()
+	}
+	provider.WaitForCall(t)
+	close(provider.wait)
+
+	first := <-results
+	second := <-results
+	if first.err != nil || second.err != nil {
+		t.Fatalf("continue errors = %v / %v", first.err, second.err)
+	}
+	if !first.review.CanUseForMail || !second.review.CanUseForMail || first.review.ApprovalID != second.review.ApprovalID {
+		t.Fatalf("reviews = %#v / %#v, want shared approval", first.review, second.review)
+	}
+	if provider.Count() != 1 {
+		t.Fatalf("provider calls = %d, want 1", provider.Count())
+	}
+}
+
+func TestSavedRecipientReviewUsesApprovalWithoutProviderCall(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	provider := &countingContinueAddressProvider{delegate: validationprovider.NewFakeProvider()}
+	validationService := NewAddressValidationService(store, provider)
+	contacts := NewContactService(store)
+	input := AddressValidationInput{
+		UserID:  user.ID,
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    "Grace Hopper",
+		Address: domain.NewAddress("123 Deliverable St\nArlington, VA 22201"),
+		Country: "US",
+	}
+	review, err := validationService.ContinueAddress(ctx, input)
+	if err != nil {
+		t.Fatalf("continue address: %v", err)
+	}
+	contact, err := contacts.SaveContact(ctx, user.ID, "", ContactInput{
+		Name:                review.CanonicalName,
+		Address:             review.CanonicalAddress.String(),
+		AddressValidationID: review.ValidationID,
+	})
+	if err != nil {
+		t.Fatalf("save checked contact: %v", err)
+	}
+	before := provider.Count()
+	review, err = validationService.ReviewSavedRecipientValidation(ctx, contact)
+	if err != nil {
+		t.Fatalf("review saved recipient: %v", err)
+	}
+	if !review.CanUseForMail || review.ApprovalID == "" {
+		t.Fatalf("saved recipient review = %#v, want checked", review)
+	}
+	if provider.Count() != before {
+		t.Fatalf("provider calls = %d, want unchanged %d", provider.Count(), before)
+	}
+}
+
+func TestSavedRecipientReviewUpgradesLegacyValidationMetadataWithoutProviderCall(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	provider := &countingContinueAddressProvider{delegate: validationprovider.NewFakeProvider()}
+	service := NewAddressValidationService(store, provider)
+	validation, err := service.ValidateRecipientAddress(ctx, user.ID, "Grace Hopper", domain.NewAddress("123 Needs-Correction St\nArlington, VA 22201"), "US")
+	if err != nil {
+		t.Fatalf("validate recipient: %v", err)
+	}
+	validation, err = store.ApproveAddressValidation(ctx, validation.ID)
+	if err != nil {
+		t.Fatalf("legacy approve recipient snapshot: %v", err)
+	}
+	checkedAt := validation.UpdatedAt
+	if validation.ApprovedAt != nil {
+		checkedAt = *validation.ApprovedAt
+	}
+	legacy := domain.NewContact(user.ID, validation.NormalizedName, validation.NormalizedAddress)
+	legacy.AddressValidationID = validation.ID
+	legacy.AddressValidationCheckedAt = &checkedAt
+	legacy.AddressValidationFingerprint = legacy.RecipientAddressValidationFingerprint()
+	legacy, err = store.SaveContact(ctx, legacy)
+	if err != nil {
+		t.Fatalf("save legacy checked contact: %v", err)
+	}
+	before := provider.Count()
+
+	review, err := service.ReviewSavedRecipientValidation(ctx, legacy)
+	if err != nil {
+		t.Fatalf("review legacy saved recipient: %v", err)
+	}
+	if !review.CanUseForMail || review.ApprovalID == "" {
+		t.Fatalf("legacy saved recipient review = %#v, want approval-backed reuse", review)
+	}
+	if provider.Count() != before {
+		t.Fatalf("provider calls = %d, want unchanged %d", provider.Count(), before)
+	}
+	upgraded, err := store.GetContact(ctx, legacy.ID)
+	if err != nil {
+		t.Fatalf("get upgraded contact: %v", err)
+	}
+	if upgraded.AddressValidationApprovalID != review.ApprovalID || !upgraded.HasReusableRecipientAddressValidation() {
+		t.Fatalf("upgraded contact = %#v, want reusable approval metadata", upgraded)
+	}
+}
+
+func TestReturnAddressContinueUsesApprovalWithoutDuplicateProviderCalls(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	provider := &countingContinueAddressProvider{delegate: validationprovider.NewFakeProvider()}
+	validationService := NewAddressValidationService(store, provider)
+	input := AddressValidationInput{
+		UserID:  user.ID,
+		Purpose: domain.AddressValidationPurposeReturn,
+		Name:    "Ada Lovelace",
+		Address: domain.NewAddress("987 Deliverable Rd\nArlington, VA 22201"),
+		Country: "US",
+	}
+
+	first, err := validationService.ContinueReturnAddress(ctx, user.ID, input.Name, input.Address, input.Country)
+	if err != nil {
+		t.Fatalf("continue return address: %v", err)
+	}
+	second, err := validationService.ContinueReturnAddress(ctx, user.ID, input.Name, input.Address, input.Country)
+	if err != nil {
+		t.Fatalf("continue return address again: %v", err)
+	}
+	if !first.CanUseForMail || !second.CanUseForMail || first.ApprovalID != second.ApprovalID {
+		t.Fatalf("return reviews = %#v / %#v, want approval reuse", first, second)
+	}
+	if provider.Count() != 1 {
+		t.Fatalf("provider calls = %d, want 1", provider.Count())
+	}
+}
+
+func TestAddressValidationContinueReusesBlockedSnapshotsWithoutProviderRetry(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	provider := &countingContinueAddressProvider{delegate: validationprovider.NewFakeProvider()}
+	service := NewAddressValidationService(store, provider)
+	input := AddressValidationInput{
+		UserID:  user.ID,
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    "Grace Hopper",
+		Address: domain.NewAddress("123 Provider-Error St\nArlington, VA 22201"),
+		Country: "US",
+	}
+	review, err := service.ContinueAddress(ctx, input)
+	if err != nil {
+		t.Fatalf("continue provider-error address: %v", err)
+	}
+	if review.State != AddressValidationReviewBlocked || review.Reason != AddressValidationGateProviderUnavailable {
+		t.Fatalf("blocked review = %#v", review)
+	}
+	again, err := service.ContinueAddress(ctx, input)
+	if err != nil {
+		t.Fatalf("continue provider-error address again: %v", err)
+	}
+	if again.Reason != AddressValidationGateProviderUnavailable || provider.Count() != 1 {
+		t.Fatalf("second blocked review = %#v provider calls=%d, want snapshot reuse", again, provider.Count())
+	}
+}
+
+func TestAddressValidationContinueRejectsSelectedAddressMismatchWithoutProviderRetry(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	provider := &countingContinueAddressProvider{delegate: validationprovider.NewFakeProvider()}
+	service := NewAddressValidationService(store, provider)
+	input := AddressValidationInput{
+		UserID:  user.ID,
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    "Grace Hopper",
+		Address: domain.NewAddress("123 Needs-Correction St\nArlington, VA 22201"),
+		Country: "US",
+	}
+	review, err := service.ContinueAddress(ctx, input)
+	if err != nil {
+		t.Fatalf("continue needs-correction address: %v", err)
+	}
+	if review.State != AddressValidationReviewNeedsReview || review.PrimaryAction != AddressValidationActionApprove {
+		t.Fatalf("needs-correction review = %#v, want user choice", review)
+	}
+	if _, err := service.ApproveAddressValidationForReview(ctx, user.ID, review.ValidationID); err != nil {
+		t.Fatalf("approve suggested correction: %v", err)
+	}
+	if provider.Count() != 1 {
+		t.Fatalf("provider calls after approval = %d, want 1", provider.Count())
+	}
+
+	originalAgain, err := service.ContinueAddress(ctx, input)
+	if err != nil {
+		t.Fatalf("continue original after corrected approval: %v", err)
+	}
+	if originalAgain.State != AddressValidationReviewNeedsValidate || originalAgain.Reason != AddressValidationGateStale {
+		t.Fatalf("original review after corrected approval = %#v, want stale", originalAgain)
+	}
+	if provider.Count() != 1 {
+		t.Fatalf("provider calls after stale reuse = %d, want 1", provider.Count())
+	}
+
+	canonicalInput := input
+	canonicalInput.Name = originalAgain.CanonicalName
+	canonicalInput.Address = originalAgain.CanonicalAddress
+	canonical, err := service.ContinueAddress(ctx, canonicalInput)
+	if err != nil {
+		t.Fatalf("continue canonical after corrected approval: %v", err)
+	}
+	if !canonical.CanUseForMail || canonical.ApprovalID != originalAgain.ApprovalID {
+		t.Fatalf("canonical review = %#v, want approved selected address", canonical)
+	}
+	if provider.Count() != 1 {
+		t.Fatalf("provider calls after canonical reuse = %d, want 1", provider.Count())
+	}
+}
+
 func TestAddressValidationUsageReportSummarizesSnapshots(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
@@ -529,4 +830,66 @@ func (failingDeliverableAddressProvider) ValidateAddress(context.Context, valida
 		Status:             domain.AddressValidationDeliverable,
 		CorrectionRequired: domain.AddressCorrectionNone,
 	}, errors.New("address validation provider unavailable")
+}
+
+type countingContinueAddressProvider struct {
+	delegate validationprovider.AddressValidationProvider
+	wait     chan struct{}
+	entered  chan struct{}
+	once     sync.Once
+	mu       sync.Mutex
+	calls    int
+}
+
+func (p *countingContinueAddressProvider) ProviderName() string {
+	if p.delegate == nil {
+		return "counting"
+	}
+	return p.delegate.ProviderName()
+}
+
+func (p *countingContinueAddressProvider) ValidateAddress(ctx context.Context, request validationprovider.ValidationRequest) (validationprovider.ValidationResult, error) {
+	p.mu.Lock()
+	p.calls++
+	p.mu.Unlock()
+	p.once.Do(func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if p.entered == nil {
+			p.entered = make(chan struct{})
+		}
+		close(p.entered)
+	})
+	if p.wait != nil {
+		select {
+		case <-p.wait:
+		case <-ctx.Done():
+			return validationprovider.ValidationResult{}, ctx.Err()
+		}
+	}
+	if p.delegate == nil {
+		return validationprovider.ValidationResult{}, validationprovider.ErrProviderUnavailable
+	}
+	return p.delegate.ValidateAddress(ctx, request)
+}
+
+func (p *countingContinueAddressProvider) Count() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.calls
+}
+
+func (p *countingContinueAddressProvider) WaitForCall(t *testing.T) {
+	t.Helper()
+	p.mu.Lock()
+	if p.entered == nil {
+		p.entered = make(chan struct{})
+	}
+	entered := p.entered
+	p.mu.Unlock()
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("provider was not called")
+	}
 }

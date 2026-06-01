@@ -182,6 +182,21 @@ func TestFulfillmentServiceRejectsUndeliverableRecipientBeforeQueue(t *testing.T
 	assertAddressGateError(t, err, AddressValidationGateUndeliverable)
 }
 
+func TestFulfillmentServiceRejectsProviderUnavailableRecipientBeforeQueue(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createPaidFulfillmentFixtureWithAddress(t, store, domain.NewAddress("123 Provider-Error St\nArlington, VA 22201"))
+	validationService := NewAddressValidationService(store, nil)
+	service := NewFulfillmentService(store, NewFakeFulfillmentProvider()).
+		WithAddressValidationService(validationService)
+
+	if _, err := validationService.ValidateRecipientAddress(ctx, fixture.user.ID, fixture.letter.ToName, fixture.letter.ToAddress, "US"); err != nil {
+		t.Fatalf("validate recipient: %v", err)
+	}
+	_, err := service.QueuePaidLetter(ctx, fixture.letter.ID)
+	assertAddressGateError(t, err, AddressValidationGateProviderUnavailable)
+}
+
 func TestFulfillmentServiceRejectsMismatchedRecipientValidationID(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
@@ -380,6 +395,7 @@ func TestFulfillmentServiceRejectsStaleAccountReturnAddressValidationID(t *testi
 	}
 	stale := review.ReturnAddress
 	stale.Address = domain.NewAddress("2 NEEDS-CORRECTION WAY\nNEW YORK, NY 10001")
+	stale.AddressValidationFingerprint = stale.ReturnAddressValidationFingerprint()
 	if _, err := store.SaveReturnAddress(ctx, stale); err != nil {
 		t.Fatalf("save stale return address: %v", err)
 	}
@@ -989,8 +1005,12 @@ func createPaidOrderFulfillmentFixture(t *testing.T, store storage.Store, paymen
 	recipientValidation := approveFulfillmentAddressValidation(t, validationService, user.ID, domain.AddressValidationPurposeRecipient, "Grace", address)
 	returnAddress := domain.NewAddress("987 RETURN RD\nARLINGTON, VA 22201")
 	returnValidation := approveFulfillmentAddressValidation(t, validationService, user.ID, domain.AddressValidationPurposeReturn, "Ada", returnAddress)
+	returnApproval, err := store.GetAddressValidationApprovalByValidation(ctx, returnValidation.ID)
+	if err != nil {
+		t.Fatalf("get return approval: %v", err)
+	}
 	storedReturn := domain.NewReturnAddress(user.ID, "Ada", returnAddress, "US")
-	storedReturn.AddressValidationID = returnValidation.ID
+	storedReturn.ApplyReturnAddressValidationApproval(returnApproval.ID, returnValidation.ID)
 	if _, err := store.SaveReturnAddress(ctx, storedReturn); err != nil {
 		t.Fatalf("save return address: %v", err)
 	}

@@ -23,12 +23,13 @@ type Store struct {
 var _ storage.Store = (*Store)(nil)
 
 const (
-	addressValidationSelectColumns     = "id, user_id, purpose, input_name, input_address_lines, normalized_name, normalized_address_lines, country, status, deliverability, correction_required, approved, provider, provider_reference_id, provider_raw_status, confidence_score, created_at, updated_at, approved_at"
-	fulfillmentSubmissionSelectColumns = "id, user_id, letter_id, rendered_artifact_id, payment_intent_id, idempotency_key, provider, provider_submission_id, status, failure_code, failure_message, attempt_count, created_at, updated_at, last_attempt_at, next_attempt_at, lease_owner, lease_expires_at, submitted_at, accepted_at, mailed_at, cancelled_at"
-	fulfillmentSubmissionReturnColumns = "f.id, f.user_id, f.letter_id, f.rendered_artifact_id, f.payment_intent_id, f.idempotency_key, f.provider, f.provider_submission_id, f.status, f.failure_code, f.failure_message, f.attempt_count, f.created_at, f.updated_at, f.last_attempt_at, f.next_attempt_at, f.lease_owner, f.lease_expires_at, f.submitted_at, f.accepted_at, f.mailed_at, f.cancelled_at"
-	mailOrderSelectColumns             = "id, user_id, letter_id, rendered_artifact_id, idempotency_key, status, currency, amount_cents, artifact_hash, page_count, receipt_email, return_name, return_address_lines, recipient_address_validation_id, current_attempt_id, paid_attempt_id, created_at, updated_at, paid_at, cancelled_at, refunded_at"
-	paymentAttemptSelectColumns        = "id, order_id, user_id, attempt_number, retry_of_attempt_id, superseded_by_attempt_id, idempotency_key, provider, provider_intent_id, provider_checkout_session_id, provider_payment_intent_id, checkout_url, status, currency, amount_cents, provider_status, failure_code, failure_message, expires_at, created_at, updated_at, processing_at, paid_at, failed_at, cancelled_at, expired_at, superseded_at"
-	returnAddressSelectColumns         = "id, user_id, name, address_lines, country, receipt_email, address_validation_id, created_at, updated_at"
+	addressValidationSelectColumns         = "id, user_id, purpose, input_name, input_address_lines, normalized_name, normalized_address_lines, country, status, deliverability, correction_required, approved, provider, provider_reference_id, provider_raw_status, confidence_score, evidence_version, provider_evidence_json, evidence_hash, decision_outcome, correction_class, decision_reasons_json, created_at, updated_at, approved_at"
+	addressValidationApprovalSelectColumns = "id, validation_id, user_id, purpose, decision_outcome, correction_class, approval_kind, selected_name, selected_address_lines, selected_country, selected_address_fingerprint, selected_address_source, reason_codes_json, evidence_version, evidence_hash, created_at"
+	fulfillmentSubmissionSelectColumns     = "id, user_id, letter_id, rendered_artifact_id, payment_intent_id, idempotency_key, provider, provider_submission_id, status, failure_code, failure_message, attempt_count, created_at, updated_at, last_attempt_at, next_attempt_at, lease_owner, lease_expires_at, submitted_at, accepted_at, mailed_at, cancelled_at"
+	fulfillmentSubmissionReturnColumns     = "f.id, f.user_id, f.letter_id, f.rendered_artifact_id, f.payment_intent_id, f.idempotency_key, f.provider, f.provider_submission_id, f.status, f.failure_code, f.failure_message, f.attempt_count, f.created_at, f.updated_at, f.last_attempt_at, f.next_attempt_at, f.lease_owner, f.lease_expires_at, f.submitted_at, f.accepted_at, f.mailed_at, f.cancelled_at"
+	mailOrderSelectColumns                 = "id, user_id, letter_id, rendered_artifact_id, idempotency_key, status, currency, amount_cents, artifact_hash, page_count, receipt_email, return_name, return_address_lines, recipient_address_validation_id, current_attempt_id, paid_attempt_id, created_at, updated_at, paid_at, cancelled_at, refunded_at"
+	paymentAttemptSelectColumns            = "id, order_id, user_id, attempt_number, retry_of_attempt_id, superseded_by_attempt_id, idempotency_key, provider, provider_intent_id, provider_checkout_session_id, provider_payment_intent_id, checkout_url, status, currency, amount_cents, provider_status, failure_code, failure_message, expires_at, created_at, updated_at, processing_at, paid_at, failed_at, cancelled_at, expired_at, superseded_at"
+	returnAddressSelectColumns             = "id, user_id, name, address_lines, country, receipt_email, address_validation_approval_id, address_validation_id, address_validation_fingerprint, created_at, updated_at"
 )
 
 func NewStore(db *sql.DB) *Store {
@@ -385,19 +386,20 @@ func (s *Store) SaveContact(ctx context.Context, contact domain.Contact) (domain
 
 	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO contacts (
-			id, user_id, name, address, address_validation_id,
+			id, user_id, name, address, address_validation_approval_id, address_validation_id,
 			address_validation_checked_at, address_validation_fingerprint,
 			created_at, updated_at
 		)
-		VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9)
+		VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10)
 		ON CONFLICT (id) DO UPDATE SET
 			name = EXCLUDED.name,
 			address = EXCLUDED.address,
+			address_validation_approval_id = EXCLUDED.address_validation_approval_id,
 			address_validation_id = EXCLUDED.address_validation_id,
 			address_validation_checked_at = EXCLUDED.address_validation_checked_at,
 			address_validation_fingerprint = EXCLUDED.address_validation_fingerprint,
 			updated_at = EXCLUDED.updated_at
-	`, contact.ID, contact.UserID, contact.Name, addressLines, nullableString(contact.AddressValidationID),
+	`, contact.ID, contact.UserID, contact.Name, addressLines, nullableString(contact.AddressValidationApprovalID), nullableString(contact.AddressValidationID),
 		checkedAt, contact.AddressValidationFingerprint, contact.CreatedAt, contact.UpdatedAt)
 	if err != nil {
 		if isConstraintError(err) {
@@ -412,11 +414,12 @@ func (s *Store) GetContact(ctx context.Context, id domain.ContactID) (domain.Con
 	var (
 		contact      domain.Contact
 		addressJSON  []byte
+		approvalID   sql.NullString
 		validationID sql.NullString
 		checkedAt    sql.NullTime
 	)
 	err := s.db.QueryRowContext(ctx, `
-		SELECT id, user_id, name, address, address_validation_id, address_validation_checked_at, address_validation_fingerprint, created_at, updated_at
+		SELECT id, user_id, name, address, address_validation_approval_id, address_validation_id, address_validation_checked_at, address_validation_fingerprint, created_at, updated_at
 		FROM contacts
 		WHERE id = $1
 	`, id).Scan(
@@ -424,6 +427,7 @@ func (s *Store) GetContact(ctx context.Context, id domain.ContactID) (domain.Con
 		&contact.UserID,
 		&contact.Name,
 		&addressJSON,
+		&approvalID,
 		&validationID,
 		&checkedAt,
 		&contact.AddressValidationFingerprint,
@@ -440,6 +444,7 @@ func (s *Store) GetContact(ctx context.Context, id domain.ContactID) (domain.Con
 	if err != nil {
 		return domain.Contact{}, err
 	}
+	contact.AddressValidationApprovalID = domain.AddressValidationApprovalID(approvalID.String)
 	contact.AddressValidationID = domain.AddressValidationID(validationID.String)
 	if checkedAt.Valid {
 		contact.AddressValidationCheckedAt = &checkedAt.Time
@@ -456,7 +461,7 @@ func (s *Store) ListContacts(ctx context.Context, userID domain.UserID) ([]domai
 	}
 
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, user_id, name, address, address_validation_id, address_validation_checked_at, address_validation_fingerprint, created_at, updated_at
+		SELECT id, user_id, name, address, address_validation_approval_id, address_validation_id, address_validation_checked_at, address_validation_fingerprint, created_at, updated_at
 		FROM contacts
 		WHERE user_id = $1
 		ORDER BY lower(name) ASC, id ASC
@@ -471,6 +476,7 @@ func (s *Store) ListContacts(ctx context.Context, userID domain.UserID) ([]domai
 		var contact domain.Contact
 		var (
 			addressJSON  []byte
+			approvalID   sql.NullString
 			validationID sql.NullString
 			checkedAt    sql.NullTime
 		)
@@ -479,6 +485,7 @@ func (s *Store) ListContacts(ctx context.Context, userID domain.UserID) ([]domai
 			&contact.UserID,
 			&contact.Name,
 			&addressJSON,
+			&approvalID,
 			&validationID,
 			&checkedAt,
 			&contact.AddressValidationFingerprint,
@@ -491,6 +498,7 @@ func (s *Store) ListContacts(ctx context.Context, userID domain.UserID) ([]domai
 		if err != nil {
 			return nil, err
 		}
+		contact.AddressValidationApprovalID = domain.AddressValidationApprovalID(approvalID.String)
 		contact.AddressValidationID = domain.AddressValidationID(validationID.String)
 		if checkedAt.Valid {
 			contact.AddressValidationCheckedAt = &checkedAt.Time
@@ -537,16 +545,18 @@ func (s *Store) SaveReturnAddress(ctx context.Context, address domain.ReturnAddr
 	address.UpdatedAt = now
 
 	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO return_addresses (id, user_id, name, address_lines, country, receipt_email, address_validation_id, created_at, updated_at)
-		VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9)
+		INSERT INTO return_addresses (id, user_id, name, address_lines, country, receipt_email, address_validation_approval_id, address_validation_id, address_validation_fingerprint, created_at, updated_at)
+		VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10, $11)
 		ON CONFLICT (user_id) DO UPDATE SET
 			name = EXCLUDED.name,
 			address_lines = EXCLUDED.address_lines,
 			country = EXCLUDED.country,
 			receipt_email = EXCLUDED.receipt_email,
+			address_validation_approval_id = EXCLUDED.address_validation_approval_id,
 			address_validation_id = EXCLUDED.address_validation_id,
+			address_validation_fingerprint = EXCLUDED.address_validation_fingerprint,
 			updated_at = EXCLUDED.updated_at
-	`, address.ID, address.UserID, address.Name, addressLines, address.Country, address.ReceiptEmail, nullableString(address.AddressValidationID), address.CreatedAt, address.UpdatedAt)
+	`, address.ID, address.UserID, address.Name, addressLines, address.Country, address.ReceiptEmail, nullableString(address.AddressValidationApprovalID), nullableString(address.AddressValidationID), address.AddressValidationFingerprint, address.CreatedAt, address.UpdatedAt)
 	if err != nil {
 		if isConstraintError(err) {
 			return domain.ReturnAddress{}, storage.ErrConflict
@@ -580,6 +590,13 @@ func (s *Store) CreateAddressValidation(ctx context.Context, validation domain.A
 	if err != nil {
 		return domain.AddressValidation{}, err
 	}
+	if strings.TrimSpace(validation.ProviderEvidenceJSON) == "" {
+		validation.ProviderEvidenceJSON = "{}"
+	}
+	decisionReasons, err := marshalStringSlice(validation.DecisionReasonCodes)
+	if err != nil {
+		return domain.AddressValidation{}, err
+	}
 
 	now := s.now()
 	if validation.ID == "" {
@@ -599,13 +616,17 @@ func (s *Store) CreateAddressValidation(ctx context.Context, validation domain.A
 			id, user_id, purpose, input_name, input_address_lines, normalized_name,
 			normalized_address_lines, country, status, deliverability,
 			correction_required, approved, provider, provider_reference_id,
-			provider_raw_status, confidence_score, created_at, updated_at, approved_at
+			provider_raw_status, confidence_score, evidence_version, provider_evidence_json,
+			evidence_hash, decision_outcome, correction_class, decision_reasons_json,
+			created_at, updated_at, approved_at
 		)
-		VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+		VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::jsonb, $19, $20, $21, $22::jsonb, $23, $24, $25)
 	`, validation.ID, validation.UserID, validation.Purpose, validation.InputName, inputLines, validation.NormalizedName,
 		normalizedLines, validation.Country, validation.Status, validation.Deliverability, validation.CorrectionRequired,
 		validation.Approved, validation.Provider, validation.ProviderReferenceID, validation.ProviderRawStatus,
-		validation.ConfidenceScore, validation.CreatedAt, validation.UpdatedAt, validation.ApprovedAt)
+		validation.ConfidenceScore, validation.EvidenceVersion, validation.ProviderEvidenceJSON,
+		validation.EvidenceHash, validation.DecisionOutcome, validation.CorrectionClass, decisionReasons,
+		validation.CreatedAt, validation.UpdatedAt, validation.ApprovedAt)
 	if err != nil {
 		if isConstraintError(err) {
 			return domain.AddressValidation{}, storage.ErrConflict
@@ -770,6 +791,108 @@ func (s *Store) ApproveAddressValidation(ctx context.Context, id domain.AddressV
 		return domain.AddressValidation{}, err
 	}
 	return s.GetAddressValidation(ctx, id)
+}
+
+func (s *Store) CreateAddressValidationApproval(ctx context.Context, approval domain.AddressValidationApproval) (domain.AddressValidationApproval, error) {
+	normalizeAddressValidationApproval(&approval)
+	if !approval.Valid() {
+		return domain.AddressValidationApproval{}, storage.ErrInvalidArgument
+	}
+	validation, err := s.GetAddressValidation(ctx, approval.ValidationID)
+	if err != nil {
+		return domain.AddressValidationApproval{}, err
+	}
+	if validation.UserID != approval.UserID || validation.Purpose != approval.Purpose {
+		return domain.AddressValidationApproval{}, storage.ErrConflict
+	}
+	if !validation.Approved || (validation.Status != domain.AddressValidationDeliverable && validation.Status != domain.AddressValidationNeedsCorrection) {
+		return domain.AddressValidationApproval{}, storage.ErrConflict
+	}
+
+	addressLines, err := marshalAddressLines(approval.SelectedAddress)
+	if err != nil {
+		return domain.AddressValidationApproval{}, err
+	}
+	reasonsJSON, err := marshalStringSlice(approval.ReasonCodes)
+	if err != nil {
+		return domain.AddressValidationApproval{}, err
+	}
+	now := s.now()
+	if approval.ID == "" {
+		approval.ID = domain.AddressValidationApprovalID(newID("addrapp"))
+	}
+	approval.CreatedAt = now
+
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO address_validation_approvals (
+			id, validation_id, user_id, purpose, decision_outcome, correction_class,
+			approval_kind, selected_name, selected_address_lines, selected_country,
+			selected_address_fingerprint, selected_address_source, reason_codes_json,
+			evidence_version, evidence_hash, created_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13::jsonb, $14, $15, $16)
+	`, approval.ID, approval.ValidationID, approval.UserID, approval.Purpose, approval.DecisionOutcome,
+		approval.CorrectionClass, approval.ApprovalKind, approval.SelectedName, addressLines,
+		approval.SelectedCountry, approval.SelectedAddressFingerprint, approval.SelectedAddressSource,
+		reasonsJSON, approval.EvidenceVersion, approval.EvidenceHash, approval.CreatedAt)
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.AddressValidationApproval{}, storage.ErrConflict
+		}
+		return domain.AddressValidationApproval{}, err
+	}
+	return approval, nil
+}
+
+func (s *Store) GetAddressValidationApproval(ctx context.Context, id domain.AddressValidationApprovalID) (domain.AddressValidationApproval, error) {
+	if id == "" {
+		return domain.AddressValidationApproval{}, storage.ErrInvalidArgument
+	}
+	return s.getAddressValidationApproval(ctx, "SELECT "+addressValidationApprovalSelectColumns+" FROM address_validation_approvals WHERE id = $1", id)
+}
+
+func (s *Store) GetAddressValidationApprovalByValidation(ctx context.Context, validationID domain.AddressValidationID) (domain.AddressValidationApproval, error) {
+	if validationID == "" {
+		return domain.AddressValidationApproval{}, storage.ErrInvalidArgument
+	}
+	return s.getAddressValidationApproval(ctx, "SELECT "+addressValidationApprovalSelectColumns+" FROM address_validation_approvals WHERE validation_id = $1", validationID)
+}
+
+func (s *Store) ListAddressValidationApprovals(ctx context.Context, userID domain.UserID, purpose domain.AddressValidationPurpose, limit int) ([]domain.AddressValidationApproval, error) {
+	if userID == "" || !purpose.Valid() {
+		return nil, storage.ErrInvalidArgument
+	}
+	if _, err := s.GetUser(ctx, userID); err != nil {
+		return nil, err
+	}
+	if limit <= 0 {
+		limit = 100
+	}
+
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+addressValidationApprovalSelectColumns+`
+		FROM address_validation_approvals
+		WHERE user_id = $1 AND purpose = $2
+		ORDER BY created_at DESC, id DESC
+		LIMIT $3
+	`, userID, purpose, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var approvals []domain.AddressValidationApproval
+	for rows.Next() {
+		approval, err := scanAddressValidationApproval(rows)
+		if err != nil {
+			return nil, err
+		}
+		approvals = append(approvals, approval)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return approvals, nil
 }
 
 func (s *Store) SaveLetter(ctx context.Context, letter domain.Letter) (domain.Letter, error) {
@@ -2503,13 +2626,38 @@ func normalizeAddressValidation(validation *domain.AddressValidation) {
 	validation.Provider = strings.TrimSpace(validation.Provider)
 	validation.ProviderReferenceID = strings.TrimSpace(validation.ProviderReferenceID)
 	validation.ProviderRawStatus = strings.TrimSpace(validation.ProviderRawStatus)
+	validation.EvidenceVersion = strings.TrimSpace(validation.EvidenceVersion)
+	validation.ProviderEvidenceJSON = strings.TrimSpace(validation.ProviderEvidenceJSON)
+	validation.EvidenceHash = strings.TrimSpace(validation.EvidenceHash)
+	validation.DecisionOutcome = domain.AddressValidationDecisionOutcome(strings.TrimSpace(string(validation.DecisionOutcome)))
+	validation.CorrectionClass = domain.AddressValidationCorrectionClass(strings.TrimSpace(string(validation.CorrectionClass)))
+	validation.DecisionReasonCodes = normalizeStringSlice(validation.DecisionReasonCodes)
 	if validation.Country == "" {
 		validation.Country = "US"
 	}
 }
 
+func normalizeAddressValidationApproval(approval *domain.AddressValidationApproval) {
+	approval.ID = domain.AddressValidationApprovalID(strings.TrimSpace(string(approval.ID)))
+	approval.ValidationID = domain.AddressValidationID(strings.TrimSpace(string(approval.ValidationID)))
+	approval.DecisionOutcome = domain.AddressValidationDecisionOutcome(strings.TrimSpace(string(approval.DecisionOutcome)))
+	approval.CorrectionClass = domain.AddressValidationCorrectionClass(strings.TrimSpace(string(approval.CorrectionClass)))
+	approval.ApprovalKind = domain.AddressValidationApprovalKind(strings.TrimSpace(string(approval.ApprovalKind)))
+	approval.SelectedName = strings.TrimSpace(approval.SelectedName)
+	approval.SelectedCountry = strings.ToUpper(strings.TrimSpace(approval.SelectedCountry))
+	if approval.SelectedCountry == "" {
+		approval.SelectedCountry = "US"
+	}
+	approval.SelectedAddressFingerprint = strings.TrimSpace(approval.SelectedAddressFingerprint)
+	approval.SelectedAddressSource = domain.AddressValidationSelectedAddressSource(strings.TrimSpace(string(approval.SelectedAddressSource)))
+	approval.ReasonCodes = normalizeStringSlice(approval.ReasonCodes)
+	approval.EvidenceVersion = strings.TrimSpace(approval.EvidenceVersion)
+	approval.EvidenceHash = strings.TrimSpace(approval.EvidenceHash)
+}
+
 func normalizeContact(contact *domain.Contact) {
 	contact.Name = strings.TrimSpace(contact.Name)
+	contact.AddressValidationApprovalID = domain.AddressValidationApprovalID(strings.TrimSpace(string(contact.AddressValidationApprovalID)))
 	contact.AddressValidationID = domain.AddressValidationID(strings.TrimSpace(string(contact.AddressValidationID)))
 	contact.AddressValidationFingerprint = strings.TrimSpace(contact.AddressValidationFingerprint)
 	if contact.AddressValidationCheckedAt != nil {
@@ -2522,10 +2670,26 @@ func normalizeReturnAddress(address *domain.ReturnAddress) {
 	address.Name = strings.TrimSpace(address.Name)
 	address.Country = strings.ToUpper(strings.TrimSpace(address.Country))
 	address.ReceiptEmail = strings.TrimSpace(address.ReceiptEmail)
+	address.AddressValidationApprovalID = domain.AddressValidationApprovalID(strings.TrimSpace(string(address.AddressValidationApprovalID)))
 	address.AddressValidationID = domain.AddressValidationID(strings.TrimSpace(string(address.AddressValidationID)))
+	address.AddressValidationFingerprint = strings.TrimSpace(address.AddressValidationFingerprint)
 	if address.Country == "" {
 		address.Country = "US"
 	}
+}
+
+func normalizeStringSlice(values []string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	normalized := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value != "" {
+			normalized = append(normalized, value)
+		}
+	}
+	return normalized
 }
 
 type rowScanner interface {
@@ -2547,6 +2711,7 @@ func scanReturnAddress(scanner rowScanner) (domain.ReturnAddress, error) {
 	var (
 		address      domain.ReturnAddress
 		addressLines []byte
+		approvalID   sql.NullString
 		validationID sql.NullString
 	)
 	err := scanner.Scan(
@@ -2556,7 +2721,9 @@ func scanReturnAddress(scanner rowScanner) (domain.ReturnAddress, error) {
 		&addressLines,
 		&address.Country,
 		&address.ReceiptEmail,
+		&approvalID,
 		&validationID,
+		&address.AddressValidationFingerprint,
 		&address.CreatedAt,
 		&address.UpdatedAt,
 	)
@@ -2568,6 +2735,7 @@ func scanReturnAddress(scanner rowScanner) (domain.ReturnAddress, error) {
 		return domain.ReturnAddress{}, err
 	}
 	address.Address = postalAddress
+	address.AddressValidationApprovalID = domain.AddressValidationApprovalID(approvalID.String)
 	address.AddressValidationID = domain.AddressValidationID(validationID.String)
 	return address, nil
 }
@@ -2588,6 +2756,8 @@ func scanAddressValidation(scanner rowScanner) (domain.AddressValidation, error)
 		validation      domain.AddressValidation
 		inputLines      []byte
 		normalizedLines []byte
+		evidenceJSON    []byte
+		reasonsJSON     []byte
 		approvedAt      sql.NullTime
 	)
 	err := scanner.Scan(
@@ -2607,6 +2777,12 @@ func scanAddressValidation(scanner rowScanner) (domain.AddressValidation, error)
 		&validation.ProviderReferenceID,
 		&validation.ProviderRawStatus,
 		&validation.ConfidenceScore,
+		&validation.EvidenceVersion,
+		&evidenceJSON,
+		&validation.EvidenceHash,
+		&validation.DecisionOutcome,
+		&validation.CorrectionClass,
+		&reasonsJSON,
 		&validation.CreatedAt,
 		&validation.UpdatedAt,
 		&approvedAt,
@@ -2624,10 +2800,67 @@ func scanAddressValidation(scanner rowScanner) (domain.AddressValidation, error)
 	}
 	validation.InputAddress = inputAddress
 	validation.NormalizedAddress = normalizedAddress
+	validation.ProviderEvidenceJSON = string(evidenceJSON)
+	reasons, err := unmarshalStringSlice(reasonsJSON)
+	if err != nil {
+		return domain.AddressValidation{}, err
+	}
+	validation.DecisionReasonCodes = reasons
 	if approvedAt.Valid {
 		validation.ApprovedAt = &approvedAt.Time
 	}
 	return validation, nil
+}
+
+func (s *Store) getAddressValidationApproval(ctx context.Context, query string, args ...any) (domain.AddressValidationApproval, error) {
+	approval, err := scanAddressValidationApproval(s.db.QueryRowContext(ctx, query, args...))
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.AddressValidationApproval{}, storage.ErrNotFound
+	}
+	if err != nil {
+		return domain.AddressValidationApproval{}, err
+	}
+	return approval, nil
+}
+
+func scanAddressValidationApproval(scanner rowScanner) (domain.AddressValidationApproval, error) {
+	var (
+		approval     domain.AddressValidationApproval
+		addressLines []byte
+		reasonsJSON  []byte
+	)
+	err := scanner.Scan(
+		&approval.ID,
+		&approval.ValidationID,
+		&approval.UserID,
+		&approval.Purpose,
+		&approval.DecisionOutcome,
+		&approval.CorrectionClass,
+		&approval.ApprovalKind,
+		&approval.SelectedName,
+		&addressLines,
+		&approval.SelectedCountry,
+		&approval.SelectedAddressFingerprint,
+		&approval.SelectedAddressSource,
+		&reasonsJSON,
+		&approval.EvidenceVersion,
+		&approval.EvidenceHash,
+		&approval.CreatedAt,
+	)
+	if err != nil {
+		return domain.AddressValidationApproval{}, err
+	}
+	selectedAddress, err := unmarshalAddress(addressLines)
+	if err != nil {
+		return domain.AddressValidationApproval{}, err
+	}
+	reasons, err := unmarshalStringSlice(reasonsJSON)
+	if err != nil {
+		return domain.AddressValidationApproval{}, err
+	}
+	approval.SelectedAddress = selectedAddress
+	approval.ReasonCodes = reasons
+	return approval, nil
 }
 
 func (s *Store) getMailOrder(ctx context.Context, query string, args ...any) (domain.MailOrder, error) {

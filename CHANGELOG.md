@@ -4,6 +4,17 @@
 
 ### Added
 
+- Added durable address-validation approval records and selected mailing-address
+  fingerprints so app gates can distinguish validation evidence from the exact
+  address approved for mail.
+- Added app-level minimal-keystroke decision boundaries for recipient and
+  return addresses, including auto-continue approval for provider-backed safe
+  standardization and reuse of existing decisions without duplicate provider
+  calls.
+- Added saved-recipient and return-address reuse against approval evidence, plus
+  lazy upgrade of legacy checked metadata without provider calls and
+  checkout/fulfillment tests for provider-unavailable and selected-address
+  mismatch gate states.
 - Added provider-independent address validation evidence and decision
   classification for Lob responses, including DPV confirmation/footnote,
   inactive/vacant/risk, confidence, unknown-evidence, and fail-closed tests.
