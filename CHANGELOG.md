@@ -76,6 +76,7 @@
 - Added checkout readiness guardrails covering card-only Stripe Session params,
   order-attempt-backed `/pay` state pages, and fulfillment queue idempotency
   when non-paid retry/reopen attempts exist beside a paid order.
+- Added Launch Operations / Trust and Policy onboarding to the role handoff doc.
 
 ## 2026-05-31
 
