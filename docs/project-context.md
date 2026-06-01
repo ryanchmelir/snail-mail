@@ -1591,14 +1591,19 @@ false promises:
   approved, and the prior rejected order was not reused.
 - Production checkout readiness is not yet approved. The current code now
   guards the intended launch-simple Stripe Checkout contract with card-only
-  Session params, `stamps.sh letter` customer copy, order-attempt-backed `/pay`
-  state tests, and fulfillment queue idempotency beside non-paid retry/reopen
-  attempts. The fresh Fly staging readiness proof on release v24 stopped before
-  payment because hosted Stripe Checkout still showed old `snail-mail letter` /
-  `1 page USPS letter` copy and alternate payment methods (Card, Cash App Pay,
-  Klarna, Bank). Treat this as a staging deploy/runtime-path blocker:
-  deploy/verify current main, rerun a fresh SSH/TUI checkout, and do not use the
-  blocked run as production launch evidence.
+  Session params, Link display disabled per Checkout Session,
+  `stamps.sh letter` customer copy, order-attempt-backed `/pay` state tests,
+  and fulfillment queue idempotency beside non-paid retry/reopen attempts. The
+  fresh Fly staging readiness proof on release v25 fixed the old product-copy
+  blocker and completed a Stripe test payment: TUI refresh converged to paid,
+  `/pay/<token>/success` and post-paid `/pay/<token>` returned `no-store`, and
+  post-paid `/pay` did not redirect back to Stripe. Production readiness still
+  stopped because hosted Checkout displayed Apple Pay/Link/Bank/Klarna clutter
+  and payment-read parity reported one existing expired checkout as legacy
+  `canceled` versus order/attempt `expired`. This branch disables Link display
+  with `wallet_options[link][display]=never` and normalizes the expired legacy
+  read-model edge; deploy these fixes, rerun a fresh SSH/TUI checkout proof,
+  and do not use the blocked run as production launch evidence.
 - The first Lob test-mode paid-order preflight record is
   `docs/fulfillment-lob-test-paid-order-preflight-record-2026-05-31.md`:
   queueing one explicit paid order succeeded, but explicit Lob submit returned

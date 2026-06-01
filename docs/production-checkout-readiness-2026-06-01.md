@@ -1,9 +1,11 @@
 # Production Checkout Readiness - 2026-06-01
 
 Status: implementation guardrails are in place, but the fresh Fly staging proof
-stopped before payment because the hosted Stripe Checkout surface did not match
-the launch-simple contract. Do not use this slice as production cutover
-approval.
+on release v25 did not meet the production checkout launch bar. Payment,
+webhook convergence, first-party paid pages, and no-store behavior passed; the
+hosted Stripe surface still showed alternate-method clutter, and parity found a
+legacy canceled versus order/attempt expired mismatch on existing staging data.
+Do not use this slice as production cutover approval.
 
 ## Launch-Simple Checkout Contract
 
@@ -21,7 +23,8 @@ Hosted Stripe Checkout should be intentionally small for launch:
 
 The local app-level guardrail is
 `internal/app/stripe_checkout_test.go::TestStripeCheckoutProviderCreatesHostedSession`:
-it asserts `payment_method_types[0]=card`, no
+it asserts `payment_method_types[0]=card`,
+`wallet_options[link][display]=never`, no
 `automatic_payment_methods[enabled]`, no second payment method type,
 `stamps.sh letter`, and no internal USPS/rendering/Lob terms in the hosted
 product copy.
@@ -81,27 +84,40 @@ No fulfillment worker behavior changed in this slice.
 
 ## Staging Evidence
 
-Fresh staging proof record:
+Fresh staging proof records:
 
 - `docs/staging-checkout-production-readiness-proof-2026-06-01.md`
+  records the earlier release v24 stop-the-line proof.
+- `docs/staging-checkout-production-readiness-proof-v25-2026-06-01.md`
+  records the release v25 rerun.
 
 Result:
 
 - SSH/TUI created a fresh first-party `/pay/<redacted-token>` link.
 - `/pay/<redacted-token>` redirected to Stripe hosted Checkout.
 - Stripe branding showed `stamps.sh`.
-- The proof stopped before payment because hosted Checkout still showed old
-  product copy and multiple alternate payment methods.
+- Hosted Checkout showed `stamps.sh letter` and plain `1 page letter` copy.
+- No internal USPS/rendering/Lob/provider-pipeline copy was observed.
+- Stripe test payment completed.
+- TUI refresh converged to paid state after signed webhook delivery.
+- `/pay/<redacted-token>/success` and post-paid `/pay/<redacted-token>`
+  returned `200` with `Cache-Control: no-store`; post-paid `/pay` did not
+  redirect back to Stripe.
 
 Stop-the-line mismatch:
 
-- old product copy visible: `snail-mail letter`;
-- old internal page copy visible: `1 page USPS letter`;
-- alternate payment methods visible: Card, Cash App Pay, Klarna, Bank.
+- hosted Checkout still showed alternate payment method clutter: Apple Pay,
+  Link, Bank, and Klarna;
+- parity reported 11 mismatches on one existing expired checkout attempt:
+  legacy read `canceled`, order/attempt read `expired`.
 
-The mismatch is consistent with staging not yet running the current local
-checkout simplification, or with another runtime path creating Stripe Sessions.
-Deploy/verify the current main checkout code, then rerun the fresh staging proof.
+The v25 product-copy blocker is resolved. The remaining hosted Checkout blocker
+is Link/wallet clutter despite manual `payment_method_types[0]=card`; this
+branch now sends `wallet_options[link][display]=never` for the next deploy.
+The parity blocker is a legacy compatibility edge after
+`checkout.session.expired`; this branch maps canceled legacy intents with
+expired checkout links to the expired attempt/read-model state. Deploy these
+fixes, then rerun the fresh staging proof.
 
 ## Cutover Criteria
 

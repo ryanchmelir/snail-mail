@@ -71,6 +71,7 @@ func (p *StripeCheckoutProvider) CreatePaymentIntent(ctx context.Context, reques
 	form.Set("cancel_url", cancelURL)
 	form.Set("client_reference_id", request.IdempotencyKey)
 	form.Set("payment_method_types[0]", "card")
+	form.Set("wallet_options[link][display]", "never")
 	form.Set("line_items[0][quantity]", "1")
 	form.Set("line_items[0][price_data][currency]", strings.ToLower(request.Amount.Currency))
 	form.Set("line_items[0][price_data][unit_amount]", strconv.Itoa(request.Amount.Cents))

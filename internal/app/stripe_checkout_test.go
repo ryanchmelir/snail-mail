@@ -32,6 +32,7 @@ func TestStripeCheckoutProviderCreatesHostedSession(t *testing.T) {
 		assertFormValue(t, r, "payment_method_types[0]", "card")
 		assertFormMissing(t, r, "payment_method_types[1]")
 		assertFormMissing(t, r, "automatic_payment_methods[enabled]")
+		assertFormValue(t, r, "wallet_options[link][display]", "never")
 		assertFormValue(t, r, "line_items[0][quantity]", "1")
 		assertFormValue(t, r, "line_items[0][price_data][currency]", "usd")
 		assertFormValue(t, r, "line_items[0][price_data][unit_amount]", "348")

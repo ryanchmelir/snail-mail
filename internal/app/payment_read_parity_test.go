@@ -73,6 +73,32 @@ func TestPaymentReadParityAuditCoversCheckoutStates(t *testing.T) {
 			},
 		},
 		{
+			name: "checkout_session_expired_webhook",
+			setup: func(t *testing.T, ctx context.Context, store *memory.Store, checkout *CheckoutService, user domain.User) []domain.PaymentIntentID {
+				review := createParityCheckout(t, ctx, checkout, user.ID, "audit-parity-expired-webhook", "Expired Checkout Session webhook parity.")
+				link, err := store.GetCheckoutLinkByPaymentIntent(ctx, review.StoredPaymentIntent.ID)
+				if err != nil {
+					t.Fatalf("get checkout link: %v", err)
+				}
+				webhooks := NewPaymentWebhookService(store)
+				if _, err := webhooks.Ingest(ctx, PaymentWebhookEvent{
+					Provider:                  PaymentProviderStripe,
+					ProviderEventID:           "evt_audit_parity_checkout_expired",
+					ProviderIntentID:          review.StoredPaymentIntent.ProviderCheckoutSessionID,
+					ProviderCheckoutSessionID: review.StoredPaymentIntent.ProviderCheckoutSessionID,
+					ProviderPaymentIntentID:   review.StoredPaymentIntent.ProviderPaymentIntentID,
+					EventType:                 "checkout.session.expired",
+					Status:                    PaymentIntentCanceled,
+				}); err != nil {
+					t.Fatalf("ingest checkout expiration: %v", err)
+				}
+				if _, err := store.UpdateCheckoutLinkProviderSession(ctx, link.ID, link.ProviderCheckoutSessionID, time.Now().UTC().Add(-time.Hour)); err != nil {
+					t.Fatalf("expire checkout link: %v", err)
+				}
+				return []domain.PaymentIntentID{review.StoredPaymentIntent.ID}
+			},
+		},
+		{
 			name: "retry_superseded_historical_attempt",
 			setup: func(t *testing.T, ctx context.Context, store *memory.Store, checkout *CheckoutService, user domain.User) []domain.PaymentIntentID {
 				first := createParityCheckout(t, ctx, checkout, user.ID, "audit-parity-retry", "Retry checkout audit parity.")
