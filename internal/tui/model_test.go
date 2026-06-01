@@ -587,6 +587,31 @@ func TestRecipientTabChecksAndContinuesSafeAddress(t *testing.T) {
 	}
 }
 
+func TestRecipientTabPassesStructuredAddressToValidation(t *testing.T) {
+	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
+	m := newAddressValidationTestModelWithProvider(t, provider)
+	fillCompleteDraft(m)
+	m.step = stepTo
+	m.recipientField = recipientFieldAddress
+	m.focusRecipientAddressField(recipientFieldZip)
+
+	cmd := updateForTest(t, m, controlKey(tea.KeyTab))
+	updateForTest(t, m, runCmdForTest(t, cmd))
+	request := provider.lastRequest
+	if !request.StructuredAddress.ValidUS() {
+		t.Fatalf("validation request should include structured address: %#v", request.StructuredAddress)
+	}
+	if request.StructuredAddress.Street1 != "123 Main St" ||
+		request.StructuredAddress.City != "Arlington" ||
+		request.StructuredAddress.State != "VA" ||
+		request.StructuredAddress.PostalCode != "22201" {
+		t.Fatalf("structured validation address = %#v", request.StructuredAddress)
+	}
+	if got := request.Address.String(); got != "123 Main St\nArlington, VA 22201" {
+		t.Fatalf("mailing address = %q", got)
+	}
+}
+
 func TestRecipientTabShowsMaterialCorrectionInPlace(t *testing.T) {
 	m := newAddressValidationTestModel(t)
 	fillCompleteDraft(m)
@@ -988,6 +1013,9 @@ func TestWriteSenderPromotesMissingReturnAddressProfile(t *testing.T) {
 	if saved.Name != "Ada Lovelace" || saved.ReceiptEmail != "ada@example.test" || saved.Address.String() != "1 Return Way\nNew York, NY 10001" {
 		t.Fatalf("saved sender profile = %#v", saved)
 	}
+	if !saved.StructuredAddress.ValidUS() || saved.StructuredAddress.Street1 != "1 Return Way" || saved.StructuredAddress.City != "New York" || saved.StructuredAddress.State != "NY" || saved.StructuredAddress.PostalCode != "10001" {
+		t.Fatalf("saved sender profile should preserve structured address, got %#v", saved.StructuredAddress)
+	}
 
 	updateForTest(t, m, controlKey(tea.KeyTab))
 	if m.senderField != senderFieldReturnStreet2 {
@@ -997,6 +1025,9 @@ func TestWriteSenderPromotesMissingReturnAddressProfile(t *testing.T) {
 	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyTab))))
 	if provider.calls != 1 {
 		t.Fatalf("continuing sender profile should call provider once, calls=%d", provider.calls)
+	}
+	if !provider.lastRequest.StructuredAddress.ValidUS() || provider.lastRequest.StructuredAddress.Street1 != "1 Return Way" {
+		t.Fatalf("sender validation should use structured return address, got %#v", provider.lastRequest.StructuredAddress)
 	}
 	if !m.returnAddressView.Ready {
 		t.Fatal("approved sender profile should be ready")
@@ -3377,8 +3408,9 @@ type retryTuiCheckoutProvider struct {
 }
 
 type countingTUIAddressProvider struct {
-	delegate addressvalidation.AddressValidationProvider
-	calls    int
+	delegate    addressvalidation.AddressValidationProvider
+	calls       int
+	lastRequest addressvalidation.ValidationRequest
 }
 
 func (p *countingTUIAddressProvider) ProviderName() string {
@@ -3390,6 +3422,7 @@ func (p *countingTUIAddressProvider) ProviderName() string {
 
 func (p *countingTUIAddressProvider) ValidateAddress(ctx context.Context, request addressvalidation.ValidationRequest) (addressvalidation.ValidationResult, error) {
 	p.calls++
+	p.lastRequest = request
 	if p.delegate == nil {
 		p.delegate = addressvalidation.NewFakeProvider()
 	}

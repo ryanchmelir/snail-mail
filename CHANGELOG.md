@@ -40,6 +40,10 @@
   as `primary_line`, optional `secondary_line`, `city`, `state`, and `zip_code`
   when structured input is present, leaving line parsing as a legacy/free-text
   fallback.
+- Routed the structured TUI address fields through the app structured-address
+  contract for recipient validation, return-address validation, saved
+  recipients, and sender profiles, so the new UI does not fall back to
+  multiline parsing as the primary path.
 
 ## 2026-05-31
 
