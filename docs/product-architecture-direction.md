@@ -540,7 +540,7 @@ write / recipient / letter / preview / payment
 Draft: thank-you-note                 status: autosaved 14:32:08
 ----------------------------------------------------------------
 To:        Grace Hopper
-Address:   123 Main St, Arlington, VA 22201
+Address:   approved mailing address
 Service:   First-Class compatible
 Pages:     2
 Total:     $x.xx
@@ -756,21 +756,176 @@ operations work:
   and small-terminal behavior, and receipt-email semantics must not promise
   more than the system delivers.
 
+### Launch Operations / Trust Checklist
+
+Status as of 2026-06-01: not launch-approved. This is an operating checklist,
+not legal advice and not live-send approval. Shared run records, support notes,
+and docs must not include secrets, full addresses, letter bodies, checkout
+tokens, invite codes, raw provider IDs, raw provider URLs, or raw provider
+payloads.
+
+Before private production proof:
+
+- [ ] `support@stamps.sh` or the owner-approved support inbox exists, can
+  receive mail, and has an owner/operator assigned for the proof window.
+- [ ] Support intake copy asks only for the short `mail_...` reference when
+  available, approximate checkout/send time, terminal-visible status text, and
+  a redacted description.
+- [ ] Operator can map a customer-facing `mail_...` reference to an internal
+  order without asking for letter content, full addresses, checkout URLs, or
+  provider IDs. Current gap: normal TUI surfaces show short references, but the
+  admin/support lookup path is still internal-ID oriented.
+- [ ] `snailmail-admin payments orders detail` works in the target environment
+  and prints order/payment/artifact/fulfillment evidence without addresses,
+  letter body, checkout URL, or raw provider IDs.
+- [ ] Operators can list/detail fulfillment submissions and inspect provider
+  state when the selected proof mode needs that provider.
+- [ ] Production proof copy is mode-honest: if fulfillment is fake or live mail
+  is disabled, public pages and proof instructions must not tell a user their
+  paid letter will be printed and mailed.
+- [ ] Owner can access Fly production app, production Managed Postgres backup
+  controls, Stripe test-mode dashboard and webhook events, DNS, GitHub release
+  evidence, and the support inbox.
+- [ ] Backup capture and restore-drill expectations are understood before any
+  irreversible proof data is created.
+
+Before public launch:
+
+- [ ] Public web Support, FAQ, Privacy, Terms, Pricing, and checkout return
+  pages are reviewed against the exact launch mode.
+- [ ] Refund, cancellation, failed-mail, blocked-mail, and abuse policies are
+  approved by the owner. Legal review required before treating Privacy or Terms
+  as final public legal terms.
+- [ ] Retention/deletion posture is approved. Legal review required for what
+  may be deleted after payment, fulfillment submission, mailing, refund,
+  dispute, abuse review, or legal hold.
+- [ ] Support can answer "what happened to this letter?" from redacted order,
+  payment, artifact, address-validation, fulfillment, webhook, and log
+  evidence.
+- [ ] Support has an owner-approved path for manually refunding in Stripe and
+  recording the local support outcome until product-level refund state is
+  implemented end to end.
+- [ ] Support has an owner-approved path for stopping a paid letter before
+  provider submission. If the provider has already accepted the mailpiece,
+  cancellation must be described as best-effort only.
+- [ ] Blocked mail categories are visible enough for support to explain the
+  category without exposing sensitive content or raw provider details.
+- [ ] Production logs are exported to the approved central sink with the
+  approved retention period, and logs are sampled for redaction before launch.
+- [ ] Uptime checks exist for HTTPS `/healthz` and SSH TCP `23234`.
+- [ ] Owner access is verified for Fly, Stripe live mode, Lob live/test mode,
+  DNS, GitHub, central logs, uptime monitoring, and support tooling.
+- [ ] Incident ownership is explicit for payment webhook failures, checkout
+  outages, fulfillment worker failures, provider webhook drift,
+  `submission_unknown`, provider downtime, data exposure, and abuse reports.
+
+Public web copy audit against `internal/web/public.go`:
+
+- `/support`: launch-suitable if the support inbox exists. It correctly asks
+  users not to include private letter content, full addresses, payment links,
+  card numbers, or bank details. Current gap: support must be able to resolve
+  the short mail reference before public launch.
+- `/faq`: not yet launch-cleared for a non-live or fulfillment-disabled
+  environment. The answer to "What happens after I pay?" says the approved
+  letter is queued to be printed and mailed. That is only true after live
+  fulfillment is approved and enabled for the launch audience.
+- `/privacy`: operationally conservative because it says records may be
+  retained while needed and does not promise self-service deletion. Legal
+  review required before public launch.
+- `/terms`: not final legal terms. The payment/sending copy is only accurate
+  when the launch mode can actually prepare paid letters for printing and
+  mailing. The cancellation/refund paragraph uses "may" and does not promise an
+  automated refund or cancel path, but the owner must approve the actual policy.
+
+Minimum support workflow:
+
+1. "Did my letter send?"
+
+   Intake: ask for the `mail_...` reference if visible, approximate checkout or
+   payment time, and the terminal-visible payment/mail status. Do not ask for
+   full address, letter text, checkout URL, invite code, or provider URL.
+
+   Operator path: find the order from support-safe lookup or, until that exists,
+   through owner-only internal evidence; run `snailmail-admin payments orders
+   detail` when an internal order ID is known; inspect fulfillment submissions
+   and provider state if there is a provider submission. Reply with the highest
+   trusted state: unpaid/open, paid but not queued, queued, submitted,
+   accepted/mailed, failed, blocked, or unknown/reconciling. Do not claim postal
+   delivery tracking unless a launch feature actually exposes it.
+
+2. "Can I cancel?"
+
+   Before payment: no mail has been sent; user can abandon or cancel Checkout.
+   After payment but before fulfillment submission: support may be able to stop
+   the order only if an owner-approved hold/cancel path exists for the exact
+   launch mode. After provider submission: cancellation is best-effort and
+   provider/state dependent. Owner/legal review required for the public promise
+   and refund relationship.
+
+3. "Can I get a refund?"
+
+   Current implementation does not provide a complete in-product refund
+   workflow. Launch support must use an owner-approved manual Stripe dashboard
+   process, then record a redacted local support outcome. Owner/legal review
+   required for refund eligibility, blocked-mail refunds, provider-failure
+   refunds, duplicate-charge refunds, and dispute handling.
+
+4. "What data do you store?"
+
+   Support-safe answer: stamps.sh stores the data needed to run the account,
+   preview and send mail, process payment status, prevent abuse, and support
+   issues. This includes account/SSH identity records, drafts, letter content,
+   rendered artifacts, postal addresses, saved recipients, address-validation
+   evidence, order/payment status, checkout-link state, fulfillment status, and
+   logs/events. Card numbers stay with Stripe. Do not enumerate specific stored
+   address lines or letter body text in support replies.
+
+5. "Can you delete my letter?"
+
+   Current implementation does not yet have a complete self-service or
+   support-safe deletion workflow for sent letters, rendered artifacts, address
+   snapshots, or order/payment records. Support may accept a request and mark it
+   for owner review, but must not promise deletion timing or scope until
+   retention/deletion policy and tooling are approved. Legal review required.
+
+6. "Why was my mail blocked?"
+
+   Support-safe categories: address could not be validated, provider was
+   unavailable, payment did not complete, payment/order state was inconsistent,
+   fulfillment safety gate blocked submission, provider/configuration error,
+   suspected abuse, prohibited content, high-risk mail, or postal/payment rule
+   concern. Give the category and next step only; do not quote letter content,
+   full addresses, raw provider statuses, or internal evidence details.
+
 Owner dashboards and external consoles required for launch operations:
 
-- Fly.io: production and staging apps, Machines, releases, logs, Managed
-  Postgres backups, IPs, certs, and secrets by name.
-- Stripe: Checkout Sessions, Payments, Webhook endpoints/events, branding,
-  payment-method settings, refunds, and disputes.
-- Lob: Address Verification logs, letter API logs, test/live letter records,
-  webhooks, billing, postage/account settings, and provider status.
-- DNS registrar for `stamps.sh`: apex/www/ssh records and certificate
-  validation records.
-- GitHub: reviewed release commit, tags, deployment evidence, and rollback
-  reference.
-- Central log sink: production API/SSHD/worker logs with agreed retention.
-- Uptime monitor: HTTPS `/healthz` and SSH TCP `23234`.
-- Support inbox/tool: `support@stamps.sh` or the owner-approved equivalent.
+- Private production proof: Fly production app/Machines/releases/logs, Fly
+  Managed Postgres backups, Stripe test-mode Checkout/Payments/Webhooks, DNS
+  registrar for `stamps.sh`, GitHub release evidence, support inbox/tool, and
+  operator access to `snailmail-admin` in the target environment.
+- Public launch: all private-proof dashboards plus Stripe live-mode refunds,
+  disputes, branding and payment-method settings; Lob live/test Address
+  Verification, letter API logs, webhooks, billing, postage/account settings,
+  and provider status; central log sink with agreed retention; uptime monitor
+  for HTTPS `/healthz` and SSH TCP `23234`; and owner-accessible incident
+  channel or paging target.
+
+Owner decisions still required:
+
+- Support channel owner, response window, escalation owner, and what users may
+  safely include in tickets.
+- Public refund/cancel policy, including duplicate charges, blocked mail,
+  provider failures, user mistakes, and post-submission best-effort
+  cancellation. Legal review required.
+- Retention/deletion policy for drafts, sent letters, rendered artifacts,
+  addresses, validation snapshots, logs, payment/order records, and provider
+  evidence. Legal review required.
+- Abuse/high-risk-mail policy and whether blocked mail is refunded, held for
+  manual review, or refused outright. Legal review required.
+- Public web copy launch mode: change FAQ/Terms before any
+  fulfillment-disabled proof, or approve them only for a launch where live mail
+  is enabled and support-ready.
+- Central log sink/retention and owner dashboard access before public launch.
 
 ## 17. Strong Recommendations
 

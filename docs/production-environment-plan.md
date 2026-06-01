@@ -378,6 +378,23 @@ Before broad public launch or live-send pilot:
 Do not treat Fly live log tail as long-term retention. Fly's docs present Log
 Shipper as the path when logs need to be exported to an external service.
 
+## Launch Operations Gate
+
+Use `docs/product-architecture-direction.md` as the source of truth for the
+Launch Operations / Trust checklist. The production proof must not skip these
+operational gates:
+
+- A support inbox exists and an owner/operator is assigned for the proof window.
+- Public support/FAQ/privacy/terms copy has been checked against the selected
+  launch mode.
+- If fulfillment is fake, disabled, or live mail is not approved, customer copy
+  must not say a paid letter will be printed and mailed.
+- Support can inspect redacted order/payment/artifact/fulfillment state without
+  recording letter bodies, full addresses, checkout tokens, invite codes, raw
+  provider IDs, or raw provider URLs in shared notes.
+- Owner dashboard access is verified for the proof mode before checkout proof,
+  and for live Stripe/Lob/log/uptime surfaces before public launch.
+
 ## Cost Estimate
 
 Pricing checked on 2026-05-30 against Fly docs. These are baseline
