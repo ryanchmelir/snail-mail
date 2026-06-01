@@ -1589,6 +1589,16 @@ false promises:
   `mail_order_id` for Fulfillment's Lob test-mode paid-order preflight:
   recipient validation is approved with provider `lob`, return validation is
   approved, and the prior rejected order was not reused.
+- Production checkout readiness is not yet approved. The current code now
+  guards the intended launch-simple Stripe Checkout contract with card-only
+  Session params, `stamps.sh letter` customer copy, order-attempt-backed `/pay`
+  state tests, and fulfillment queue idempotency beside non-paid retry/reopen
+  attempts. The fresh Fly staging readiness proof on release v24 stopped before
+  payment because hosted Stripe Checkout still showed old `snail-mail letter` /
+  `1 page USPS letter` copy and alternate payment methods (Card, Cash App Pay,
+  Klarna, Bank). Treat this as a staging deploy/runtime-path blocker:
+  deploy/verify current main, rerun a fresh SSH/TUI checkout, and do not use the
+  blocked run as production launch evidence.
 - The first Lob test-mode paid-order preflight record is
   `docs/fulfillment-lob-test-paid-order-preflight-record-2026-05-31.md`:
   queueing one explicit paid order succeeded, but explicit Lob submit returned

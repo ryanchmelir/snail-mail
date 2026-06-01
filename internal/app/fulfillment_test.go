@@ -102,6 +102,39 @@ func TestFulfillmentServiceQueuesPaidOrderForConfiguredProvider(t *testing.T) {
 	}
 }
 
+func TestFulfillmentServiceQueuePaidOrderIgnoresNonPaidRetryAttempts(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createPaidOrderFulfillmentFixture(t, store, "fake")
+	retry := domain.NewPaymentAttempt(fixture.user.ID, fixture.order.ID, 2, "attempt-after-paid-reopen")
+	retry.Provider = "fake"
+	retry.ProviderIntentID = "pi_fake_after_paid_reopen"
+	retry.Status = domain.PaymentAttemptCanceled
+	retry.Currency = fixture.attempt.Currency
+	retry.AmountCents = fixture.attempt.AmountCents
+	if _, err := store.CreatePaymentAttempt(ctx, retry); err != nil {
+		t.Fatalf("create non-paid retry attempt: %v", err)
+	}
+	service := NewFulfillmentService(store, NewFakeFulfillmentProvider()).
+		WithAddressValidationService(NewAddressValidationService(store, nil))
+
+	first, err := service.QueuePaidOrder(ctx, FulfillmentQueuePaidOrderRequest{OrderID: fixture.order.ID})
+	if err != nil {
+		t.Fatalf("queue paid order: %v", err)
+	}
+	if !first.Created || first.Submission.PaymentIntentID != fixture.intent.ID {
+		t.Fatalf("first queue result = %#v, want paid attempt payment %s", first, fixture.intent.ID)
+	}
+
+	second, err := service.QueuePaidOrder(ctx, FulfillmentQueuePaidOrderRequest{OrderID: fixture.order.ID})
+	if err != nil {
+		t.Fatalf("queue paid order again: %v", err)
+	}
+	if second.Created || second.Submission.ID != first.Submission.ID || second.Submission.PaymentIntentID != fixture.intent.ID {
+		t.Fatalf("second queue result = %#v, want existing paid-attempt submission %s", second, first.Submission.ID)
+	}
+}
+
 func TestFulfillmentServiceQueuePaidOrderBlocksMismatchedActiveSubmission(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()

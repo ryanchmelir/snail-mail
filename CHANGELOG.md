@@ -17,6 +17,12 @@
   verify Lob US Verification test-mode fixtures without printing address lines.
 - Added `docs/lob-us-verification-test-mode-staging-proof-2026-06-01.md` with
   real staging Lob test-mode evidence from release `v22`.
+- Added `docs/production-checkout-readiness-2026-06-01.md` and
+  `docs/staging-checkout-production-readiness-proof-2026-06-01.md` to preserve
+  the production checkout readiness contract and the fresh staging
+  stop-the-line evidence: `/pay` reached Stripe, but hosted Checkout still
+  showed old product copy plus alternate payment methods, so no test payment
+  was completed from that run.
 - Added
   `docs/fulfillment-lob-test-paid-order-submit-rerun-2026-06-01.md`,
   preserving the staging release `v19` rerun for order
@@ -52,6 +58,9 @@
   USPS-compatibility/rendering language.
 - Restricted hosted Stripe Checkout sessions to card payments for launch so
   Dashboard-enabled dynamic methods do not crowd a single-letter checkout.
+- Added checkout readiness guardrails covering card-only Stripe Session params,
+  order-attempt-backed `/pay` state pages, and fulfillment queue idempotency
+  when non-paid retry/reopen attempts exist beside a paid order.
 
 ## 2026-05-31
 

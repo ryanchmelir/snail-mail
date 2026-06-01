@@ -99,3 +99,10 @@ func assertFormValue(t *testing.T, r *http.Request, key, want string) {
 		t.Fatalf("form %s = %q, want %q", key, got, want)
 	}
 }
+
+func assertFormMissing(t *testing.T, r *http.Request, key string) {
+	t.Helper()
+	if got := r.PostForm.Get(key); got != "" {
+		t.Fatalf("form %s = %q, want empty", key, got)
+	}
+}
