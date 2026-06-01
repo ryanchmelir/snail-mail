@@ -160,7 +160,7 @@ Allowed key meanings by workflow:
 | Recipient name/address | Newline only in multiline address; otherwise text input behavior, or choose a visible address decision | Move name -> address; from address, check/reuse recipient validation and continue when safe | No-op | Save/update recipient when complete and identified. |
 | Saved-recipient picker | Use selected recipient | Return to manual address field | No-op | No picker save action. |
 | Letter body | Insert newline | Preview | No-op | No visible save action. |
-| Preview | Select/apply only when a visible preview action owns `enter`; otherwise no-op | Review only when checks allow it, or sender profile when required | No-op | No visible save action. |
+| Preview | Select/apply only when a visible preview action owns `enter`; otherwise no-op | Review only when checks allow it | No-op | No visible save action. |
 | Review | Create/open payment because the payment action is focused | No generic field movement unless review controls are introduced | No-op | No visible save action. |
 | Payment | Open/copy/refresh focused payment action | Move payment controls if present | No generic next | No save action unless saving receipt preferences exists. |
 | Confirmation | Close or return to Account, depending focused action | Move available actions | No generic next | No save action. |

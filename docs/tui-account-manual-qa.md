@@ -117,18 +117,23 @@ contacts persist across reconnects.
 ## Saved Recipient Address Checks
 
 1. Use a saved recipient in Write.
-2. Continue to Preview and run `v check address`.
-3. If a suggested address appears, press `y use address`.
-4. Expect Preview to show `Address check: address checked`.
-5. Return to Account or the saved-recipient picker.
-6. Expect the saved recipient metadata to show `address check: checked` when the
+2. Press `tab` from the recipient address field.
+3. Expect the app to reuse an existing checked saved-recipient address without a
+   provider call, or run one address check if no reusable metadata exists.
+4. If a suggested address appears, expect to stay on `write / recipient` with
+   `enter use suggested` and `e edit`; press `enter` only when the suggested
+   address is the intended mailing address.
+5. Expect the checked address to continue to the letter body, then Preview
+   should show `Address check: address checked`.
+6. Return to Account or the saved-recipient picker.
+7. Expect the saved recipient metadata to show `address check: checked` when the
    approved address still matches the recipient; do not expect a second inline
    `checked` suffix on the address line.
-7. Start a new letter and use the same saved recipient.
-8. Expect the checked state to be reused without another passive provider call;
-   only pressing `v check address` should run a fresh address check.
-9. Edit that saved recipient.
-10. Expect changed name/address data to lose the checked state until it is
+8. Start a new letter and use the same saved recipient.
+9. Expect `tab` from the recipient address field to reuse the checked state
+   without another provider call.
+10. Edit that saved recipient.
+11. Expect changed name/address data to lose the checked state until it is
     checked again.
 
 ## Edit Recipient
@@ -194,19 +199,23 @@ contract yet. The required backend contract is:
 10. Expect focus to stay on the name field. Press `ctrl+n`.
 11. Expect focus to still stay on the name field. Press `tab`.
 12. Expect focus to move to recipient address. In the multiline address field,
-    `enter` inserts a newline and `tab` moves to the letter body.
+    `enter` inserts a newline and `tab` checks/reuses the address before moving
+    to the letter body when safe.
 13. Press `ctrl+n` in the address field.
 14. Expect focus to stay on the address field. Press `tab`.
 15. Go to the letter body and press `enter`.
 16. Expect a newline in the body. Press `ctrl+n`.
 17. Expect to stay in the body. The footer should not advertise `ctrl+s save`
     while draft recovery/resume/discard is not a visible workflow. Press `tab`.
-18. Expect Preview to open; `enter` and `ctrl+n` should not advance to Review.
-19. The footer should show `tab review` only when the
-    letter is complete and address checks allow review.
-20. Press `tab` from Preview once review is allowed.
-21. Expect Review to open.
-22. On the payment screen, expect no `enter close` footer action; `esc` should
+18. Expect Preview to open after the recipient address has already been checked
+    or resolved. Preview should not advertise `v check address` or
+    `y use address`.
+19. `enter` and `ctrl+n` should not advance to Review.
+20. The footer should show `tab review` only when the letter is complete and
+    address checks allow review.
+21. Press `tab` from Preview once review is allowed.
+22. Expect Review to open.
+23. On the payment screen, expect no `enter close` footer action; `esc` should
     explain where it returns and that changing the letter creates a fresh payment
     link.
 
@@ -225,13 +234,16 @@ contract yet. The required backend contract is:
 7. Press `ctrl+s`.
 8. Expect the profile to save without running an address check. In Account
    Settings, this action should read `ctrl+s save profile`.
-9. Press `ctrl+v`.
-10. Expect the return address check to run. In Account Settings, this action
-   should read `ctrl+v check address`; if a suggestion appears, use
-   `ctrl+y use address` to approve it.
-11. Reconnect or start a fresh session with the same SSH identity.
-12. Start Write again.
-13. Expect sender name, return address, and receipt email defaults to load from
+9. Press `tab` to move to receipt email, then `tab` again.
+10. Expect Write to check or reuse the return address before leaving Sender.
+    A safe result continues to Recipient. A suggested return address stays on
+    `write / sender` with `enter use suggested` and `e edit`.
+11. Account Settings may still expose explicit maintenance actions such as
+    `ctrl+v check address` and `ctrl+y use address`; ordinary Write progress
+    should not require those keys.
+12. Reconnect or start a fresh session with the same SSH identity.
+13. Start Write again.
+14. Expect sender name, return address, and receipt email defaults to load from
     the saved sender profile, with Account Settings still available as the
     permanent management home.
 
@@ -257,11 +269,11 @@ contract yet. The required backend contract is:
    or ready for review. Do not expect draft/autosave recovery copy because
    resume/discard is not a visible workflow yet.
 3. Open Write preview with a complete draft.
-4. Expect the approval panel to show `Letter`, pages, words, price, address
-   check status such as `address checked`, and a short
+4. Expect the approval panel to show `Letter`, pages, words, price, final
+   selected address state such as `address checked`, and a short
    `mail_...` reference.
-5. Expect address controls to use customer language such as `v check address`
-   and `y use address`; do not expect `validate` or `approve` as visible
+5. Expect Preview to be confirmation-only for address state. Do not expect
+   `v check address`, `y use address`, `validate`, or `approve` as visible
    workflow labels.
 6. Expect no `Artifact`, `Bytes`, `Hash`, raw artifact ID, or long provider ID.
 7. Open Review.

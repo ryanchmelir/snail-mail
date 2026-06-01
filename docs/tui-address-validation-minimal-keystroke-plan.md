@@ -1,8 +1,10 @@
 # TUI Address Validation Minimal-Keystroke Plan
 
-Status: UX/keymap/test plan only. Do not implement this behavior until Address
-exposes the app-level decision model described in
-`docs/address-validation-minimal-keystroke-ux-redesign.md`.
+Status: implemented in the TUI against the current app-layer
+review/validate/approve boundary. The TUI does not classify Lob/provider
+evidence; it consumes app review state, auto-continues only when the app result
+is safe to use, keeps material corrections in-place, and keeps `o keep
+original` hidden until the app layer exposes an explicit keep-original decision.
 
 ## Goal
 
@@ -321,9 +323,9 @@ The TUI must not own:
 - Keep `ctrl+s` scoped to saving the sender profile or saved recipient.
 - Keep printable one-letter actions away from focused text fields.
 
-## Automated Test Plan
+## Automated Test Coverage
 
-Add interaction tests once Address exposes the decision model:
+Implemented interaction coverage includes:
 
 - `tab` from final Sender field calls the sender continue boundary.
 - Ready saved sender profile advances to Recipient without provider calls.
@@ -353,7 +355,7 @@ Add interaction tests once Address exposes the decision model:
 
 ## Manual QA Plan
 
-After implementation and Address model support:
+Use this after deploying the minimal-keystroke TUI flow:
 
 1. Ready sender profile plus checked saved recipient: `enter`, `tab` through
    Sender, `tab` through Recipient, type body, `tab` Preview. Expect no
@@ -369,7 +371,7 @@ After implementation and Address model support:
 7. Preview: verify final selected sender and recipient address match the render
    preview and review/payment audit.
 
-## Implementation Sequence After Address Lands
+## Implemented Sequence
 
 1. Replace preview-centered recipient validation actions with app continue
    boundary calls from Recipient.
@@ -378,4 +380,3 @@ After implementation and Address model support:
 3. Render material decision states inside Sender/Recipient.
 4. Convert Preview into final confirmation of selected address state.
 5. Update Account/manual QA docs and automated tests.
-
