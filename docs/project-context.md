@@ -1564,6 +1564,12 @@ false promises:
   loop cadence/backoff, read-only provider inspection, and `cmd/snailmail-admin`
   recovery commands for reconciled `submission_unknown` and operator-reviewed
   `retry_exhausted` rows.
+- Live-send safety hardening is recorded in
+  `docs/fulfillment-live-send-safety-hardening-2026-06-01.md`: duplicate
+  workers cannot double-submit the same leased row, one paid order cannot create
+  multiple active Lob submissions, `submission_unknown` remains
+  provider-reconciliation-first, and production Lob webhook/inspection posture
+  is defined while live sends remain disabled.
 - Lob verification: `cmd/snailmail-admin fulfillment lob verify-test-submit`
   can create a synthetic Lob test-mode letter with a `test_...` key while
   rejecting live keys and avoiding storage/worker queues.
