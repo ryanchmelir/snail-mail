@@ -40,11 +40,11 @@ func TestPublicRoutesDoNotCollideWithCriticalRoutes(t *testing.T) {
 		want string
 	}{
 		{path: "/", want: "ssh stamps.sh"},
-		{path: "/pricing", want: "Launch pricing is still pending."},
+		{path: "/pricing", want: "$2.99 for the first page."},
 		{path: "/faq", want: "What is stamps.sh?"},
 		{path: "/support", want: "support@stamps.sh"},
 		{path: "/privacy", want: "Addresses and letter content"},
-		{path: "/terms", want: "Draft terms."},
+		{path: "/terms", want: "Use stamps.sh for individual letters"},
 	} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, tc.path, nil)

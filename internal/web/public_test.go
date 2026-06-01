@@ -21,23 +21,23 @@ func TestPublicPagesRender(t *testing.T) {
 		},
 		{
 			path: "/pricing",
-			want: []string{"Launch pricing is still pending.", "No subscription is planned for launch."},
+			want: []string{"$2.99 for the first page.", "$0.49 for each additional page.", "No subscription."},
 		},
 		{
 			path: "/faq",
-			want: []string{"What is stamps.sh?", "Can I send a batch of letters?"},
+			want: []string{"What is stamps.sh?", "How do I try it?", "What does it cost?", "What happens after I pay?"},
 		},
 		{
 			path: "/support",
-			want: []string{"support@stamps.sh", "Please do not send private letter content"},
+			want: []string{"support@stamps.sh", "Please do not include private letter content"},
 		},
 		{
 			path: "/privacy",
-			want: []string{"Addresses and letter content", "Customer-facing archive and deletion controls are still being finalized"},
+			want: []string{"Addresses and letter content", "Public pages do not show letter content"},
 		},
 		{
 			path: "/terms",
-			want: []string{"Draft terms.", "owner and legal review"},
+			want: []string{"Use stamps.sh for individual letters", "Cancellations and refunds"},
 		},
 	} {
 		rec := httptest.NewRecorder()
@@ -76,11 +76,19 @@ func TestPublicPagesDoNotExposePrivateOperationalData(t *testing.T) {
 			"cs_test_",
 			"pi_",
 			"checkout.stripe",
+			"checkout tokens",
 			"sk_test",
 			"whsec_",
 			"token=",
+			"provider IDs",
 			"provider_submission_id",
+			"raw Stripe URLs",
 			"123 Main St",
+			"Launch pricing is still pending",
+			"service margin",
+			"USPS-compatible fulfillment",
+			"Draft terms",
+			"legal review",
 		} {
 			if strings.Contains(body, forbidden) {
 				t.Fatalf("%s body exposed forbidden value %q", path, forbidden)
