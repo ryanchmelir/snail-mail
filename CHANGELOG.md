@@ -24,12 +24,13 @@
   verify Lob US Verification test-mode fixtures without printing address lines.
 - Added `docs/lob-us-verification-test-mode-staging-proof-2026-06-01.md` with
   real staging Lob test-mode evidence from release `v22`.
-- Added `docs/production-checkout-readiness-2026-06-01.md` and
-  `docs/staging-checkout-production-readiness-proof-2026-06-01.md` to preserve
-  the production checkout readiness contract and the fresh staging
-  stop-the-line evidence: `/pay` reached Stripe, but hosted Checkout still
-  showed old product copy plus alternate payment methods, so no test payment
-  was completed from that run.
+- Added `docs/production-checkout-readiness-2026-06-01.md`,
+  `docs/staging-checkout-production-readiness-proof-2026-06-01.md`, and
+  `docs/staging-checkout-production-readiness-proof-v25-2026-06-01.md` to
+  preserve the production checkout readiness contract and staging evidence.
+  Release v25 fixed hosted Checkout product copy and completed a test payment,
+  but still failed production readiness on Link-powered alternate-method
+  clutter plus a legacy canceled versus order/attempt expired parity mismatch.
 - Added
   `docs/fulfillment-lob-test-paid-order-submit-rerun-2026-06-01.md`,
   preserving the staging release `v19` rerun for order
@@ -82,8 +83,12 @@
 - Tightened launch copy in the TUI and Stripe/Lob provider descriptions to say
   `stamps.sh letter` and plain `letter` wording instead of internal
   USPS-compatibility/rendering language.
-- Restricted hosted Stripe Checkout sessions to card payments for launch so
-  Dashboard-enabled dynamic methods do not crowd a single-letter checkout.
+- Restricted hosted Stripe Checkout sessions to card payments for launch and
+  disabled Link display per Checkout Session so Link-powered Bank/Klarna
+  funding options do not crowd a single-letter checkout.
+- Normalized legacy payment status reads for expired Checkout Sessions so a
+  canceled legacy payment intent with an expired first-party checkout link is
+  shown as an expired attempt, matching the order/attempt read model.
 - Documented the remaining public-launch gaps, owner dashboard expectations,
   and team-by-team launch sprint plan in existing product/worktree context docs.
 - Added checkout readiness guardrails covering card-only Stripe Session params,
