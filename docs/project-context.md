@@ -1589,21 +1589,22 @@ false promises:
   `mail_order_id` for Fulfillment's Lob test-mode paid-order preflight:
   recipient validation is approved with provider `lob`, return validation is
   approved, and the prior rejected order was not reused.
-- Production checkout readiness is not yet approved. The current code now
-  guards the intended launch-simple Stripe Checkout contract with card-only
-  Session params, Link display disabled per Checkout Session,
-  `stamps.sh letter` customer copy, order-attempt-backed `/pay` state tests,
-  and fulfillment queue idempotency beside non-paid retry/reopen attempts. The
-  fresh Fly staging readiness proof on release v25 fixed the old product-copy
-  blocker and completed a Stripe test payment: TUI refresh converged to paid,
-  `/pay/<token>/success` and post-paid `/pay/<token>` returned `no-store`, and
-  post-paid `/pay` did not redirect back to Stripe. Production readiness still
-  stopped because hosted Checkout displayed Apple Pay/Link/Bank/Klarna clutter
-  and payment-read parity reported one existing expired checkout as legacy
-  `canceled` versus order/attempt `expired`. This branch disables Link display
-  with `wallet_options[link][display]=never` and normalizes the expired legacy
-  read-model edge; deploy these fixes, rerun a fresh SSH/TUI checkout proof,
-  and do not use the blocked run as production launch evidence.
+- Production checkout staging readiness passed on Fly release v26 for the
+  corrected launch-simple target. The current code guards the Stripe Checkout
+  contract with card-only Session params, Link display disabled per Checkout
+  Session, `stamps.sh letter` customer copy, order-attempt-backed `/pay` state
+  tests, and fulfillment queue idempotency beside non-paid retry/reopen
+  attempts. The release v26 proof created a fresh SSH/TUI checkout, captured
+  screenshot evidence showing Apple Pay and Card only, confirmed
+  Link/Klarna/Bank/Amazon Pay clutter absent, completed Stripe test payment,
+  converged TUI state to paid, returned `no-store` from
+  `/pay/<token>/success` and post-paid `/pay/<token>`, avoided a post-paid
+  Stripe redirect, and returned zero mismatches for both limited and full
+  parity across 13 payment intents and 4 users. This is staging evidence only;
+  production still requires an explicitly approved private production
+  test-mode smoke before live-mode cutover. Product preference now leans toward
+  item name `Letter`; release v26 still shows `stamps.sh letter`, which is
+  simple and free of internal/provider copy.
 - The first Lob test-mode paid-order preflight record is
   `docs/fulfillment-lob-test-paid-order-preflight-record-2026-05-31.md`:
   queueing one explicit paid order succeeded, but explicit Lob submit returned

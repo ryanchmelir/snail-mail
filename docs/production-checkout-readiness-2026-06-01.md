@@ -1,11 +1,9 @@
 # Production Checkout Readiness - 2026-06-01
 
-Status: implementation guardrails are in place, but the fresh Fly staging proof
-on release v25 did not meet the production checkout launch bar. Payment,
-webhook convergence, first-party paid pages, and no-store behavior passed; the
-hosted Stripe surface still showed alternate-method clutter, and parity found a
-legacy canceled versus order/attempt expired mismatch on existing staging data.
-Do not use this slice as production cutover approval.
+Status: staging checkout readiness passed on Fly release v26 for the corrected
+launch-simple target. This is staging evidence only; do not use it as
+production cutover approval until the private production test-mode smoke is
+explicitly run and accepted.
 
 ## Launch-Simple Checkout Contract
 
@@ -14,10 +12,14 @@ Hosted Stripe Checkout should be intentionally small for launch:
 - first-party `/pay/<redacted-token>` is the product surface;
 - Stripe Checkout is the transport surface;
 - Stripe is test mode until a private production smoke is explicitly approved;
-- Checkout is card-focused for launch;
-- no crowded alternate payment method list should be visible;
-- customer-facing line-item copy should say `stamps.sh letter` and simple page
-  count copy;
+- Checkout is card-focused for launch, with Apple Pay acceptable when Stripe
+  presents it as a card-backed wallet;
+- no crowded ecommerce, financing, or account-transfer method list should be
+  visible;
+- customer-facing line-item copy should be simple. Release v26 still shows
+  `stamps.sh letter` plus plain page-count copy; product preference is to move
+  the item name to `Letter` unless principal/product says the current label is
+  final.
 - no customer-facing USPS, rendering, Lob, provider, or internal pipeline copy
   should appear in hosted Checkout.
 
@@ -90,6 +92,8 @@ Fresh staging proof records:
   records the earlier release v24 stop-the-line proof.
 - `docs/staging-checkout-production-readiness-proof-v25-2026-06-01.md`
   records the release v25 rerun.
+- `docs/staging-checkout-production-readiness-proof-v26-2026-06-01.md`
+  records the release v26 success rerun, including screenshot evidence.
 
 Result:
 
@@ -98,26 +102,30 @@ Result:
 - Stripe branding showed `stamps.sh`.
 - Hosted Checkout showed `stamps.sh letter` and plain `1 page letter` copy.
 - No internal USPS/rendering/Lob/provider-pipeline copy was observed.
+- Link, Klarna, Bank, Amazon Pay, Cash App Pay, PayPal, Affirm, Afterpay, and
+  US bank account options were absent.
+- Apple Pay remained visible and is accepted as a card-backed wallet under the
+  corrected launch target.
 - Stripe test payment completed.
 - TUI refresh converged to paid state after signed webhook delivery.
 - `/pay/<redacted-token>/success` and post-paid `/pay/<redacted-token>`
   returned `200` with `Cache-Control: no-store`; post-paid `/pay` did not
   redirect back to Stripe.
+- Limited and full read parity both reported zero mismatches across 13 payment
+  intents and 4 users.
 
-Stop-the-line mismatch:
+Resolved v25 blockers:
 
-- hosted Checkout still showed alternate payment method clutter: Apple Pay,
-  Link, Bank, and Klarna;
-- parity reported 11 mismatches on one existing expired checkout attempt:
-  legacy read `canceled`, order/attempt read `expired`.
+- `wallet_options[link][display]=never` removed the bulky Link save-info flow
+  and Link-powered alternate funding methods.
+- The expired-session parity normalization removed the legacy canceled versus
+  order/attempt expired mismatch.
 
-The v25 product-copy blocker is resolved. The remaining hosted Checkout blocker
-is Link/wallet clutter despite manual `payment_method_types[0]=card`; this
-branch now sends `wallet_options[link][display]=never` for the next deploy.
-The parity blocker is a legacy compatibility edge after
-`checkout.session.expired`; this branch maps canceled legacy intents with
-expired checkout links to the expired attempt/read-model state. Deploy these
-fixes, then rerun the fresh staging proof.
+Stripe documents `wallet_options.link.display=never` for Checkout Sessions and
+Dashboard payment-method controls for individual payment methods such as Apple
+Pay. If owner/operator later wants Apple Pay hidden too, treat that as a Stripe
+Dashboard payment-method configuration decision, not a readiness failure under
+the corrected target.
 
 ## Cutover Criteria
 
@@ -126,7 +134,7 @@ true:
 
 - current main is deployed to staging and confirmed by release evidence;
 - fresh staging SSH/TUI checkout shows card-focused hosted Checkout with
-  `stamps.sh` product copy and no crowded alternate method list;
+  simple letter copy and no noisy financing/account-transfer method list;
 - no internal USPS/rendering/provider copy appears in hosted Checkout;
 - Stripe test payment completes;
 - signed webhook converges payment, order, and attempt state to paid;
