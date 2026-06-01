@@ -1,9 +1,11 @@
 # Staging Checkout Production Readiness Proof v25 - 2026-06-01
 
-Status: stopped short of production-readiness approval. The fresh staging
-checkout completed payment and proved the first-party paid return path, but the
-hosted Stripe Checkout surface still showed alternate-method clutter and the
-read-parity audit reported mismatches on existing staging data.
+Status: historical blocker record, superseded by
+`docs/staging-checkout-production-readiness-proof-v26-2026-06-01.md`. The
+fresh staging checkout on release v25 completed payment and proved the
+first-party paid return path, but the hosted Stripe Checkout surface still
+showed alternate-method clutter and the read-parity audit reported mismatches
+on existing staging data.
 
 ## Requested Operation
 
@@ -247,7 +249,6 @@ This branch adds two narrow fixes for the next deploy/rerun:
   with an expired checkout link as `expired` in the attempt/read model, matching
   the explicit order/attempt expired state after `checkout.session.expired`.
 
-These changes were not present in Fly release v25. Rerun this proof after this
-branch is deployed. If Apple Pay still appears and product wants strict
-card-entry-only Checkout, coordinate a Stripe Dashboard wallet-method setting
-or accept Apple Pay as the only launch wallet exception.
+These changes were not present in Fly release v25. They were deployed in Fly
+release v26 and verified in
+`docs/staging-checkout-production-readiness-proof-v26-2026-06-01.md`.

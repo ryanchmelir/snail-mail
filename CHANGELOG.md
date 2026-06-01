@@ -27,10 +27,14 @@
 - Added `docs/production-checkout-readiness-2026-06-01.md`,
   `docs/staging-checkout-production-readiness-proof-2026-06-01.md`, and
   `docs/staging-checkout-production-readiness-proof-v25-2026-06-01.md` to
-  preserve the production checkout readiness contract and staging evidence.
-  Release v25 fixed hosted Checkout product copy and completed a test payment,
-  but still failed production readiness on Link-powered alternate-method
-  clutter plus a legacy canceled versus order/attempt expired parity mismatch.
+  preserve the production checkout readiness contract and earlier staging
+  blocker evidence.
+- Added
+  `docs/staging-checkout-production-readiness-proof-v26-2026-06-01.md` plus
+  screenshot evidence for the successful release v26 rerun: Apple Pay and Card
+  were visible, Link/Klarna/Bank/Amazon Pay clutter was absent, Stripe test
+  payment completed, `/pay` return pages stayed `no-store`, and limited/full
+  parity reported zero mismatches.
 - Added
   `docs/fulfillment-lob-test-paid-order-submit-rerun-2026-06-01.md`,
   preserving the staging release `v19` rerun for order
