@@ -80,6 +80,11 @@ AddressValidationEvidence
     primary_number_present      true | false | unknown
     primary_number_changed      provider-evidence value, not string diff
     street_name_changed         provider-evidence value, not string diff
+    city_changed                conservative structured-output guardrail
+    state_changed               conservative structured-output guardrail
+    five_digit_zip_changed      conservative structured-output guardrail
+    zip_plus_4_added            safe-standardization evidence when DPV is full
+    country_changed             conservative structured-output guardrail
     secondary_present           true | false | unknown
     secondary_required          true | false | unknown
     secondary_valid             true | false | unknown
@@ -208,13 +213,22 @@ Allowed safe-standardization examples, only when the evidence above is true:
 - unnecessary secondary information when Lob/DPV still provides a full
   delivery-point match and no risk footnote.
 
-For minimal-keystroke UX, the default selected mailing address for safe
-standardization should be the entered address trimmed into the app's normal
-address object, with provider-normalized form preserved as evidence. The app
-may later offer a setting or explicit action to apply provider-normalized text,
-but safe standardization should not force an extra acceptance key or silently
-rewrite the customer-visible address merely because the provider uppercased or
-added ZIP+4.
+For minimal-keystroke UX, `auto_continue` means the selected mailing address is
+the provider-normalized mailing address when one is present. The entered form
+remains preserved on the validation snapshot for audit/support, but preview,
+rendering, pricing/payment audit, saved reusable fingerprints, and fulfillment
+must all use the selected provider-normalized canonical address. TUI should
+read `approval_kind=auto_standardized`,
+`selected_address_source=provider_normalized`, and the app review model's
+canonical address; it should not decide materiality from raw text differences.
+
+Component comparison is only a conservative guardrail after Lob/DPV evidence
+has been mapped. If Lob returns full deliverability evidence but the normalized
+structured output changes the primary number, street name, city, state,
+five-digit ZIP, or country without a provider status/DPV signal already making
+the implication clear, the classifier fails closed into `needs_user_choice`.
+ZIP+4 addition with the same five-digit ZIP remains safe standardization when
+DPV confirms the delivery point.
 
 ## Material Correction Or Risk
 
@@ -319,6 +333,23 @@ The existing entered and provider-normalized forms remain immutable support
 evidence. The selected mailing address is the address used for preview,
 rendered artifact, payment audit, and fulfillment.
 
+The app review model exposes `saved_record_update_policy` so TUI does not
+classify address materiality:
+
+- `metadata_only`: the saved record/profile already equals the selected
+  canonical address; attaching the approval should only enrich validation
+  metadata.
+- `safe_standardization`: the same saved record/profile was used unchanged,
+  Lob/DPV evidence produced `auto_continue`/`safe_standardization`, and the app
+  may silently update the saved record/profile to the selected
+  provider-normalized canonical address while storing approval metadata.
+- `user_choice_required`: material correction or risk evidence requires an
+  explicit visible user choice; saved records/profiles must not be silently
+  overwritten.
+- `blocked`: undeliverable or provider-unavailable decisions cannot be used for
+  saved-record enrichment.
+- `none`: no reusable approval exists yet.
+
 ## Checkout And Fulfillment Gates
 
 Checkout may proceed only when:
@@ -351,7 +382,10 @@ Unit decision tests:
 - `deliverable`, DPV `Y`, footnotes `AA`/`BB`, active, not vacant,
   high/unknown confidence -> `auto_continue` / `safe_standardization`.
 - Same evidence with provider uppercase/ZIP+4 only -> `auto_continue`; selected
-  mailing address defaults to entered form.
+  mailing address is the provider-normalized canonical form.
+- Provider-normalized primary number, street name, city, state, five-digit ZIP,
+  or country differs from entered structured fields without an explanatory
+  Lob/DPV status -> `needs_user_choice` and never auto-continue.
 - `deliverable_unnecessary_unit` plus full DPV match and no risk footnotes ->
   `auto_continue` / `safe_standardization`.
 - `deliverable_missing_unit`, DPV `D`, or footnote `N1` ->

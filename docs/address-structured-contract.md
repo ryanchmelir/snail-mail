@@ -91,6 +91,10 @@ the stored approval evidence and selected-address fingerprint; repeated review,
 tab/continue, saved-recipient reuse, and Account reopening do not call Lob when
 the approved selected mailing address still matches.
 
+For `auto_continue` safe standardization, the selected mailing address is the
+provider-normalized address when the provider returns one. The entered
+structured fields remain preserved on the validation snapshot for audit/support.
+
 Provider-normalized and user-entered forms remain separate in validation
 snapshots. The snapshot stores the rendered structured input as the entered
 mailing address and the provider-normalized mailing lines returned by the

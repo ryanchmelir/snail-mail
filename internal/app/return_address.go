@@ -97,7 +97,8 @@ func (s *ReturnAddressService) ApproveReturnAddressValidationForReview(ctx conte
 	currentInput := returnAddressValidationInput(current)
 	matchesCurrent := addressValidationMatchesInput(validation, currentInput)
 	if approval, approvalErr := s.store.GetAddressValidationApprovalByValidation(ctx, validation.ID); approvalErr == nil {
-		matchesCurrent = addressValidationApprovalMatchesInput(approval, currentInput)
+		matchesCurrent = addressValidationApprovalMatchesInput(approval, currentInput) ||
+			addressValidationApprovalCanSilentlyUpdateSavedRecord(validation, approval, currentInput)
 	} else if approvalErr != nil && !errors.Is(approvalErr, storage.ErrNotFound) {
 		return ReturnAddressView{}, approvalErr
 	}
@@ -190,7 +191,7 @@ func (s *ReturnAddressService) upgradeReturnAddressValidationApproval(ctx contex
 	if validation.UserID != address.UserID || validation.Purpose != domain.AddressValidationPurposeReturn {
 		return domain.ReturnAddress{}, false, nil
 	}
-	validation, approval, err := ensureStoredAddressValidationApproval(ctx, s.store, validation, addressValidationApprovalSelectionManual)
+	validation, approval, err := ensureStoredAddressValidationApproval(ctx, s.store, validation, addressValidationApprovalSelectionForValidation(validation))
 	if errors.Is(err, storage.ErrConflict) {
 		return domain.ReturnAddress{}, false, nil
 	}

@@ -392,6 +392,7 @@ func mapLobEvidence(request ValidationRequest, out lobUSVerificationResponse, ap
 	}
 
 	enrichLobEvidenceFromProviderStatus(&evidence)
+	enrichLobEvidenceFromStructuredInput(&evidence, request, out)
 	return normalizeAddressValidationEvidence(evidence)
 }
 
@@ -521,6 +522,172 @@ func enrichLobEvidenceFromProviderStatus(evidence *AddressValidationEvidence) {
 			evidence.Components.POBoxOrRRBoxValid = EvidenceNo
 		}
 	}
+}
+
+func enrichLobEvidenceFromStructuredInput(evidence *AddressValidationEvidence, request ValidationRequest, out lobUSVerificationResponse) {
+	if evidence == nil {
+		return
+	}
+	input := request.StructuredAddress.Normalize()
+	if !input.ValidUS() {
+		return
+	}
+
+	if out.Components != nil {
+		if primaryNumber := strings.TrimSpace(out.Components.PrimaryNumber); primaryNumber != "" {
+			evidence.Components.PrimaryNumberChanged = changedState(inputPrimaryNumber(input.Street1), primaryNumber)
+		}
+		if streetName := strings.TrimSpace(out.Components.StreetName); streetName != "" {
+			evidence.Components.StreetNameChanged = changedState(streetNameCore(input.Street1), streetNameCore(streetName))
+		}
+	}
+
+	normalized, ok := domain.StructuredAddressFromLegacyLines(evidence.NormalizedAddress, input.Country)
+	if !ok {
+		return
+	}
+	normalized = normalized.Normalize()
+	evidence.Components.CityChanged = changedState(input.City, normalized.City)
+	evidence.Components.StateChanged = changedState(input.State, normalized.State)
+	evidence.Components.FiveDigitZIPChanged = changedState(firstFiveZIP(input.PostalCode), firstFiveZIP(normalized.PostalCode))
+	if firstFiveZIP(input.PostalCode) == firstFiveZIP(normalized.PostalCode) &&
+		len(strings.TrimSpace(input.PostalCode)) == 5 &&
+		len(strings.TrimSpace(normalized.PostalCode)) == 10 {
+		evidence.Components.ZIPPlus4Added = EvidenceYes
+	} else {
+		evidence.Components.ZIPPlus4Added = EvidenceNo
+	}
+	evidence.Components.CountryChanged = changedState(input.Country, normalized.Country)
+}
+
+func changedState(left, right string) EvidenceState {
+	left = comparableAddressComponent(left)
+	right = comparableAddressComponent(right)
+	if left == "" || right == "" {
+		return EvidenceUnknown
+	}
+	if left == right {
+		return EvidenceNo
+	}
+	return EvidenceYes
+}
+
+func comparableAddressComponent(value string) string {
+	value = strings.ToUpper(strings.TrimSpace(value))
+	value = strings.NewReplacer(".", "", ",", "", "#", "", "-", " ").Replace(value)
+	return strings.Join(strings.Fields(value), " ")
+}
+
+func inputPrimaryNumber(line string) string {
+	fields := strings.Fields(strings.TrimSpace(line))
+	if len(fields) == 0 {
+		return ""
+	}
+	return strings.Trim(fields[0], ".,#")
+}
+
+func streetNameCore(line string) string {
+	line = comparableAddressComponent(line)
+	fields := strings.Fields(line)
+	if len(fields) == 0 {
+		return ""
+	}
+	if maybePrimaryNumber(fields[0]) {
+		fields = fields[1:]
+	}
+	out := make([]string, 0, len(fields))
+	for _, field := range fields {
+		if canonical, ok := streetDirectionAliases[field]; ok {
+			field = canonical
+		}
+		if _, ok := streetSuffixTokens[field]; ok {
+			continue
+		}
+		out = append(out, field)
+	}
+	return strings.Join(out, " ")
+}
+
+func maybePrimaryNumber(value string) bool {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return false
+	}
+	for _, ch := range value {
+		if ch >= '0' && ch <= '9' {
+			return true
+		}
+		if ch >= 'A' && ch <= 'Z' {
+			continue
+		}
+		return false
+	}
+	return false
+}
+
+func firstFiveZIP(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) < 5 {
+		return ""
+	}
+	for i := 0; i < 5; i++ {
+		if value[i] < '0' || value[i] > '9' {
+			return ""
+		}
+	}
+	return value[:5]
+}
+
+var streetDirectionAliases = map[string]string{
+	"N":         "NORTH",
+	"NORTH":     "NORTH",
+	"S":         "SOUTH",
+	"SOUTH":     "SOUTH",
+	"E":         "EAST",
+	"EAST":      "EAST",
+	"W":         "WEST",
+	"WEST":      "WEST",
+	"NE":        "NORTHEAST",
+	"NORTHEAST": "NORTHEAST",
+	"NW":        "NORTHWEST",
+	"NORTHWEST": "NORTHWEST",
+	"SE":        "SOUTHEAST",
+	"SOUTHEAST": "SOUTHEAST",
+	"SW":        "SOUTHWEST",
+	"SOUTHWEST": "SOUTHWEST",
+}
+
+var streetSuffixTokens = map[string]struct{}{
+	"ALLEY":     {},
+	"ALY":       {},
+	"AV":        {},
+	"AVE":       {},
+	"AVENUE":    {},
+	"BLVD":      {},
+	"BOULEVARD": {},
+	"CIR":       {},
+	"CIRCLE":    {},
+	"CT":        {},
+	"COURT":     {},
+	"DR":        {},
+	"DRIVE":     {},
+	"HWY":       {},
+	"HIGHWAY":   {},
+	"LN":        {},
+	"LANE":      {},
+	"PKWY":      {},
+	"PARKWAY":   {},
+	"PL":        {},
+	"PLACE":     {},
+	"RD":        {},
+	"ROAD":      {},
+	"ST":        {},
+	"STREET":    {},
+	"TER":       {},
+	"TERRACE":   {},
+	"TRL":       {},
+	"TRAIL":     {},
+	"WAY":       {},
 }
 
 func normalizedLobRecipient(inputName, recipient string) string {

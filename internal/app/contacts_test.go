@@ -202,3 +202,106 @@ func TestContactServiceCanAttachValidationToExistingMatchingContact(t *testing.T
 		t.Fatalf("attached contact = %#v, want reusable metadata", contact)
 	}
 }
+
+func TestContactServiceAttachSilentlyAppliesSafeStandardizationToUnchangedSavedRecipient(t *testing.T) {
+	store := memory.NewStore()
+	contacts := NewContactService(store)
+	validationService := NewAddressValidationService(store, nil)
+	ctx := context.Background()
+
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	review, err := validationService.ContinueRecipientAddress(ctx, user.ID, "Grace Hopper", domain.NewAddress("123 Deliverable St\nArlington, VA 22201"), "US")
+	if err != nil {
+		t.Fatalf("continue recipient: %v", err)
+	}
+	if review.SavedRecordUpdatePolicy != AddressValidationSavedRecordUpdateSafeStandardization {
+		t.Fatalf("review policy = %s, want safe_standardization", review.SavedRecordUpdatePolicy)
+	}
+	contact, err := contacts.SaveContact(ctx, user.ID, "", ContactInput{
+		Name:    "Grace Hopper",
+		Address: "123 Deliverable St\nArlington, VA 22201",
+	})
+	if err != nil {
+		t.Fatalf("save contact: %v", err)
+	}
+
+	contact, err = contacts.AttachApprovedAddressValidation(ctx, user.ID, contact.ID, review.ValidationID)
+	if err != nil {
+		t.Fatalf("attach approved validation: %v", err)
+	}
+	if contact.Address.String() != "123 DELIVERABLE ST\nARLINGTON, VA 22201" {
+		t.Fatalf("contact address = %q, want provider-normalized safe standardization", contact.Address.String())
+	}
+	if contact.AddressValidationApprovalID != review.ApprovalID || !contact.HasReusableRecipientAddressValidation() {
+		t.Fatalf("attached contact = %#v, want reusable approval metadata", contact)
+	}
+}
+
+func TestContactServiceAttachDoesNotOverwriteSavedRecipientWithMaterialCorrection(t *testing.T) {
+	store := memory.NewStore()
+	contacts := NewContactService(store)
+	validationService := NewAddressValidationService(store, nil)
+	ctx := context.Background()
+
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	validation, err := validationService.ValidateRecipientAddress(ctx, user.ID, "Grace Hopper", domain.NewAddress("123 Needs-Correction St\nArlington, VA 22201"), "US")
+	if err != nil {
+		t.Fatalf("validate recipient: %v", err)
+	}
+	if _, err := validationService.ApproveAddressValidation(ctx, user.ID, validation.ID); err != nil {
+		t.Fatalf("approve recipient: %v", err)
+	}
+	contact, err := contacts.SaveContact(ctx, user.ID, "", ContactInput{
+		Name:    "Grace Hopper",
+		Address: "123 Needs-Correction St\nArlington, VA 22201",
+	})
+	if err != nil {
+		t.Fatalf("save contact: %v", err)
+	}
+
+	_, err = contacts.AttachApprovedAddressValidation(ctx, user.ID, contact.ID, validation.ID)
+	if !errors.Is(err, storage.ErrConflict) {
+		t.Fatalf("attach material correction error = %v, want ErrConflict", err)
+	}
+	unchanged, err := store.GetContact(ctx, contact.ID)
+	if err != nil {
+		t.Fatalf("get contact: %v", err)
+	}
+	if unchanged.Address.String() != contact.Address.String() || unchanged.AddressValidationApprovalID != "" {
+		t.Fatalf("contact changed after rejected material attach: %#v", unchanged)
+	}
+}
+
+func TestContactServiceAttachRejectsManualEditAwayFromSavedRecipient(t *testing.T) {
+	store := memory.NewStore()
+	contacts := NewContactService(store)
+	validationService := NewAddressValidationService(store, nil)
+	ctx := context.Background()
+
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	review, err := validationService.ContinueRecipientAddress(ctx, user.ID, "Grace Hopper", domain.NewAddress("123 Deliverable St\nArlington, VA 22201"), "US")
+	if err != nil {
+		t.Fatalf("continue recipient: %v", err)
+	}
+	contact, err := contacts.SaveContact(ctx, user.ID, "", ContactInput{
+		Name:    "Grace Hopper",
+		Address: "124 Edited St\nArlington, VA 22201",
+	})
+	if err != nil {
+		t.Fatalf("save contact: %v", err)
+	}
+
+	_, err = contacts.AttachApprovedAddressValidation(ctx, user.ID, contact.ID, review.ValidationID)
+	if !errors.Is(err, storage.ErrConflict) {
+		t.Fatalf("attach edited contact error = %v, want ErrConflict", err)
+	}
+}

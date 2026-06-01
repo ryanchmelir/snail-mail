@@ -180,7 +180,7 @@ func runStructuredRecipientProof(ctx context.Context, store storage.Store, valid
 
 	contact, err := app.NewContactService(store).SaveContact(ctx, userID, "", app.ContactInput{
 		Name:                review.CanonicalName,
-		StructuredAddress:   address,
+		Address:             review.CanonicalAddress.String(),
 		AddressValidationID: review.ValidationID,
 	})
 	if err != nil {

@@ -23,6 +23,16 @@ func TestClassifyValidationEvidence(t *testing.T) {
 			reason:     "dpv_delivery_point_confirmed",
 		},
 		{
+			name: "zip plus four addition remains safe standardization",
+			mutate: func(e *AddressValidationEvidence) {
+				e.Components.ZIPPlus4Added = EvidenceYes
+			},
+			outcome:    ValidationDecisionAutoContinue,
+			class:      ValidationCorrectionSafeStandardization,
+			correction: domain.AddressCorrectionNone,
+			reason:     "dpv_delivery_point_confirmed",
+		},
+		{
 			name: "deliverable unnecessary unit auto continues when dpv proves safe",
 			mutate: func(e *AddressValidationEvidence) {
 				e.Deliverability = "deliverable_unnecessary_unit"
@@ -86,6 +96,66 @@ func TestClassifyValidationEvidence(t *testing.T) {
 			class:      ValidationCorrectionUndeliverable,
 			correction: domain.AddressCorrectionUnknown,
 			reason:     "primary_number_missing",
+		},
+		{
+			name: "primary number changed needs user choice",
+			mutate: func(e *AddressValidationEvidence) {
+				e.Components.PrimaryNumberChanged = EvidenceYes
+			},
+			outcome:    ValidationDecisionNeedsUserChoice,
+			class:      ValidationCorrectionMaterialCorrection,
+			correction: domain.AddressCorrectionUnknown,
+			reason:     "primary_number_changed",
+		},
+		{
+			name: "street name changed needs user choice",
+			mutate: func(e *AddressValidationEvidence) {
+				e.Components.StreetNameChanged = EvidenceYes
+			},
+			outcome:    ValidationDecisionNeedsUserChoice,
+			class:      ValidationCorrectionMaterialCorrection,
+			correction: domain.AddressCorrectionUnknown,
+			reason:     "street_name_changed",
+		},
+		{
+			name: "city changed needs user choice",
+			mutate: func(e *AddressValidationEvidence) {
+				e.Components.CityChanged = EvidenceYes
+			},
+			outcome:    ValidationDecisionNeedsUserChoice,
+			class:      ValidationCorrectionMaterialCorrection,
+			correction: domain.AddressCorrectionUnknown,
+			reason:     "city_changed",
+		},
+		{
+			name: "state changed needs user choice",
+			mutate: func(e *AddressValidationEvidence) {
+				e.Components.StateChanged = EvidenceYes
+			},
+			outcome:    ValidationDecisionNeedsUserChoice,
+			class:      ValidationCorrectionMaterialCorrection,
+			correction: domain.AddressCorrectionUnknown,
+			reason:     "state_changed",
+		},
+		{
+			name: "five digit zip changed needs user choice",
+			mutate: func(e *AddressValidationEvidence) {
+				e.Components.FiveDigitZIPChanged = EvidenceYes
+			},
+			outcome:    ValidationDecisionNeedsUserChoice,
+			class:      ValidationCorrectionMaterialCorrection,
+			correction: domain.AddressCorrectionUnknown,
+			reason:     "five_digit_zip_changed",
+		},
+		{
+			name: "country changed needs user choice",
+			mutate: func(e *AddressValidationEvidence) {
+				e.Components.CountryChanged = EvidenceYes
+			},
+			outcome:    ValidationDecisionNeedsUserChoice,
+			class:      ValidationCorrectionMaterialCorrection,
+			correction: domain.AddressCorrectionUnknown,
+			reason:     "country_changed",
 		},
 		{
 			name: "inactive dpv needs risk choice",
@@ -221,6 +291,9 @@ func TestClassifyValidationEvidence(t *testing.T) {
 			case ValidationDecisionAutoContinue:
 				if status != domain.AddressValidationDeliverable {
 					t.Fatalf("status = %s, want deliverable", status)
+				}
+				if decision.SelectedAddressSource != ValidationSelectedAddressProviderNormalized {
+					t.Fatalf("selected address source = %s, want provider_normalized", decision.SelectedAddressSource)
 				}
 			case ValidationDecisionNeedsUserChoice:
 				if status != domain.AddressValidationNeedsCorrection {
