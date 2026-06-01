@@ -107,6 +107,51 @@ func TestReturnAddressServiceCanonicalizesApprovedCorrection(t *testing.T) {
 	}
 }
 
+func TestReturnAddressServiceUpgradesLegacyValidationMetadataWithoutProviderCall(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	provider := &countingAddressProvider{delegate: validationprovider.NewFakeProvider()}
+	validationService := NewAddressValidationService(store, provider)
+	service := NewReturnAddressService(store, validationService)
+
+	validation, err := validationService.ValidateReturnAddress(ctx, user.ID, "Ada Lovelace", domain.NewAddress("1 Needs-Correction Way\nNew York, NY 10001"), "US")
+	if err != nil {
+		t.Fatalf("validate return address: %v", err)
+	}
+	validation, err = store.ApproveAddressValidation(ctx, validation.ID)
+	if err != nil {
+		t.Fatalf("legacy approve return snapshot: %v", err)
+	}
+	legacy := domain.NewReturnAddress(user.ID, validation.NormalizedName, validation.NormalizedAddress, validation.Country)
+	legacy.AddressValidationID = validation.ID
+	if _, err := store.SaveReturnAddress(ctx, legacy); err != nil {
+		t.Fatalf("save legacy checked return address: %v", err)
+	}
+	before := provider.calls
+
+	review, err := service.ReviewReturnAddress(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("review legacy return address: %v", err)
+	}
+	if !review.Ready || review.Validation.ApprovalID == "" {
+		t.Fatalf("legacy return review = %#v, want approval-backed reuse", review)
+	}
+	if provider.calls != before {
+		t.Fatalf("provider calls = %d, want unchanged %d", provider.calls, before)
+	}
+	upgraded, err := store.GetReturnAddress(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("get upgraded return address: %v", err)
+	}
+	if upgraded.AddressValidationApprovalID != review.Validation.ApprovalID || !upgraded.HasReusableReturnAddressValidation() {
+		t.Fatalf("upgraded return address = %#v, want reusable approval metadata", upgraded)
+	}
+}
+
 func TestReturnAddressServiceApprovalIsPurposeAndUserScoped(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()

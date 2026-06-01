@@ -16,58 +16,61 @@ type Store struct {
 	mu  sync.RWMutex
 	now func() time.Time
 
-	nextUserID       int
-	nextDraftID      int
-	nextLetterID     int
-	nextEventID      int
-	nextInviteID     int
-	nextArtifactID   int
-	nextPaymentID    int
-	nextPayEventID   int
-	nextOrderID      int
-	nextAttemptID    int
-	nextContactID    int
-	nextReturnAddrID int
-	nextAddressValID int
-	nextCheckoutID   int
-	nextFulfillID    int
-	nextFullEventID  int
+	nextUserID        int
+	nextDraftID       int
+	nextLetterID      int
+	nextEventID       int
+	nextInviteID      int
+	nextArtifactID    int
+	nextPaymentID     int
+	nextPayEventID    int
+	nextOrderID       int
+	nextAttemptID     int
+	nextContactID     int
+	nextReturnAddrID  int
+	nextAddressValID  int
+	nextAddressApprID int
+	nextCheckoutID    int
+	nextFulfillID     int
+	nextFullEventID   int
 
-	users                     map[domain.UserID]domain.User
-	identities                map[string]domain.SSHIdentity
-	invites                   map[string]domain.Invite
-	drafts                    map[domain.DraftID]domain.Draft
-	contacts                  map[domain.ContactID]domain.Contact
-	returnAddresses           map[domain.UserID]domain.ReturnAddress
-	addressValidations        map[domain.AddressValidationID]domain.AddressValidation
-	letters                   map[domain.LetterID]domain.Letter
-	artifacts                 map[domain.RenderedArtifactID]domain.RenderedArtifact
-	artifactByLetterHash      map[string]domain.RenderedArtifactID
-	paymentIntents            map[domain.PaymentIntentID]domain.PaymentIntent
-	paymentByUserKey          map[string]domain.PaymentIntentID
-	paymentByProviderID       map[string]domain.PaymentIntentID
-	paymentByCheckoutID       map[string]domain.PaymentIntentID
-	paymentByPaymentIntentID  map[string]domain.PaymentIntentID
-	paymentEvents             map[domain.PaymentEventID]domain.PaymentEvent
-	payEventByProviderID      map[string]domain.PaymentEventID
-	mailOrders                map[domain.MailOrderID]domain.MailOrder
-	mailOrderByUserKey        map[string]domain.MailOrderID
-	mailOrderByArtifact       map[string]domain.MailOrderID
-	paymentAttempts           map[domain.PaymentAttemptID]domain.PaymentAttempt
-	attemptByUserKey          map[string]domain.PaymentAttemptID
-	attemptByProviderID       map[string]domain.PaymentAttemptID
-	attemptByCheckoutID       map[string]domain.PaymentAttemptID
-	attemptByPaymentIntentID  map[string]domain.PaymentAttemptID
-	checkoutLinks             map[domain.CheckoutLinkID]domain.CheckoutLink
-	checkoutByTokenHash       map[string]domain.CheckoutLinkID
-	checkoutByPaymentIntent   map[domain.PaymentIntentID]domain.CheckoutLinkID
-	fulfillmentSubmissions    map[domain.FulfillmentSubmissionID]domain.FulfillmentSubmission
-	fulfillmentByUserKey      map[string]domain.FulfillmentSubmissionID
-	fulfillmentByProviderID   map[string]domain.FulfillmentSubmissionID
-	fulfillmentActiveByLetter map[domain.LetterID]domain.FulfillmentSubmissionID
-	fulfillmentEvents         map[domain.FulfillmentEventID]domain.FulfillmentEvent
-	fullEventByProviderID     map[string]domain.FulfillmentEventID
-	events                    map[domain.LetterID][]domain.MailEvent
+	users                       map[domain.UserID]domain.User
+	identities                  map[string]domain.SSHIdentity
+	invites                     map[string]domain.Invite
+	drafts                      map[domain.DraftID]domain.Draft
+	contacts                    map[domain.ContactID]domain.Contact
+	returnAddresses             map[domain.UserID]domain.ReturnAddress
+	addressValidations          map[domain.AddressValidationID]domain.AddressValidation
+	addressValidationApprovals  map[domain.AddressValidationApprovalID]domain.AddressValidationApproval
+	addressApprovalByValidation map[domain.AddressValidationID]domain.AddressValidationApprovalID
+	letters                     map[domain.LetterID]domain.Letter
+	artifacts                   map[domain.RenderedArtifactID]domain.RenderedArtifact
+	artifactByLetterHash        map[string]domain.RenderedArtifactID
+	paymentIntents              map[domain.PaymentIntentID]domain.PaymentIntent
+	paymentByUserKey            map[string]domain.PaymentIntentID
+	paymentByProviderID         map[string]domain.PaymentIntentID
+	paymentByCheckoutID         map[string]domain.PaymentIntentID
+	paymentByPaymentIntentID    map[string]domain.PaymentIntentID
+	paymentEvents               map[domain.PaymentEventID]domain.PaymentEvent
+	payEventByProviderID        map[string]domain.PaymentEventID
+	mailOrders                  map[domain.MailOrderID]domain.MailOrder
+	mailOrderByUserKey          map[string]domain.MailOrderID
+	mailOrderByArtifact         map[string]domain.MailOrderID
+	paymentAttempts             map[domain.PaymentAttemptID]domain.PaymentAttempt
+	attemptByUserKey            map[string]domain.PaymentAttemptID
+	attemptByProviderID         map[string]domain.PaymentAttemptID
+	attemptByCheckoutID         map[string]domain.PaymentAttemptID
+	attemptByPaymentIntentID    map[string]domain.PaymentAttemptID
+	checkoutLinks               map[domain.CheckoutLinkID]domain.CheckoutLink
+	checkoutByTokenHash         map[string]domain.CheckoutLinkID
+	checkoutByPaymentIntent     map[domain.PaymentIntentID]domain.CheckoutLinkID
+	fulfillmentSubmissions      map[domain.FulfillmentSubmissionID]domain.FulfillmentSubmission
+	fulfillmentByUserKey        map[string]domain.FulfillmentSubmissionID
+	fulfillmentByProviderID     map[string]domain.FulfillmentSubmissionID
+	fulfillmentActiveByLetter   map[domain.LetterID]domain.FulfillmentSubmissionID
+	fulfillmentEvents           map[domain.FulfillmentEventID]domain.FulfillmentEvent
+	fullEventByProviderID       map[string]domain.FulfillmentEventID
+	events                      map[domain.LetterID][]domain.MailEvent
 }
 
 var _ storage.Store = (*Store)(nil)
@@ -84,42 +87,44 @@ func NewStoreWithClock(now func() time.Time) *Store {
 	}
 
 	return &Store{
-		now:                       now,
-		users:                     make(map[domain.UserID]domain.User),
-		identities:                make(map[string]domain.SSHIdentity),
-		invites:                   make(map[string]domain.Invite),
-		drafts:                    make(map[domain.DraftID]domain.Draft),
-		contacts:                  make(map[domain.ContactID]domain.Contact),
-		returnAddresses:           make(map[domain.UserID]domain.ReturnAddress),
-		addressValidations:        make(map[domain.AddressValidationID]domain.AddressValidation),
-		letters:                   make(map[domain.LetterID]domain.Letter),
-		artifacts:                 make(map[domain.RenderedArtifactID]domain.RenderedArtifact),
-		artifactByLetterHash:      make(map[string]domain.RenderedArtifactID),
-		paymentIntents:            make(map[domain.PaymentIntentID]domain.PaymentIntent),
-		paymentByUserKey:          make(map[string]domain.PaymentIntentID),
-		paymentByProviderID:       make(map[string]domain.PaymentIntentID),
-		paymentByCheckoutID:       make(map[string]domain.PaymentIntentID),
-		paymentByPaymentIntentID:  make(map[string]domain.PaymentIntentID),
-		paymentEvents:             make(map[domain.PaymentEventID]domain.PaymentEvent),
-		payEventByProviderID:      make(map[string]domain.PaymentEventID),
-		mailOrders:                make(map[domain.MailOrderID]domain.MailOrder),
-		mailOrderByUserKey:        make(map[string]domain.MailOrderID),
-		mailOrderByArtifact:       make(map[string]domain.MailOrderID),
-		paymentAttempts:           make(map[domain.PaymentAttemptID]domain.PaymentAttempt),
-		attemptByUserKey:          make(map[string]domain.PaymentAttemptID),
-		attemptByProviderID:       make(map[string]domain.PaymentAttemptID),
-		attemptByCheckoutID:       make(map[string]domain.PaymentAttemptID),
-		attemptByPaymentIntentID:  make(map[string]domain.PaymentAttemptID),
-		checkoutLinks:             make(map[domain.CheckoutLinkID]domain.CheckoutLink),
-		checkoutByTokenHash:       make(map[string]domain.CheckoutLinkID),
-		checkoutByPaymentIntent:   make(map[domain.PaymentIntentID]domain.CheckoutLinkID),
-		fulfillmentSubmissions:    make(map[domain.FulfillmentSubmissionID]domain.FulfillmentSubmission),
-		fulfillmentByUserKey:      make(map[string]domain.FulfillmentSubmissionID),
-		fulfillmentByProviderID:   make(map[string]domain.FulfillmentSubmissionID),
-		fulfillmentActiveByLetter: make(map[domain.LetterID]domain.FulfillmentSubmissionID),
-		fulfillmentEvents:         make(map[domain.FulfillmentEventID]domain.FulfillmentEvent),
-		fullEventByProviderID:     make(map[string]domain.FulfillmentEventID),
-		events:                    make(map[domain.LetterID][]domain.MailEvent),
+		now:                         now,
+		users:                       make(map[domain.UserID]domain.User),
+		identities:                  make(map[string]domain.SSHIdentity),
+		invites:                     make(map[string]domain.Invite),
+		drafts:                      make(map[domain.DraftID]domain.Draft),
+		contacts:                    make(map[domain.ContactID]domain.Contact),
+		returnAddresses:             make(map[domain.UserID]domain.ReturnAddress),
+		addressValidations:          make(map[domain.AddressValidationID]domain.AddressValidation),
+		addressValidationApprovals:  make(map[domain.AddressValidationApprovalID]domain.AddressValidationApproval),
+		addressApprovalByValidation: make(map[domain.AddressValidationID]domain.AddressValidationApprovalID),
+		letters:                     make(map[domain.LetterID]domain.Letter),
+		artifacts:                   make(map[domain.RenderedArtifactID]domain.RenderedArtifact),
+		artifactByLetterHash:        make(map[string]domain.RenderedArtifactID),
+		paymentIntents:              make(map[domain.PaymentIntentID]domain.PaymentIntent),
+		paymentByUserKey:            make(map[string]domain.PaymentIntentID),
+		paymentByProviderID:         make(map[string]domain.PaymentIntentID),
+		paymentByCheckoutID:         make(map[string]domain.PaymentIntentID),
+		paymentByPaymentIntentID:    make(map[string]domain.PaymentIntentID),
+		paymentEvents:               make(map[domain.PaymentEventID]domain.PaymentEvent),
+		payEventByProviderID:        make(map[string]domain.PaymentEventID),
+		mailOrders:                  make(map[domain.MailOrderID]domain.MailOrder),
+		mailOrderByUserKey:          make(map[string]domain.MailOrderID),
+		mailOrderByArtifact:         make(map[string]domain.MailOrderID),
+		paymentAttempts:             make(map[domain.PaymentAttemptID]domain.PaymentAttempt),
+		attemptByUserKey:            make(map[string]domain.PaymentAttemptID),
+		attemptByProviderID:         make(map[string]domain.PaymentAttemptID),
+		attemptByCheckoutID:         make(map[string]domain.PaymentAttemptID),
+		attemptByPaymentIntentID:    make(map[string]domain.PaymentAttemptID),
+		checkoutLinks:               make(map[domain.CheckoutLinkID]domain.CheckoutLink),
+		checkoutByTokenHash:         make(map[string]domain.CheckoutLinkID),
+		checkoutByPaymentIntent:     make(map[domain.PaymentIntentID]domain.CheckoutLinkID),
+		fulfillmentSubmissions:      make(map[domain.FulfillmentSubmissionID]domain.FulfillmentSubmission),
+		fulfillmentByUserKey:        make(map[string]domain.FulfillmentSubmissionID),
+		fulfillmentByProviderID:     make(map[string]domain.FulfillmentSubmissionID),
+		fulfillmentActiveByLetter:   make(map[domain.LetterID]domain.FulfillmentSubmissionID),
+		fulfillmentEvents:           make(map[domain.FulfillmentEventID]domain.FulfillmentEvent),
+		fullEventByProviderID:       make(map[string]domain.FulfillmentEventID),
+		events:                      make(map[domain.LetterID][]domain.MailEvent),
 	}
 }
 
@@ -709,6 +714,118 @@ func (s *Store) ApproveAddressValidation(ctx context.Context, id domain.AddressV
 
 	s.addressValidations[id] = cloneAddressValidation(validation)
 	return validation, nil
+}
+
+func (s *Store) CreateAddressValidationApproval(ctx context.Context, approval domain.AddressValidationApproval) (domain.AddressValidationApproval, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.AddressValidationApproval{}, err
+	}
+	normalizeAddressValidationApproval(&approval)
+	if !approval.Valid() {
+		return domain.AddressValidationApproval{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	validation, ok := s.addressValidations[approval.ValidationID]
+	if !ok {
+		return domain.AddressValidationApproval{}, storage.ErrNotFound
+	}
+	if validation.UserID != approval.UserID || validation.Purpose != approval.Purpose {
+		return domain.AddressValidationApproval{}, storage.ErrConflict
+	}
+	if !validation.Approved || (validation.Status != domain.AddressValidationDeliverable && validation.Status != domain.AddressValidationNeedsCorrection) {
+		return domain.AddressValidationApproval{}, storage.ErrConflict
+	}
+	if _, ok := s.addressApprovalByValidation[approval.ValidationID]; ok {
+		return domain.AddressValidationApproval{}, storage.ErrConflict
+	}
+	if approval.ID != "" {
+		if _, ok := s.addressValidationApprovals[approval.ID]; ok {
+			return domain.AddressValidationApproval{}, storage.ErrConflict
+		}
+	} else {
+		s.nextAddressApprID++
+		approval.ID = domain.AddressValidationApprovalID(formatID("addrapp", s.nextAddressApprID))
+	}
+
+	approval.CreatedAt = s.now()
+	s.addressValidationApprovals[approval.ID] = cloneAddressValidationApproval(approval)
+	s.addressApprovalByValidation[approval.ValidationID] = approval.ID
+	return cloneAddressValidationApproval(approval), nil
+}
+
+func (s *Store) GetAddressValidationApproval(ctx context.Context, id domain.AddressValidationApprovalID) (domain.AddressValidationApproval, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.AddressValidationApproval{}, err
+	}
+	if id == "" {
+		return domain.AddressValidationApproval{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	approval, ok := s.addressValidationApprovals[id]
+	if !ok {
+		return domain.AddressValidationApproval{}, storage.ErrNotFound
+	}
+	return cloneAddressValidationApproval(approval), nil
+}
+
+func (s *Store) GetAddressValidationApprovalByValidation(ctx context.Context, validationID domain.AddressValidationID) (domain.AddressValidationApproval, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.AddressValidationApproval{}, err
+	}
+	if validationID == "" {
+		return domain.AddressValidationApproval{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	id, ok := s.addressApprovalByValidation[validationID]
+	if !ok {
+		return domain.AddressValidationApproval{}, storage.ErrNotFound
+	}
+	return cloneAddressValidationApproval(s.addressValidationApprovals[id]), nil
+}
+
+func (s *Store) ListAddressValidationApprovals(ctx context.Context, userID domain.UserID, purpose domain.AddressValidationPurpose, limit int) ([]domain.AddressValidationApproval, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if userID == "" || !purpose.Valid() {
+		return nil, storage.ErrInvalidArgument
+	}
+	if limit <= 0 {
+		limit = 100
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if _, ok := s.users[userID]; !ok {
+		return nil, storage.ErrNotFound
+	}
+
+	var approvals []domain.AddressValidationApproval
+	for _, approval := range s.addressValidationApprovals {
+		if approval.UserID == userID && approval.Purpose == purpose {
+			approvals = append(approvals, cloneAddressValidationApproval(approval))
+		}
+	}
+	sort.Slice(approvals, func(i, j int) bool {
+		if approvals[i].CreatedAt.Equal(approvals[j].CreatedAt) {
+			return approvals[i].ID > approvals[j].ID
+		}
+		return approvals[i].CreatedAt.After(approvals[j].CreatedAt)
+	})
+	if len(approvals) > limit {
+		approvals = approvals[:limit]
+	}
+	return approvals, nil
 }
 
 func (s *Store) SaveLetter(ctx context.Context, letter domain.Letter) (domain.Letter, error) {
@@ -2404,13 +2521,38 @@ func normalizeAddressValidation(validation *domain.AddressValidation) {
 	validation.Provider = strings.TrimSpace(validation.Provider)
 	validation.ProviderReferenceID = strings.TrimSpace(validation.ProviderReferenceID)
 	validation.ProviderRawStatus = strings.TrimSpace(validation.ProviderRawStatus)
+	validation.EvidenceVersion = strings.TrimSpace(validation.EvidenceVersion)
+	validation.ProviderEvidenceJSON = strings.TrimSpace(validation.ProviderEvidenceJSON)
+	validation.EvidenceHash = strings.TrimSpace(validation.EvidenceHash)
+	validation.DecisionOutcome = domain.AddressValidationDecisionOutcome(strings.TrimSpace(string(validation.DecisionOutcome)))
+	validation.CorrectionClass = domain.AddressValidationCorrectionClass(strings.TrimSpace(string(validation.CorrectionClass)))
+	validation.DecisionReasonCodes = normalizeStringSlice(validation.DecisionReasonCodes)
 	if validation.Country == "" {
 		validation.Country = "US"
 	}
 }
 
+func normalizeAddressValidationApproval(approval *domain.AddressValidationApproval) {
+	approval.ID = domain.AddressValidationApprovalID(strings.TrimSpace(string(approval.ID)))
+	approval.ValidationID = domain.AddressValidationID(strings.TrimSpace(string(approval.ValidationID)))
+	approval.DecisionOutcome = domain.AddressValidationDecisionOutcome(strings.TrimSpace(string(approval.DecisionOutcome)))
+	approval.CorrectionClass = domain.AddressValidationCorrectionClass(strings.TrimSpace(string(approval.CorrectionClass)))
+	approval.ApprovalKind = domain.AddressValidationApprovalKind(strings.TrimSpace(string(approval.ApprovalKind)))
+	approval.SelectedName = strings.TrimSpace(approval.SelectedName)
+	approval.SelectedCountry = strings.ToUpper(strings.TrimSpace(approval.SelectedCountry))
+	if approval.SelectedCountry == "" {
+		approval.SelectedCountry = "US"
+	}
+	approval.SelectedAddressFingerprint = strings.TrimSpace(approval.SelectedAddressFingerprint)
+	approval.SelectedAddressSource = domain.AddressValidationSelectedAddressSource(strings.TrimSpace(string(approval.SelectedAddressSource)))
+	approval.ReasonCodes = normalizeStringSlice(approval.ReasonCodes)
+	approval.EvidenceVersion = strings.TrimSpace(approval.EvidenceVersion)
+	approval.EvidenceHash = strings.TrimSpace(approval.EvidenceHash)
+}
+
 func normalizeContact(contact *domain.Contact) {
 	contact.Name = strings.TrimSpace(contact.Name)
+	contact.AddressValidationApprovalID = domain.AddressValidationApprovalID(strings.TrimSpace(string(contact.AddressValidationApprovalID)))
 	contact.AddressValidationID = domain.AddressValidationID(strings.TrimSpace(string(contact.AddressValidationID)))
 	contact.AddressValidationFingerprint = strings.TrimSpace(contact.AddressValidationFingerprint)
 	if contact.AddressValidationCheckedAt != nil {
@@ -2423,7 +2565,9 @@ func normalizeReturnAddress(address *domain.ReturnAddress) {
 	address.Name = strings.TrimSpace(address.Name)
 	address.Country = strings.ToUpper(strings.TrimSpace(address.Country))
 	address.ReceiptEmail = strings.TrimSpace(address.ReceiptEmail)
+	address.AddressValidationApprovalID = domain.AddressValidationApprovalID(strings.TrimSpace(string(address.AddressValidationApprovalID)))
 	address.AddressValidationID = domain.AddressValidationID(strings.TrimSpace(string(address.AddressValidationID)))
+	address.AddressValidationFingerprint = strings.TrimSpace(address.AddressValidationFingerprint)
 	if address.Country == "" {
 		address.Country = "US"
 	}
@@ -2434,7 +2578,13 @@ func cloneAddressValidation(validation domain.AddressValidation) domain.AddressV
 		approvedAt := *validation.ApprovedAt
 		validation.ApprovedAt = &approvedAt
 	}
+	validation.DecisionReasonCodes = cloneStringSlice(validation.DecisionReasonCodes)
 	return validation
+}
+
+func cloneAddressValidationApproval(approval domain.AddressValidationApproval) domain.AddressValidationApproval {
+	approval.ReasonCodes = cloneStringSlice(approval.ReasonCodes)
+	return approval
 }
 
 func cloneContact(contact domain.Contact) domain.Contact {
@@ -2443,6 +2593,29 @@ func cloneContact(contact domain.Contact) domain.Contact {
 		contact.AddressValidationCheckedAt = &checkedAt
 	}
 	return contact
+}
+
+func normalizeStringSlice(values []string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	normalized := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value != "" {
+			normalized = append(normalized, value)
+		}
+	}
+	return normalized
+}
+
+func cloneStringSlice(values []string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	cloned := make([]string, len(values))
+	copy(cloned, values)
+	return cloned
 }
 
 func sortAddressValidationUsageBuckets(buckets []domain.AddressValidationUsageBucket) {

@@ -737,8 +737,12 @@ func TestAdminFulfillmentSubmitLobTestReportsPreRequestAddressFailure(t *testing
 	if !ok {
 		t.Fatalf("return validation missing canonical address")
 	}
+	invalidReturnApproval, err := store.GetAddressValidationApprovalByValidation(ctx, invalidReturnValidation.ID)
+	if err != nil {
+		t.Fatalf("get invalid return validation approval: %v", err)
+	}
 	invalidReturnAddress := domain.NewReturnAddress(fixture.order.UserID, invalidReturnCanonical.Name, invalidReturnCanonical.Address, invalidReturnCanonical.Country)
-	invalidReturnAddress.AddressValidationID = invalidReturnValidation.ID
+	invalidReturnAddress.ApplyReturnAddressValidationApproval(invalidReturnApproval.ID, invalidReturnValidation.ID)
 	if _, err := store.SaveReturnAddress(ctx, invalidReturnAddress); err != nil {
 		t.Fatalf("save invalid return address: %v", err)
 	}
@@ -1190,8 +1194,12 @@ func createAdminLobPaidOrderFixture(t *testing.T, store storage.Store, idempoten
 	if !ok {
 		t.Fatalf("return validation missing canonical address")
 	}
+	returnApproval, err := store.GetAddressValidationApprovalByValidation(ctx, returnValidation.ID)
+	if err != nil {
+		t.Fatalf("get return validation approval: %v", err)
+	}
 	returnAddress := domain.NewReturnAddress(user.ID, returnCanonical.Name, returnCanonical.Address, returnCanonical.Country)
-	returnAddress.AddressValidationID = returnValidation.ID
+	returnAddress.ApplyReturnAddressValidationApproval(returnApproval.ID, returnValidation.ID)
 	if _, err := store.SaveReturnAddress(ctx, returnAddress); err != nil {
 		t.Fatalf("save return address: %v", err)
 	}
@@ -1236,8 +1244,8 @@ func createAdminLobPaidOrderFixture(t *testing.T, store storage.Store, idempoten
 	order.AmountCents = 299
 	order.ArtifactHash = artifact.ContentHash
 	order.PageCount = artifact.PageCount
-	order.ReturnName = "Sensitive Sender"
-	order.ReturnAddress = returnAddressValue
+	order.ReturnName = returnCanonical.Name
+	order.ReturnAddress = returnCanonical.Address
 	order.RecipientAddressValidationID = recipientValidation.ID
 	order, err = store.CreateMailOrder(ctx, order)
 	if err != nil {

@@ -78,27 +78,27 @@ func (s *ContactService) applyApprovedContactAddressValidation(ctx context.Conte
 	if validation.Purpose != domain.AddressValidationPurposeRecipient {
 		return storage.ErrConflict
 	}
-	canonical, ok := ApprovedCanonicalAddress(validation)
-	if !ok {
-		return storage.ErrConflict
+	validation, approval, err := ensureStoredAddressValidationApproval(ctx, s.store, validation, addressValidationApprovalSelectionManual)
+	if err != nil {
+		return err
 	}
 	input := AddressValidationInput{
 		UserID:  contact.UserID,
 		Purpose: domain.AddressValidationPurposeRecipient,
 		Name:    contact.Name,
 		Address: contact.Address,
-		Country: canonical.Country,
+		Country: approval.SelectedCountry,
 	}
-	if !addressValidationMatchesCanonicalInput(validation, input) {
+	if !addressValidationApprovalMatchesInput(approval, input) {
 		return storage.ErrConflict
 	}
 
-	contact.Name = canonical.Name
-	contact.Address = canonical.Address
+	contact.Name = approval.SelectedName
+	contact.Address = approval.SelectedAddress
 	checkedAt := validation.UpdatedAt
 	if validation.ApprovedAt != nil {
 		checkedAt = *validation.ApprovedAt
 	}
-	contact.ApplyRecipientAddressValidation(validation.ID, checkedAt)
+	contact.ApplyRecipientAddressValidationApproval(approval.ID, validation.ID, checkedAt)
 	return nil
 }

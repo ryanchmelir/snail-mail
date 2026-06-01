@@ -41,6 +41,10 @@ type Store interface {
 	ListAddressValidations(ctx context.Context, userID domain.UserID, purpose domain.AddressValidationPurpose, limit int) ([]domain.AddressValidation, error)
 	ListAddressValidationUsage(ctx context.Context, filter domain.AddressValidationUsageFilter) ([]domain.AddressValidationUsageBucket, error)
 	ApproveAddressValidation(ctx context.Context, id domain.AddressValidationID) (domain.AddressValidation, error)
+	CreateAddressValidationApproval(ctx context.Context, approval domain.AddressValidationApproval) (domain.AddressValidationApproval, error)
+	GetAddressValidationApproval(ctx context.Context, id domain.AddressValidationApprovalID) (domain.AddressValidationApproval, error)
+	GetAddressValidationApprovalByValidation(ctx context.Context, validationID domain.AddressValidationID) (domain.AddressValidationApproval, error)
+	ListAddressValidationApprovals(ctx context.Context, userID domain.UserID, purpose domain.AddressValidationPurpose, limit int) ([]domain.AddressValidationApproval, error)
 
 	SaveLetter(ctx context.Context, letter domain.Letter) (domain.Letter, error)
 	GetLetter(ctx context.Context, id domain.LetterID) (domain.Letter, error)

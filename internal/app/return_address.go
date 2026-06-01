@@ -39,7 +39,7 @@ func (s *ReturnAddressService) SaveReturnAddress(ctx context.Context, userID dom
 	}
 	address := domain.NewReturnAddress(userID, input.Name, domain.NewAddress(input.Address), input.Country)
 	address.ReceiptEmail = strings.TrimSpace(input.ReceiptEmail)
-	address.AddressValidationID = ""
+	address.ClearAddressValidation()
 	saved, err := s.store.SaveReturnAddress(ctx, address)
 	if err != nil {
 		return ReturnAddressView{}, err
@@ -101,17 +101,16 @@ func (s *ReturnAddressService) ApproveReturnAddressValidationForReview(ctx conte
 			ValidationID: validation.ID,
 		}
 	}
-	validation, err = s.addressValidation.ApproveAddressValidation(ctx, userID, id)
+	review, err := s.addressValidation.ApproveAddressValidationForReview(ctx, userID, id)
 	if err != nil {
 		return ReturnAddressView{}, err
 	}
-	canonical, ok := ApprovedCanonicalAddress(validation)
-	if !ok {
+	if review.ApprovalID == "" || review.ValidationID == "" || review.CanonicalName == "" || review.CanonicalAddress.Empty() {
 		return ReturnAddressView{}, storage.ErrConflict
 	}
-	address := domain.NewReturnAddress(userID, canonical.Name, canonical.Address, canonical.Country)
+	address := domain.NewReturnAddress(userID, review.CanonicalName, review.CanonicalAddress, review.Country)
 	address.ReceiptEmail = current.ReceiptEmail
-	address.AddressValidationID = canonical.ValidationID
+	address.ApplyReturnAddressValidationApproval(review.ApprovalID, review.ValidationID)
 	saved, err := s.store.SaveReturnAddress(ctx, address)
 	if err != nil {
 		return ReturnAddressView{}, err
@@ -120,7 +119,7 @@ func (s *ReturnAddressService) ApproveReturnAddressValidationForReview(ctx conte
 }
 
 func (s *ReturnAddressService) reviewSavedReturnAddress(ctx context.Context, address domain.ReturnAddress) (ReturnAddressView, error) {
-	if !address.Valid() {
+	if address.UserID == "" || strings.TrimSpace(address.Name) == "" || address.Address.Empty() || strings.TrimSpace(address.Country) == "" {
 		return ReturnAddressView{}, storage.ErrInvalidArgument
 	}
 	if s.addressValidation == nil {
@@ -136,7 +135,22 @@ func (s *ReturnAddressService) reviewSavedReturnAddress(ctx context.Context, add
 		gate AddressValidationGateView
 		err  error
 	)
-	if address.AddressValidationID != "" {
+	if address.AddressValidationID != "" && !address.HasReusableReturnAddressValidation() {
+		upgraded, ok, upgradeErr := s.upgradeReturnAddressValidationApproval(ctx, address)
+		if upgradeErr != nil {
+			return ReturnAddressView{}, upgradeErr
+		}
+		if ok {
+			address = upgraded
+			input = returnAddressValidationInput(address)
+			gate, err = s.addressValidation.CheckApprovedAddressValidation(ctx, input, address.AddressValidationID)
+		} else {
+			gate = newAddressValidationGateView(input)
+			gate.ValidationID = address.AddressValidationID
+			gate.ApprovalID = address.AddressValidationApprovalID
+			gate.Reason = AddressValidationGateStale
+		}
+	} else if address.AddressValidationID != "" {
 		gate, err = s.addressValidation.CheckApprovedAddressValidation(ctx, input, address.AddressValidationID)
 	} else {
 		gate, err = s.addressValidation.CheckApprovedAddress(ctx, input)
@@ -145,6 +159,45 @@ func (s *ReturnAddressService) reviewSavedReturnAddress(ctx context.Context, add
 		return ReturnAddressView{}, err
 	}
 	return returnAddressView(address, addressValidationReviewFromGateView(gate)), nil
+}
+
+func (s *ReturnAddressService) upgradeReturnAddressValidationApproval(ctx context.Context, address domain.ReturnAddress) (domain.ReturnAddress, bool, error) {
+	if s == nil || s.store == nil || s.addressValidation == nil || address.AddressValidationID == "" || address.AddressValidationApprovalID != "" {
+		return domain.ReturnAddress{}, false, nil
+	}
+	if strings.TrimSpace(address.AddressValidationFingerprint) != "" &&
+		strings.TrimSpace(address.AddressValidationFingerprint) != address.ReturnAddressValidationFingerprint() {
+		return domain.ReturnAddress{}, false, nil
+	}
+	validation, err := s.store.GetAddressValidation(ctx, address.AddressValidationID)
+	if errors.Is(err, storage.ErrNotFound) {
+		return domain.ReturnAddress{}, false, nil
+	}
+	if err != nil {
+		return domain.ReturnAddress{}, false, err
+	}
+	if validation.UserID != address.UserID || validation.Purpose != domain.AddressValidationPurposeReturn {
+		return domain.ReturnAddress{}, false, nil
+	}
+	validation, approval, err := ensureStoredAddressValidationApproval(ctx, s.store, validation, addressValidationApprovalSelectionManual)
+	if errors.Is(err, storage.ErrConflict) {
+		return domain.ReturnAddress{}, false, nil
+	}
+	if err != nil {
+		return domain.ReturnAddress{}, false, err
+	}
+	input := returnAddressValidationInput(address)
+	input.Country = approval.SelectedCountry
+	if !addressValidationApprovalMatchesInput(approval, input) {
+		return domain.ReturnAddress{}, false, nil
+	}
+	upgraded := address
+	upgraded.ApplyReturnAddressValidationApproval(approval.ID, validation.ID)
+	saved, err := s.store.SaveReturnAddress(ctx, upgraded)
+	if err != nil {
+		return domain.ReturnAddress{}, false, err
+	}
+	return saved, true, nil
 }
 
 func returnAddressValidationInput(address domain.ReturnAddress) AddressValidationInput {

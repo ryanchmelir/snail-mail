@@ -247,6 +247,31 @@ func TestCheckoutServiceUsesCanonicalCorrectedRecipientAddress(t *testing.T) {
 	}
 }
 
+func TestCheckoutServiceRejectsProviderUnavailableRecipientValidation(t *testing.T) {
+	store := memory.NewStore()
+	service := NewPersistentCheckoutService(store, DefaultPricingPolicy(), NewFakePaymentProvider())
+	validationService := NewAddressValidationService(store, nil)
+	service.WithAddressValidationService(validationService)
+	ctx := context.Background()
+
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	input := DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 Provider-Error St\nArlington, VA 22201",
+		Body:     "Provider unavailable should fail closed at checkout.",
+	}
+	if _, err := validationService.ValidateRecipientAddress(ctx, user.ID, input.ToName, domain.NewAddress(input.Address), "US"); err != nil {
+		t.Fatalf("validate recipient: %v", err)
+	}
+
+	_, err = service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-provider-unavailable", input)
+	assertAddressGateError(t, err, AddressValidationGateProviderUnavailable)
+}
+
 func TestCheckoutServiceAddsShortCheckoutPresentation(t *testing.T) {
 	store := memory.NewStore()
 	links := NewCheckoutLinkService(store, CheckoutLinkConfig{
