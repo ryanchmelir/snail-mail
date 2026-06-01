@@ -1440,6 +1440,27 @@ Slice P18: staging release-candidate deploy for main commit f706dc8.
   no live Lob sends were enabled, no worker loop was started, and no backfill
   `--apply` was run.
 
+Slice P19: staging deploy/update for main commit 3c2ab23.
+
+- Preserved `docs/staging-main-3c2ab23-deploy-2026-06-01.md`.
+- Deployed integrated `main` commit `3c2ab23` (`Merge TUI launch hydration
+  fix`) to `snailmail-staging`, including Web Checkout `cf4da95` for Stripe
+  Checkout Link display suppression plus expired checkout parity
+  normalization, TUI/UX `b67de28` for post-splash sender profile hydration,
+  and latest merged Address/Fulfillment staging evidence docs.
+- Recorded Fly release version `26`, release ID
+  `RGb7R06QQkobJSkYDQve9xvBR`, and image
+  `registry.fly.io/snailmail-staging:deployment-01KT2AWANE069H2RJAT6RDQHN6`.
+- Verified API health `ok`, Fly machine checks for `api` and `sshd`, public
+  SSH TCP `23234` reaching the Go/Wish auth boundary before expected publickey
+  rejection, `payment_read_model=order_attempt`, `address_provider=lob`,
+  `LOB_API_KEY_MODE=test`, `STRIPE_SECRET_KEY_MODE=test`, and fulfillment
+  guardrails disabled.
+- No production resources were created, no DNS was changed, no production
+  secrets or payment settings were changed, no provider secrets were changed,
+  no live Lob sends were enabled, no worker loop was started, and no backfill
+  `--apply` was run.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
