@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -181,6 +182,125 @@ func TestLobProviderMapsDeliverabilityStatuses(t *testing.T) {
 	}
 }
 
+func TestLobProviderUSVerificationTestModeRequestBodies(t *testing.T) {
+	tests := []struct {
+		name                   string
+		address                string
+		responseDeliverability string
+		expectedBody           string
+		expectedStatus         domain.AddressValidationStatus
+		expectedCorrection     domain.AddressValidationCorrection
+		expectedOutcome        ValidationDecisionOutcome
+		expectedReason         string
+		expectedFixture        bool
+	}{
+		{
+			name:                   "deliverable",
+			address:                "deliverable\nTest, FL 11111",
+			responseDeliverability: "deliverable",
+			expectedBody:           `{"primary_line":"deliverable","recipient":"Fixture Recipient","zip_code":"11111"}`,
+			expectedStatus:         domain.AddressValidationDeliverable,
+			expectedCorrection:     domain.AddressCorrectionNone,
+			expectedOutcome:        ValidationDecisionAutoContinue,
+			expectedReason:         "lob_test_fixture_deliverable",
+			expectedFixture:        true,
+		},
+		{
+			name:                   "missing unit",
+			address:                "missing unit\nTest, FL 11111",
+			responseDeliverability: "deliverable_missing_unit",
+			expectedBody:           `{"primary_line":"missing unit","recipient":"Fixture Recipient","zip_code":"11111"}`,
+			expectedStatus:         domain.AddressValidationNeedsCorrection,
+			expectedCorrection:     domain.AddressCorrectionMissingUnit,
+			expectedOutcome:        ValidationDecisionNeedsUserChoice,
+			expectedReason:         "provider_missing_unit",
+			expectedFixture:        true,
+		},
+		{
+			name:                   "incorrect unit",
+			address:                "incorrect unit\nTest, FL 11111",
+			responseDeliverability: "deliverable_incorrect_unit",
+			expectedBody:           `{"primary_line":"incorrect unit","recipient":"Fixture Recipient","zip_code":"11111"}`,
+			expectedStatus:         domain.AddressValidationNeedsCorrection,
+			expectedCorrection:     domain.AddressCorrectionIncorrectUnit,
+			expectedOutcome:        ValidationDecisionNeedsUserChoice,
+			expectedReason:         "provider_incorrect_unit",
+			expectedFixture:        true,
+		},
+		{
+			name:                   "undeliverable block match",
+			address:                "undeliverable block match\nTest, FL 11111",
+			responseDeliverability: "undeliverable",
+			expectedBody:           `{"primary_line":"undeliverable block match","recipient":"Fixture Recipient","zip_code":"11111"}`,
+			expectedStatus:         domain.AddressValidationUndeliverable,
+			expectedCorrection:     domain.AddressCorrectionUnknown,
+			expectedOutcome:        ValidationDecisionBlockUndeliverable,
+			expectedReason:         "provider_undeliverable",
+			expectedFixture:        true,
+		},
+		{
+			name:                   "arbitrary real-looking test key address",
+			address:                "4218 Kings Ct.\nJacksonville, FL 32217",
+			responseDeliverability: "undeliverable",
+			expectedBody:           `{"city":"Jacksonville","primary_line":"4218 Kings Ct.","recipient":"Fixture Recipient","state":"FL","zip_code":"32217"}`,
+			expectedStatus:         domain.AddressValidationProviderUnavailable,
+			expectedCorrection:     domain.AddressCorrectionUnknown,
+			expectedOutcome:        ValidationDecisionBlockProviderUnavailable,
+			expectedReason:         "lob_test_fixture_required",
+			expectedFixture:        false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Fatalf("read body: %v", err)
+				}
+				if got := string(body); got != tt.expectedBody {
+					t.Fatalf("request body = %s, want %s", got, tt.expectedBody)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{
+					"id":"us_ver_lob_test_fixture_shape",
+					"recipient":"FIXTURE RECIPIENT",
+					"primary_line":"FIXTURE PRIMARY",
+					"last_line":"TEST FL 11111",
+					"valid_address":true,
+					"deliverability":` + strconvQuote(tt.responseDeliverability) + `,
+					"components":{},
+					"deliverability_analysis":{},
+					"lob_confidence_score":{},
+					"object":"us_verification"
+				}`))
+			}))
+			defer server.Close()
+
+			provider := NewLobProvider(LobConfig{APIKey: "test_lob_key", BaseURL: server.URL})
+			result, err := provider.ValidateAddress(context.Background(), ValidationRequest{
+				UserID:  "user_1",
+				Purpose: domain.AddressValidationPurposeRecipient,
+				Name:    "Fixture Recipient",
+				Address: domain.NewAddress(tt.address),
+				Country: "US",
+			})
+			if err != nil {
+				t.Fatalf("validate address: %v", err)
+			}
+			if result.Status != tt.expectedStatus || result.CorrectionRequired != tt.expectedCorrection || result.Decision.Outcome != tt.expectedOutcome {
+				t.Fatalf("result status/correction/outcome = %s/%s/%s, want %s/%s/%s", result.Status, result.CorrectionRequired, result.Decision.Outcome, tt.expectedStatus, tt.expectedCorrection, tt.expectedOutcome)
+			}
+			if result.Evidence.ProviderMode != "test" || result.Evidence.ProviderFixture != tt.expectedFixture {
+				t.Fatalf("evidence mode/fixture = %q/%t, want test/%t", result.Evidence.ProviderMode, result.Evidence.ProviderFixture, tt.expectedFixture)
+			}
+			if !hasString(result.Decision.Reasons, tt.expectedReason) {
+				t.Fatalf("decision reasons = %#v, want %q", result.Decision.Reasons, tt.expectedReason)
+			}
+		})
+	}
+}
+
 func TestLobProviderDoesNotTreatNonFixtureTestModeAsRealDeliverability(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload map[string]string
@@ -278,7 +398,7 @@ func TestLobProviderAllowsSingleLineDocumentedTestModeFixture(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			t.Fatalf("decode payload: %v", err)
 		}
-		if payload["address"] != "deliverable" {
+		if payload["primary_line"] != "deliverable" || payload["zip_code"] != "11111" {
 			t.Fatalf("payload = %#v", payload)
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -313,6 +433,53 @@ func TestLobProviderAllowsSingleLineDocumentedTestModeFixture(t *testing.T) {
 	}
 	if result.Evidence.ProviderMode != "test" || !result.Evidence.ProviderFixture {
 		t.Fatalf("evidence mode/fixture = %q/%t, want test/true", result.Evidence.ProviderMode, result.Evidence.ProviderFixture)
+	}
+}
+
+func TestLobProviderLiveKeyDoesNotUseTestFixtureShortcut(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode payload: %v", err)
+		}
+		if payload["primary_line"] != "deliverable" || payload["zip_code"] != "11111" {
+			t.Fatalf("payload = %#v", payload)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"id":"us_ver_lob_live_fixture_text",
+			"recipient":"RYAN CHMELIR",
+			"primary_line":"DELIVERABLE",
+			"last_line":"TEST FL 11111",
+			"valid_address":true,
+			"deliverability":"deliverable",
+			"components":{},
+			"deliverability_analysis":{},
+			"lob_confidence_score":{},
+			"object":"us_verification"
+		}`))
+	}))
+	defer server.Close()
+
+	provider := NewLobProvider(LobConfig{APIKey: "live_lob_key", BaseURL: server.URL})
+	result, err := provider.ValidateAddress(context.Background(), ValidationRequest{
+		UserID:  "user_1",
+		Purpose: domain.AddressValidationPurposeReturn,
+		Name:    "Ryan Chmelir",
+		Address: domain.NewAddress("deliverable"),
+		Country: "US",
+	})
+	if err != nil {
+		t.Fatalf("validate address: %v", err)
+	}
+	if result.Status == domain.AddressValidationDeliverable || result.Decision.Outcome == ValidationDecisionAutoContinue {
+		t.Fatalf("result = %#v, want live fixture-shaped response to require live evidence", result)
+	}
+	if result.Evidence.ProviderMode != "live" || result.Evidence.ProviderFixture != true {
+		t.Fatalf("evidence mode/fixture = %q/%t, want live/true", result.Evidence.ProviderMode, result.Evidence.ProviderFixture)
+	}
+	if hasString(result.Decision.Reasons, "lob_test_fixture_deliverable") {
+		t.Fatalf("decision reasons = %#v, must not use test fixture shortcut for live keys", result.Decision.Reasons)
 	}
 }
 

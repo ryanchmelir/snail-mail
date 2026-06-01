@@ -4,6 +4,11 @@
 
 ### Added
 
+- Added `docs/lob-us-verification-test-mode-contract.md` and the explicit
+  `snailmail-admin address validations lob-test-fixtures` staging QA command to
+  verify Lob US Verification test-mode fixtures without printing address lines.
+- Added `docs/lob-us-verification-test-mode-staging-proof-2026-06-01.md` with
+  real staging Lob test-mode evidence from release `v22`.
 - Added
   `docs/fulfillment-lob-test-paid-order-submit-rerun-2026-06-01.md`,
   preserving the staging release `v19` rerun for order
@@ -19,9 +24,10 @@
   sends blocked on live-send preflight, production Lob review, central log
   retention posture, and explicit principal/product approval.
 - Updated Lob address-verification test-mode handling so documented Lob test
-  fixtures can exercise deliverable/correction/undeliverable paths, while
-  arbitrary real addresses checked with a `test_...` key are treated as
-  test-mode-unverifiable instead of real deliverability evidence.
+  fixtures are sent using Lob's documented `primary_line` plus five-digit
+  `zip_code` shape, can exercise deliverable/correction/undeliverable paths,
+  and arbitrary real-looking addresses checked with a `test_...` key are
+  treated as test-mode-unverifiable instead of real deliverability evidence.
 
 ## 2026-05-31
 

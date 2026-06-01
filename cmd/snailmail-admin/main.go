@@ -78,6 +78,8 @@ func runAddressAdmin(ctx context.Context, args []string, stdout io.Writer, stder
 	switch args[1] {
 	case "usage":
 		return runAddressValidationUsage(ctx, args[2:], stdout, stderr, openStore)
+	case "lob-test-fixtures":
+		return runAddressValidationLobTestFixtures(ctx, args[2:], stdout, stderr, openStore)
 	default:
 		writeAddressValidationsUsage(stderr)
 		return fmt.Errorf("unknown address validations command %q", args[1])
@@ -135,6 +137,142 @@ func runAddressValidationUsage(ctx context.Context, args []string, stdout io.Wri
 	}
 	writeAddressValidationUsageReport(stdout, report)
 	return nil
+}
+
+type lobAddressValidationFixtureCase struct {
+	Label              string
+	Purpose            domain.AddressValidationPurpose
+	Name               string
+	Address            domain.Address
+	ExpectedStatus     domain.AddressValidationStatus
+	ExpectedCorrection domain.AddressValidationCorrection
+	ExpectedDecision   domain.AddressValidationDecisionOutcome
+	ExpectedReason     string
+	Arbitrary          bool
+}
+
+func runAddressValidationLobTestFixtures(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
+	fs := flag.NewFlagSet("snailmail-admin address validations lob-test-fixtures", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	confirmTestMode := fs.Bool("confirm-lob-test-mode", false, "confirm this should call Lob US Verification test mode with documented fixture values")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	if !*confirmTestMode {
+		return errors.New("lob-test-fixtures requires --confirm-lob-test-mode")
+	}
+	apiKey := runtimecfg.String("LOB_API_KEY", "")
+	if !app.IsLobTestAPIKey(apiKey) {
+		if app.IsLobLiveAPIKey(apiKey) {
+			return errors.New("lob-test-fixtures requires LOB_API_KEY to begin with test_, got live key")
+		}
+		return errors.New("lob-test-fixtures requires LOB_API_KEY to begin with test_")
+	}
+	provider, providerName, err := runtimecfg.AddressValidationProviderFromEnv()
+	if err != nil {
+		return err
+	}
+	if providerName != "lob" {
+		return fmt.Errorf("SNAILMAIL_ADDRESS_VALIDATION_PROVIDER must be lob for this operator path, got %q", providerName)
+	}
+	handle, err := openStore(ctx)
+	if err != nil {
+		return err
+	}
+	defer handle.Close()
+
+	user, err := handle.Store.CreateUser(ctx)
+	if err != nil {
+		return fmt.Errorf("create fixture QA user: %w", err)
+	}
+	service := app.NewAddressValidationService(handle.Store, provider)
+	cases := lobAddressValidationFixtureCases()
+	results := make([]domain.AddressValidation, 0, len(cases))
+	passed := true
+	for _, tc := range cases {
+		validation, err := service.ValidateAddress(ctx, app.AddressValidationInput{
+			UserID:  user.ID,
+			Purpose: tc.Purpose,
+			Name:    tc.Name,
+			Address: tc.Address,
+			Country: "US",
+		})
+		if err != nil {
+			return fmt.Errorf("validate Lob fixture %s: %w", tc.Label, err)
+		}
+		results = append(results, validation)
+		if validation.Status != tc.ExpectedStatus ||
+			validation.CorrectionRequired != tc.ExpectedCorrection ||
+			validation.DecisionOutcome != tc.ExpectedDecision ||
+			!hasAdminString(validation.DecisionReasonCodes, tc.ExpectedReason) {
+			passed = false
+		}
+	}
+
+	writeAddressValidationLobTestFixtures(stdout, runtimecfg.String("LOB_API_BASE_URL", ""), cases, results, passed)
+	if !passed {
+		return errors.New("Lob address validation test fixture contract failed")
+	}
+	return nil
+}
+
+func lobAddressValidationFixtureCases() []lobAddressValidationFixtureCase {
+	return []lobAddressValidationFixtureCase{
+		{
+			Label:              "deliverable",
+			Purpose:            domain.AddressValidationPurposeRecipient,
+			Name:               "Lob Fixture Recipient",
+			Address:            domain.NewAddress("deliverable\nTest, FL 11111"),
+			ExpectedStatus:     domain.AddressValidationDeliverable,
+			ExpectedCorrection: domain.AddressCorrectionNone,
+			ExpectedDecision:   domain.AddressValidationDecisionAutoContinue,
+			ExpectedReason:     "lob_test_fixture_deliverable",
+		},
+		{
+			Label:              "missing_unit",
+			Purpose:            domain.AddressValidationPurposeRecipient,
+			Name:               "Lob Fixture Missing Unit",
+			Address:            domain.NewAddress("missing unit\nTest, FL 11111"),
+			ExpectedStatus:     domain.AddressValidationNeedsCorrection,
+			ExpectedCorrection: domain.AddressCorrectionMissingUnit,
+			ExpectedDecision:   domain.AddressValidationDecisionNeedsUserChoice,
+			ExpectedReason:     "provider_missing_unit",
+		},
+		{
+			Label:              "incorrect_unit",
+			Purpose:            domain.AddressValidationPurposeRecipient,
+			Name:               "Lob Fixture Incorrect Unit",
+			Address:            domain.NewAddress("incorrect unit\nTest, FL 11111"),
+			ExpectedStatus:     domain.AddressValidationNeedsCorrection,
+			ExpectedCorrection: domain.AddressCorrectionIncorrectUnit,
+			ExpectedDecision:   domain.AddressValidationDecisionNeedsUserChoice,
+			ExpectedReason:     "provider_incorrect_unit",
+		},
+		{
+			Label:              "undeliverable_block_match",
+			Purpose:            domain.AddressValidationPurposeRecipient,
+			Name:               "Lob Fixture Undeliverable",
+			Address:            domain.NewAddress("undeliverable block match\nTest, FL 11111"),
+			ExpectedStatus:     domain.AddressValidationUndeliverable,
+			ExpectedCorrection: domain.AddressCorrectionUnknown,
+			ExpectedDecision:   domain.AddressValidationDecisionBlockUndeliverable,
+			ExpectedReason:     "provider_undeliverable",
+		},
+		{
+			Label:              "arbitrary_real_looking",
+			Purpose:            domain.AddressValidationPurposeRecipient,
+			Name:               "Lob Fixture Arbitrary",
+			Address:            domain.NewAddress("4218 Kings Ct.\nJacksonville, FL 32217"),
+			ExpectedStatus:     domain.AddressValidationProviderUnavailable,
+			ExpectedCorrection: domain.AddressCorrectionUnknown,
+			ExpectedDecision:   domain.AddressValidationDecisionBlockProviderUnavailable,
+			ExpectedReason:     "lob_test_fixture_required",
+			Arbitrary:          true,
+		},
+	}
 }
 
 func runPaymentsAdmin(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
@@ -870,6 +1008,7 @@ func runUnknownRecovery(ctx context.Context, args []string, stdout io.Writer, st
 func writeAdminUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage:")
 	fmt.Fprintln(w, "  snailmail-admin address validations usage [flags]")
+	fmt.Fprintln(w, "  snailmail-admin address validations lob-test-fixtures --confirm-lob-test-mode")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment <unknown|submissions|lob|queue> ...")
 	fmt.Fprintln(w, "  snailmail-admin payments orders detail [--order-id ID|--submission-id ID]")
 	fmt.Fprintln(w, "  snailmail-admin payments order-attempts backfill [--dry-run|--apply] [--limit N]")
@@ -879,12 +1018,15 @@ func writeAdminUsage(w io.Writer) {
 func writeAddressUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage:")
 	fmt.Fprintln(w, "  snailmail-admin address validations usage [flags]")
+	fmt.Fprintln(w, "  snailmail-admin address validations lob-test-fixtures --confirm-lob-test-mode")
 }
 
 func writeAddressValidationsUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage:")
 	fmt.Fprintln(w, "  snailmail-admin address validations usage [--since YYYY-MM-DD|RFC3339] [--until YYYY-MM-DD|RFC3339] [--provider NAME] [--purpose recipient|return] [--lob-unit-cost-cents N]")
 	fmt.Fprintln(w, "reports aggregate persisted validation snapshots only; it does not call an address provider")
+	fmt.Fprintln(w, "  snailmail-admin address validations lob-test-fixtures --confirm-lob-test-mode")
+	fmt.Fprintln(w, "calls Lob test mode with documented US Verification fixture values and prints redacted outcome evidence")
 }
 
 func writeFulfillmentUsage(w io.Writer) {
@@ -1303,6 +1445,50 @@ func writeAddressValidationUsageReport(w io.Writer, report app.AddressValidation
 		)
 	}
 	_ = tw.Flush()
+}
+
+func writeAddressValidationLobTestFixtures(w io.Writer, baseURL string, cases []lobAddressValidationFixtureCase, results []domain.AddressValidation, passed bool) {
+	fmt.Fprintln(w, "lob_address_validation_test_fixtures=true")
+	fmt.Fprintln(w, "address_provider: lob")
+	fmt.Fprintln(w, "lob_api_key_mode: test")
+	if strings.TrimSpace(baseURL) == "" {
+		fmt.Fprintln(w, "lob_api_base_url: unset")
+	} else {
+		fmt.Fprintln(w, "lob_api_base_url: set")
+	}
+	fmt.Fprintf(w, "case_count: %d\n", len(results))
+	fmt.Fprintf(w, "passed: %t\n", passed)
+	fmt.Fprintln(w, "operator_note: Lob test mode proves request-shape and documented fixture handling only; arbitrary real-looking addresses are not real deliverability proof")
+
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "CASE\tPURPOSE\tSTATUS\tDELIVERABILITY\tCORRECTION\tDECISION\tREASONS\tTEST_MODE_NOTE")
+	for i, result := range results {
+		tc := cases[i]
+		note := "documented_fixture"
+		if tc.Arbitrary {
+			note = "test_mode_cannot_verify_arbitrary_address"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			tc.Label,
+			result.Purpose,
+			result.Status,
+			emptyDash(result.Deliverability),
+			result.CorrectionRequired,
+			result.DecisionOutcome,
+			emptyDash(strings.Join(result.DecisionReasonCodes, ",")),
+			note,
+		)
+	}
+	_ = tw.Flush()
+}
+
+func hasAdminString(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
 }
 
 func writeLobTestVerification(w io.Writer, result app.LobTestSubmissionVerificationResult) {
