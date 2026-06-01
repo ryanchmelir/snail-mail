@@ -2297,6 +2297,8 @@ func addressCheckMessage(message string) string {
 		return "address cannot be mailed; edit before payment"
 	case "address validation unavailable; try again":
 		return "address check unavailable; try again"
+	case "Lob test mode cannot verify this address":
+		return "test mode cannot verify this address"
 	default:
 		return message
 	}
@@ -2673,6 +2675,8 @@ func returnAddressCheckMessage(message string) string {
 		return "return address cannot be mailed; edit before mailing"
 	case "return address validation unavailable; try again":
 		return "return address check unavailable; try again"
+	case "Lob test mode cannot verify this address":
+		return "test mode cannot verify this address"
 	default:
 		return message
 	}

@@ -124,6 +124,13 @@ func ClassifyValidationEvidence(evidence AddressValidationEvidence) ValidationDe
 		deliverability = evidence.ProviderDeliverability
 	}
 
+	if evidence.Provider == ProviderLob && evidence.ProviderMode == "test" && !evidence.ProviderFixture {
+		return providerUnavailableDecision("lob_test_fixture_required")
+	}
+	if evidence.Provider == ProviderLob && evidence.ProviderMode == "test" && evidence.ProviderFixture {
+		return classifyLobTestFixtureEvidence(deliverability)
+	}
+
 	switch deliverability {
 	case "deliverable", "deliverable_missing_unit", "deliverable_incorrect_unit", "deliverable_unnecessary_unit", "undeliverable":
 	default:
@@ -188,6 +195,28 @@ func SnapshotFieldsFromDecision(evidence AddressValidationEvidence, decision Val
 		return domain.AddressValidationUndeliverable, domain.AddressCorrectionUnknown
 	default:
 		return domain.AddressValidationProviderUnavailable, domain.AddressCorrectionUnknown
+	}
+}
+
+func classifyLobTestFixtureEvidence(deliverability string) ValidationDecision {
+	switch deliverability {
+	case "deliverable", "deliverable_unnecessary_unit":
+		return ValidationDecision{
+			Outcome:               ValidationDecisionAutoContinue,
+			CorrectionClass:       ValidationCorrectionSafeStandardization,
+			ApprovalKind:          ValidationApprovalAutoStandardized,
+			SelectedAddressSource: ValidationSelectedAddressEntered,
+			Reasons:               []string{"lob_test_fixture_deliverable"},
+			EvidenceVersion:       AddressValidationEvidenceVersion,
+		}
+	case "deliverable_missing_unit":
+		return needsUserChoiceDecision(ValidationCorrectionMaterialCorrection, "provider_missing_unit")
+	case "deliverable_incorrect_unit":
+		return needsUserChoiceDecision(ValidationCorrectionMaterialCorrection, "provider_incorrect_unit")
+	case "undeliverable":
+		return undeliverableDecision("provider_undeliverable")
+	default:
+		return providerUnavailableDecision("unknown_deliverability")
 	}
 }
 

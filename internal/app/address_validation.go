@@ -70,6 +70,7 @@ type AddressValidationGateView struct {
 	DecisionOutcome            domain.AddressValidationDecisionOutcome
 	CorrectionClass            domain.AddressValidationCorrectionClass
 	ApprovalKind               domain.AddressValidationApprovalKind
+	DecisionReasonCodes        []string
 	SelectedAddressFingerprint string
 	SelectedAddressSource      domain.AddressValidationSelectedAddressSource
 	NormalizedName             string
@@ -114,6 +115,7 @@ type AddressValidationReview struct {
 	DecisionOutcome            domain.AddressValidationDecisionOutcome
 	CorrectionClass            domain.AddressValidationCorrectionClass
 	ApprovalKind               domain.AddressValidationApprovalKind
+	DecisionReasonCodes        []string
 	SelectedAddressFingerprint string
 	SelectedAddressSource      domain.AddressValidationSelectedAddressSource
 	CanValidate                bool
@@ -612,6 +614,15 @@ func cloneReasonCodes(reasons []string) []string {
 	return cloned
 }
 
+func reasonCodesContain(reasons []string, target string) bool {
+	for _, reason := range reasons {
+		if strings.TrimSpace(reason) == target {
+			return true
+		}
+	}
+	return false
+}
+
 func normalizeValidationCountry(country string) string {
 	country = strings.ToUpper(strings.TrimSpace(country))
 	if country == "" {
@@ -655,6 +666,7 @@ func addressValidationGateViewFromSnapshot(input AddressValidationInput, validat
 	view.Approved = validation.Approved
 	view.DecisionOutcome = validation.DecisionOutcome
 	view.CorrectionClass = validation.CorrectionClass
+	view.DecisionReasonCodes = cloneReasonCodes(validation.DecisionReasonCodes)
 	view.NormalizedName = validation.NormalizedName
 	view.NormalizedAddress = validation.NormalizedAddress
 	if canonical, ok := ApprovedCanonicalAddress(validation); ok {
@@ -686,6 +698,7 @@ func staleAddressValidationGateView(input AddressValidationInput, validation dom
 	view.Approved = validation.Approved
 	view.DecisionOutcome = validation.DecisionOutcome
 	view.CorrectionClass = validation.CorrectionClass
+	view.DecisionReasonCodes = cloneReasonCodes(validation.DecisionReasonCodes)
 	view.NormalizedName = validation.NormalizedName
 	view.NormalizedAddress = validation.NormalizedAddress
 	if approval.ID != "" {
@@ -693,6 +706,7 @@ func staleAddressValidationGateView(input AddressValidationInput, validation dom
 		view.ApprovalKind = approval.ApprovalKind
 		view.DecisionOutcome = approval.DecisionOutcome
 		view.CorrectionClass = approval.CorrectionClass
+		view.DecisionReasonCodes = cloneReasonCodes(validation.DecisionReasonCodes)
 		view.SelectedAddressFingerprint = approval.SelectedAddressFingerprint
 		view.SelectedAddressSource = approval.SelectedAddressSource
 		view.CanonicalName = approval.SelectedName
@@ -715,6 +729,7 @@ func addressValidationGateViewFromApproval(input AddressValidationInput, validat
 	view.DecisionOutcome = approval.DecisionOutcome
 	view.CorrectionClass = approval.CorrectionClass
 	view.ApprovalKind = approval.ApprovalKind
+	view.DecisionReasonCodes = cloneReasonCodes(validation.DecisionReasonCodes)
 	view.SelectedAddressFingerprint = approval.SelectedAddressFingerprint
 	view.SelectedAddressSource = approval.SelectedAddressSource
 	view.NormalizedName = validation.NormalizedName
@@ -773,6 +788,7 @@ func addressValidationReviewFromGateView(view AddressValidationGateView) Address
 		DecisionOutcome:            view.DecisionOutcome,
 		CorrectionClass:            view.CorrectionClass,
 		ApprovalKind:               view.ApprovalKind,
+		DecisionReasonCodes:        cloneReasonCodes(view.DecisionReasonCodes),
 		SelectedAddressFingerprint: view.SelectedAddressFingerprint,
 		SelectedAddressSource:      view.SelectedAddressSource,
 		CanUseForMail:              view.Ready,
@@ -815,7 +831,11 @@ func addressValidationReviewFromGateView(view AddressValidationGateView) Address
 		review.State = AddressValidationReviewBlocked
 		review.PrimaryAction = AddressValidationActionValidate
 		review.CanValidate = true
-		review.Message = "address validation unavailable; try again"
+		if reasonCodesContain(view.DecisionReasonCodes, "lob_test_fixture_required") {
+			review.Message = "Lob test mode cannot verify this address"
+		} else {
+			review.Message = "address validation unavailable; try again"
+		}
 	default:
 		review.State = AddressValidationReviewUnknown
 		review.PrimaryAction = AddressValidationActionValidate

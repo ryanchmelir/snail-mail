@@ -110,7 +110,7 @@ func (p *LobProvider) ValidateAddress(ctx context.Context, request ValidationReq
 	if strings.TrimSpace(out.ID) == "" || strings.TrimSpace(out.Deliverability) == "" {
 		return ValidationResult{}, ErrProviderUnavailable
 	}
-	return mapLobUSVerification(request, out), nil
+	return mapLobUSVerification(request, out, p.APIKey, lobTestFixturePayload(payload)), nil
 }
 
 func lobUSVerificationPayload(request ValidationRequest) (map[string]string, error) {
@@ -271,8 +271,8 @@ func (f *lobFootnotes) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func mapLobUSVerification(request ValidationRequest, out lobUSVerificationResponse) ValidationResult {
-	evidence := mapLobEvidence(request, out)
+func mapLobUSVerification(request ValidationRequest, out lobUSVerificationResponse, apiKey string, testFixture bool) ValidationResult {
+	evidence := mapLobEvidence(request, out, apiKey, testFixture)
 	decision := ClassifyValidationEvidence(evidence)
 	status, correction := SnapshotFieldsFromDecision(evidence, decision)
 	return ValidationResult{
@@ -291,10 +291,12 @@ func mapLobUSVerification(request ValidationRequest, out lobUSVerificationRespon
 	}
 }
 
-func mapLobEvidence(request ValidationRequest, out lobUSVerificationResponse) AddressValidationEvidence {
+func mapLobEvidence(request ValidationRequest, out lobUSVerificationResponse, apiKey string, testFixture bool) AddressValidationEvidence {
 	evidence := AddressValidationEvidence{
 		Provider:               ProviderLob,
 		ProviderReferenceID:    strings.TrimSpace(out.ID),
+		ProviderMode:           lobAPIKeyMode(apiKey),
+		ProviderFixture:        testFixture,
 		Country:                "US",
 		Deliverability:         strings.TrimSpace(out.Deliverability),
 		ProviderDeliverability: strings.TrimSpace(out.Deliverability),
@@ -338,6 +340,51 @@ func mapLobEvidence(request ValidationRequest, out lobUSVerificationResponse) Ad
 
 	enrichLobEvidenceFromProviderStatus(&evidence)
 	return normalizeAddressValidationEvidence(evidence)
+}
+
+func lobAPIKeyMode(apiKey string) string {
+	apiKey = strings.TrimSpace(apiKey)
+	switch {
+	case strings.HasPrefix(apiKey, "test_"):
+		return "test"
+	case strings.HasPrefix(apiKey, "live_"):
+		return "live"
+	default:
+		return "unknown"
+	}
+}
+
+func lobTestFixturePayload(payload map[string]string) bool {
+	if len(payload) == 0 {
+		return false
+	}
+	candidate := payload["primary_line"]
+	if strings.TrimSpace(candidate) == "" {
+		candidate = payload["address"]
+	}
+	switch normalizedLobTestFixture(candidate) {
+	case "commercial highrise",
+		"residential highrise",
+		"residential house",
+		"po box",
+		"rural route",
+		"puerto rico",
+		"military",
+		"department of state",
+		"deliverable",
+		"missing unit",
+		"incorrect unit",
+		"unnecessary unit",
+		"undeliverable block match",
+		"undeliverable no match":
+		return true
+	default:
+		return false
+	}
+}
+
+func normalizedLobTestFixture(value string) string {
+	return strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(value))), " ")
 }
 
 func evidenceStateFromBool(value *bool) EvidenceState {

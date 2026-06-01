@@ -24,7 +24,7 @@ func TestLobProviderVerifiesUSAddressWithAuthAndComponents(t *testing.T) {
 			t.Fatalf("case query = %q, want upper", got)
 		}
 		username, password, ok := r.BasicAuth()
-		if !ok || username != "test_lob_key" || password != "" {
+		if !ok || username != "live_lob_key" || password != "" {
 			t.Fatalf("basic auth = %q/%q/%v", username, password, ok)
 		}
 		if got := r.Header.Get("Content-Type"); got != "application/json" {
@@ -78,7 +78,7 @@ func TestLobProviderVerifiesUSAddressWithAuthAndComponents(t *testing.T) {
 	defer server.Close()
 
 	provider := NewLobProvider(LobConfig{
-		APIKey:  "test_lob_key",
+		APIKey:  "live_lob_key",
 		BaseURL: server.URL,
 	})
 	result, err := provider.ValidateAddress(context.Background(), ValidationRequest{
@@ -166,7 +166,7 @@ func TestLobProviderMapsDeliverabilityStatuses(t *testing.T) {
 			}))
 			defer server.Close()
 
-			provider := NewLobProvider(LobConfig{APIKey: "test_lob_key", BaseURL: server.URL})
+			provider := NewLobProvider(LobConfig{APIKey: "live_lob_key", BaseURL: server.URL})
 			result, err := provider.ValidateAddress(context.Background(), lobValidationRequest())
 			if err != nil {
 				t.Fatalf("validate address: %v", err)
@@ -178,6 +178,141 @@ func TestLobProviderMapsDeliverabilityStatuses(t *testing.T) {
 				t.Fatalf("raw status = %q, want %q", result.ProviderRawStatus, tt.deliverability)
 			}
 		})
+	}
+}
+
+func TestLobProviderDoesNotTreatNonFixtureTestModeAsRealDeliverability(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode payload: %v", err)
+		}
+		if payload["primary_line"] != "4218 Kings Ct." || payload["zip_code"] != "32217" {
+			t.Fatalf("payload = %#v", payload)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"id":"us_ver_lob_test_nonfixture",
+			"recipient":"RYAN CHMELIR",
+			"primary_line":"4218 KINGS CT",
+			"last_line":"JACKSONVILLE FL 32217",
+			"valid_address":true,
+			"deliverability":"undeliverable",
+			"components":{"primary_number":"4218","street_name":"KINGS"},
+			"deliverability_analysis":{"dpv_confirmation":"N","dpv_footnotes":"AA"},
+			"lob_confidence_score":{"score":1,"level":"low"},
+			"object":"us_verification"
+		}`))
+	}))
+	defer server.Close()
+
+	provider := NewLobProvider(LobConfig{APIKey: "test_lob_key", BaseURL: server.URL})
+	result, err := provider.ValidateAddress(context.Background(), ValidationRequest{
+		UserID:  "user_1",
+		Purpose: domain.AddressValidationPurposeReturn,
+		Name:    "Ryan Chmelir",
+		Address: domain.NewAddress("4218 Kings Ct.\nJacksonville, FL 32217"),
+		Country: "US",
+	})
+	if err != nil {
+		t.Fatalf("validate address: %v", err)
+	}
+	if result.Status != domain.AddressValidationProviderUnavailable || result.Decision.Outcome != ValidationDecisionBlockProviderUnavailable {
+		t.Fatalf("result = %#v, want provider unavailable for non-fixture test mode", result)
+	}
+	if result.Evidence.ProviderMode != "test" || result.Evidence.ProviderFixture {
+		t.Fatalf("evidence mode/fixture = %q/%t, want test/false", result.Evidence.ProviderMode, result.Evidence.ProviderFixture)
+	}
+	if !hasString(result.Decision.Reasons, "lob_test_fixture_required") {
+		t.Fatalf("decision reasons = %#v, want lob_test_fixture_required", result.Decision.Reasons)
+	}
+}
+
+func TestLobProviderAllowsDocumentedTestModeFixtureDeliverability(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode payload: %v", err)
+		}
+		if payload["primary_line"] != "undeliverable block match" || payload["zip_code"] != "11111" {
+			t.Fatalf("payload = %#v", payload)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"id":"us_ver_lob_test_fixture",
+			"recipient":"GRACE HOPPER",
+			"primary_line":"UNDELIVERABLE BLOCK MATCH",
+			"last_line":"TEST FL 11111",
+			"valid_address":true,
+			"deliverability":"undeliverable",
+			"components":{},
+			"deliverability_analysis":{},
+			"lob_confidence_score":{},
+			"object":"us_verification"
+		}`))
+	}))
+	defer server.Close()
+
+	provider := NewLobProvider(LobConfig{APIKey: "test_lob_key", BaseURL: server.URL})
+	result, err := provider.ValidateAddress(context.Background(), ValidationRequest{
+		UserID:  "user_1",
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    "Grace Hopper",
+		Address: domain.NewAddress("undeliverable block match\nTest, FL 11111"),
+		Country: "US",
+	})
+	if err != nil {
+		t.Fatalf("validate address: %v", err)
+	}
+	if result.Status != domain.AddressValidationUndeliverable || result.Decision.Outcome != ValidationDecisionBlockUndeliverable {
+		t.Fatalf("result = %#v, want undeliverable fixture to remain blocked", result)
+	}
+	if result.Evidence.ProviderMode != "test" || !result.Evidence.ProviderFixture {
+		t.Fatalf("evidence mode/fixture = %q/%t, want test/true", result.Evidence.ProviderMode, result.Evidence.ProviderFixture)
+	}
+}
+
+func TestLobProviderAllowsSingleLineDocumentedTestModeFixture(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode payload: %v", err)
+		}
+		if payload["address"] != "deliverable" {
+			t.Fatalf("payload = %#v", payload)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"id":"us_ver_lob_test_deliverable",
+			"recipient":"RYAN CHMELIR",
+			"primary_line":"DELIVERABLE",
+			"last_line":"TEST FL 11111",
+			"valid_address":true,
+			"deliverability":"deliverable",
+			"components":{},
+			"deliverability_analysis":{},
+			"lob_confidence_score":{},
+			"object":"us_verification"
+		}`))
+	}))
+	defer server.Close()
+
+	provider := NewLobProvider(LobConfig{APIKey: "test_lob_key", BaseURL: server.URL})
+	result, err := provider.ValidateAddress(context.Background(), ValidationRequest{
+		UserID:  "user_1",
+		Purpose: domain.AddressValidationPurposeReturn,
+		Name:    "Ryan Chmelir",
+		Address: domain.NewAddress("deliverable"),
+		Country: "US",
+	})
+	if err != nil {
+		t.Fatalf("validate address: %v", err)
+	}
+	if result.Status != domain.AddressValidationDeliverable || result.Decision.Outcome != ValidationDecisionAutoContinue {
+		t.Fatalf("result = %#v, want deliverable fixture to auto-continue", result)
+	}
+	if result.Evidence.ProviderMode != "test" || !result.Evidence.ProviderFixture {
+		t.Fatalf("evidence mode/fixture = %q/%t, want test/true", result.Evidence.ProviderMode, result.Evidence.ProviderFixture)
 	}
 }
 
@@ -228,7 +363,7 @@ func TestLobProviderFailsClosedOnUnknownEvidence(t *testing.T) {
 			}))
 			defer server.Close()
 
-			provider := NewLobProvider(LobConfig{APIKey: "test_lob_key", BaseURL: server.URL})
+			provider := NewLobProvider(LobConfig{APIKey: "live_lob_key", BaseURL: server.URL})
 			result, err := provider.ValidateAddress(context.Background(), lobValidationRequest())
 			if err != nil {
 				t.Fatalf("validate address: %v", err)
@@ -262,7 +397,7 @@ func TestLobProviderFallsBackToSingleLineAddressPayload(t *testing.T) {
 	}))
 	defer server.Close()
 
-	provider := NewLobProvider(LobConfig{APIKey: "test_lob_key", BaseURL: server.URL})
+	provider := NewLobProvider(LobConfig{APIKey: "live_lob_key", BaseURL: server.URL})
 	result, err := provider.ValidateAddress(context.Background(), ValidationRequest{
 		UserID:  "user_1",
 		Purpose: domain.AddressValidationPurposeRecipient,
@@ -285,7 +420,7 @@ func TestLobProviderRedactsAPIErrorBodies(t *testing.T) {
 	}))
 	defer server.Close()
 
-	provider := NewLobProvider(LobConfig{APIKey: "test_lob_key", BaseURL: server.URL})
+	provider := NewLobProvider(LobConfig{APIKey: "live_lob_key", BaseURL: server.URL})
 	_, err := provider.ValidateAddress(context.Background(), lobValidationRequest())
 	if err == nil {
 		t.Fatal("expected error")

@@ -1564,6 +1564,11 @@ Current downstream role split:
   exact fingerprint reuse, in-flight dedupe, snapshot-backed persistence, and
   usage observability. Do not add passive render/preview/autosave/reconnect
   provider calls or autocomplete without product approval.
+- Lob address-verification test keys are integration fixtures, not real
+  arbitrary-address deliverability checks. Staging may use documented Lob test
+  fixture inputs such as `deliverable`, `missing unit`, or
+  `undeliverable block match` to exercise branches, but arbitrary real-address
+  QA requires live address-verification credentials and cost/usage guardrails.
 - Continue saved-contact UX hardening with edit/delete/merge once the app
   contracts exist.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment
