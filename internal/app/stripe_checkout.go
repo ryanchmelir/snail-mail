@@ -70,10 +70,11 @@ func (p *StripeCheckoutProvider) CreatePaymentIntent(ctx context.Context, reques
 	form.Set("success_url", successURL)
 	form.Set("cancel_url", cancelURL)
 	form.Set("client_reference_id", request.IdempotencyKey)
+	form.Set("payment_method_types[0]", "card")
 	form.Set("line_items[0][quantity]", "1")
 	form.Set("line_items[0][price_data][currency]", strings.ToLower(request.Amount.Currency))
 	form.Set("line_items[0][price_data][unit_amount]", strconv.Itoa(request.Amount.Cents))
-	form.Set("line_items[0][price_data][product_data][name]", "snail-mail letter")
+	form.Set("line_items[0][price_data][product_data][name]", "stamps.sh letter")
 	form.Set("line_items[0][price_data][product_data][description]", checkoutDescription(request.PageCount))
 	setStripeMetadata(form, "metadata", request)
 	setStripeMetadata(form, "payment_intent_data[metadata]", request)
@@ -164,12 +165,12 @@ func defaultStripeHTTPClient(client *http.Client) *http.Client {
 
 func checkoutDescription(pageCount int) string {
 	if pageCount == 1 {
-		return "1 page USPS letter"
+		return "1 page letter"
 	}
 	if pageCount > 1 {
-		return strconv.Itoa(pageCount) + " page USPS letter"
+		return strconv.Itoa(pageCount) + " page letter"
 	}
-	return "USPS letter"
+	return "letter"
 }
 
 func setStripeMetadata(form url.Values, prefix string, request PaymentIntentRequest) {

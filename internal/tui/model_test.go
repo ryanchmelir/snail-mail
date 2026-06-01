@@ -1000,7 +1000,7 @@ func TestWriteSenderPromotesMissingReturnAddressProfile(t *testing.T) {
 		t.Fatalf("tab from sender name should focus return address, got %d", m.senderField)
 	}
 	m.setReturnAddressString("1 Return Way\nNew York, NY 10001")
-	m.returnReceiptEmail.SetValue("ada@example.test")
+	m.receiptEmail.SetValue("ada@example.test")
 
 	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyCtrlS))))
 	if provider.calls != 0 {

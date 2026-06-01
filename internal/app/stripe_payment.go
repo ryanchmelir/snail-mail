@@ -53,7 +53,7 @@ func (p *StripePaymentProvider) CreatePaymentIntent(ctx context.Context, request
 	form.Set("amount", strconv.Itoa(request.Amount.Cents))
 	form.Set("currency", strings.ToLower(request.Amount.Currency))
 	form.Set("automatic_payment_methods[enabled]", "true")
-	form.Set("description", "snail-mail letter")
+	form.Set("description", "stamps.sh letter")
 	if request.ArtifactID != "" {
 		form.Set("metadata[rendered_artifact_id]", request.ArtifactID)
 	}

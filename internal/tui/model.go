@@ -2173,9 +2173,9 @@ func (m *Model) welcomeView() string {
 	if m.width > 0 && m.appWidth() < 58 {
 		lead = "Real mail."
 	}
-	sub := "Preview, approve, pay from SSH."
+	sub := "Write it here. We mail it."
 	if m.width > 0 && m.appWidth() < 58 {
-		sub = "Preview, approve, pay."
+		sub = "Write. Pay. Mail."
 	}
 
 	return m.joinPanels(
@@ -2309,8 +2309,8 @@ func (m *Model) recipientSidePanel() string {
 	return m.panel("mail", lipgloss.JoinVertical(
 		lipgloss.Left,
 		m.kv("country", "US"),
-		m.kv("service", "USPS-compatible"),
-		m.kv("address check", "before payment"),
+		m.kv("letter", "real mail"),
+		m.kv("address", "checked before checkout"),
 	))
 }
 
@@ -3590,12 +3590,16 @@ func (m *Model) currentReturnAddressInput() (app.ReturnAddressInput, bool) {
 	if m.returnAddressService == nil || m.userID == "" || !m.returnAddressComplete() {
 		return app.ReturnAddressInput{}, false
 	}
+	receiptEmail := m.returnReceiptEmail.Value()
+	if m.step == stepFrom {
+		receiptEmail = m.receiptEmail.Value()
+	}
 	return app.ReturnAddressInput{
 		Name:              m.returnAddressNameValue(),
 		Address:           strings.TrimSpace(m.returnAddressString()),
 		StructuredAddress: m.returnStructuredAddress(),
 		Country:           "US",
-		ReceiptEmail:      m.returnReceiptEmail.Value(),
+		ReceiptEmail:      receiptEmail,
 	}, true
 }
 
@@ -4949,7 +4953,7 @@ func (m *Model) promoLine() string {
 		Width(m.appWidth()).
 		Align(lipgloss.Center).
 		Foreground(lipgloss.Color("244")).
-		Render("USPS-compatible mail • rendered before payment")
+		Render("write from SSH • send real mail")
 }
 
 func (m *Model) ruleLine() string {

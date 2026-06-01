@@ -44,6 +44,14 @@
   contract for recipient validation, return-address validation, saved
   recipients, and sender profiles, so the new UI does not fall back to
   multiline parsing as the primary path.
+- Saved the visible Write sender receipt email into the sender profile during
+  first-letter setup, while preserving the existing Account Settings behavior
+  that profile receipt edits do not mutate an active draft receipt.
+- Tightened launch copy in the TUI and Stripe/Lob provider descriptions to say
+  `stamps.sh letter` and plain `letter` wording instead of internal
+  USPS-compatibility/rendering language.
+- Restricted hosted Stripe Checkout sessions to card payments for launch so
+  Dashboard-enabled dynamic methods do not crowd a single-letter checkout.
 
 ## 2026-05-31
 

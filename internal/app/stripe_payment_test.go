@@ -28,6 +28,7 @@ func TestStripePaymentProviderCreatesPaymentIntent(t *testing.T) {
 		assertFormValue(t, r, "amount", "348")
 		assertFormValue(t, r, "currency", "usd")
 		assertFormValue(t, r, "automatic_payment_methods[enabled]", "true")
+		assertFormValue(t, r, "description", "stamps.sh letter")
 		assertFormValue(t, r, "metadata[rendered_artifact_id]", "artifact_123")
 		assertFormValue(t, r, "metadata[artifact_hash]", "hash_123")
 		assertFormValue(t, r, "metadata[page_count]", "2")
