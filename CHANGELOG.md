@@ -56,6 +56,11 @@
 
 ### Changed
 
+- Hardened the address validation decision contract so `auto_continue` selects
+  the provider-normalized canonical mailing address, Lob/DPV evidence drives
+  safe-standardization versus user-choice decisions, conservative structured
+  component guardrails fail closed, and saved-recipient/profile enrichment uses
+  an app-level update policy instead of TUI materiality heuristics.
 - Updated the fulfillment live-send readiness checklist to mark the
   exact-release Lob test-mode paid-order preflight green while keeping live
   sends blocked on live-send preflight, production Lob review, central log
@@ -126,9 +131,8 @@
 - Added `docs/address-validation-minimal-keystroke-ux-redesign.md` to capture
   the product correction for address validation: `tab` should check/reuse
   validation and continue without extra keystrokes when no user decision is
-  required, provider-normalized text should not be forced for
-  provider-classified safe standardization, and Preview should not be the normal
-  validation work surface.
+  required, app services should own the decision contract, and Preview should
+  not be the normal validation work surface.
 - Added `docs/tui-address-validation-minimal-keystroke-plan.md` with the TUI
   behavior, keymap, footer, state-ownership, automated-test, and manual-QA plan
   for the minimal-keystroke address flow once Address exposes the required app

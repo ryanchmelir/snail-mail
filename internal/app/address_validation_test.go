@@ -464,8 +464,10 @@ func TestAddressValidationContinueAutoApprovesAndReusesWithoutDuplicateProviderC
 	if !review.CanUseForMail || review.ApprovalID == "" || review.ValidationID == "" {
 		t.Fatalf("continue review = %#v, want ready approval", review)
 	}
-	if review.CanonicalAddress.String() != input.Address.String() {
-		t.Fatalf("auto selected address = %q, want entered %q", review.CanonicalAddress.String(), input.Address.String())
+	if review.CanonicalAddress.String() != "123 DELIVERABLE ST\nARLINGTON, VA 22201" ||
+		review.SelectedAddressSource != domain.AddressValidationSelectedAddressProviderNormalized ||
+		review.SavedRecordUpdatePolicy != AddressValidationSavedRecordUpdateSafeStandardization {
+		t.Fatalf("auto selected review = %#v, want provider-normalized safe standardization", review)
 	}
 	if provider.Count() != 1 {
 		t.Fatalf("provider calls = %d, want 1", provider.Count())

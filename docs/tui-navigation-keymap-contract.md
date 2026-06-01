@@ -185,9 +185,13 @@ Saved-recipient address-check persistence:
   recipient, attach the approved validation with
   `ContactService.AttachApprovedAddressValidation(ctx, userID, contactID,
   validationID)` and refresh contacts.
-- If approval canonicalizes the saved recipient, update the selected contact
-  through `ContactService.SaveContact` with `AddressValidationID` only when the
-  approved validation still corresponds to the original source contact.
+- If approval canonicalizes the saved recipient, rely on
+  `AddressValidationReview.SavedRecordUpdatePolicy` and
+  `ContactService.AttachApprovedAddressValidation`. The app service may enrich
+  metadata or apply provider-normalized safe standardization only when the
+  saved recipient was used unchanged; it rejects material corrections and
+  manual edits. The TUI must not classify address materiality from line
+  differences.
 - Future uses rely on `ContactService.ListContacts` plus
   `AddressValidationService.ReviewSavedRecipientValidation`; passive reuse must
   not call the provider.

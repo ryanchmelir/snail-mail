@@ -82,7 +82,7 @@ func (s *ContactService) applyApprovedContactAddressValidation(ctx context.Conte
 	if validation.Purpose != domain.AddressValidationPurposeRecipient {
 		return storage.ErrConflict
 	}
-	validation, approval, err := ensureStoredAddressValidationApproval(ctx, s.store, validation, addressValidationApprovalSelectionManual)
+	validation, approval, err := ensureStoredAddressValidationApproval(ctx, s.store, validation, addressValidationApprovalSelectionForValidation(validation))
 	if err != nil {
 		return err
 	}
@@ -94,22 +94,12 @@ func (s *ContactService) applyApprovedContactAddressValidation(ctx context.Conte
 		StructuredAddress: contact.StructuredAddress,
 		Country:           approval.SelectedCountry,
 	}
-	if !addressValidationApprovalMatchesInput(approval, input) {
+	if !addressValidationApprovalMatchesInput(approval, input) &&
+		!addressValidationApprovalCanSilentlyUpdateSavedRecord(validation, approval, input) {
 		return storage.ErrConflict
 	}
 
-	contact.Name = approval.SelectedName
-	contact.Address = approval.SelectedAddress
-	if structured, ok := domain.StructuredAddressFromLegacyLines(approval.SelectedAddress, approval.SelectedCountry); ok && structured.MailingAddress().String() == approval.SelectedAddress.String() {
-		contact.StructuredAddress = structured
-	} else {
-		contact.StructuredAddress = domain.StructuredAddress{}
-	}
-	checkedAt := validation.UpdatedAt
-	if validation.ApprovedAt != nil {
-		checkedAt = *validation.ApprovedAt
-	}
-	contact.ApplyRecipientAddressValidationApproval(approval.ID, validation.ID, checkedAt)
+	applyAddressValidationApprovalToContact(contact, validation, approval)
 	return nil
 }
 

@@ -187,8 +187,12 @@ func TestReturnAddressServicePersistsAutoContinueApprovalSelectedAddress(t *test
 	if !approved.Ready || provider.calls != 1 {
 		t.Fatalf("approved view = %#v calls=%d", approved, provider.calls)
 	}
-	if got := approved.ReturnAddress.Address.String(); got != entered.Address {
-		t.Fatalf("stored selected return address = %q, want entered %q", got, entered.Address)
+	if review.SelectedAddressSource != domain.AddressValidationSelectedAddressProviderNormalized ||
+		review.SavedRecordUpdatePolicy != AddressValidationSavedRecordUpdateSafeStandardization {
+		t.Fatalf("continue review = %#v, want provider-normalized safe standardization", review)
+	}
+	if got := approved.ReturnAddress.Address.String(); got != "1 RETURN WAY\nNEW YORK, NY 10001" {
+		t.Fatalf("stored selected return address = %q, want provider-normalized address", got)
 	}
 	if approved.ReturnAddress.AddressValidationApprovalID != review.ApprovalID || !approved.ReturnAddress.HasReusableReturnAddressValidation() {
 		t.Fatalf("stored return metadata = %#v, want reusable approval %s", approved.ReturnAddress, review.ApprovalID)

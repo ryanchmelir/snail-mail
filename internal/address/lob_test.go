@@ -120,6 +120,124 @@ func TestLobProviderVerifiesUSAddressWithAuthAndComponents(t *testing.T) {
 	}
 }
 
+func TestLobProviderMapsStructuredComparisonEvidence(t *testing.T) {
+	tests := []struct {
+		name            string
+		primaryLine     string
+		lastLine        string
+		primaryNumber   string
+		streetName      string
+		wantOutcome     ValidationDecisionOutcome
+		wantReason      string
+		wantZIPPlusFour EvidenceState
+	}{
+		{
+			name:            "zip plus four addition is safe",
+			primaryLine:     "123 MAIN ST",
+			lastLine:        "ARLINGTON VA 22201-1000",
+			primaryNumber:   "123",
+			streetName:      "MAIN",
+			wantOutcome:     ValidationDecisionAutoContinue,
+			wantReason:      "dpv_delivery_point_confirmed",
+			wantZIPPlusFour: EvidenceYes,
+		},
+		{
+			name:          "primary number changed needs user choice",
+			primaryLine:   "124 MAIN ST",
+			lastLine:      "ARLINGTON VA 22201-1000",
+			primaryNumber: "124",
+			streetName:    "MAIN",
+			wantOutcome:   ValidationDecisionNeedsUserChoice,
+			wantReason:    "primary_number_changed",
+		},
+		{
+			name:          "street name changed needs user choice",
+			primaryLine:   "123 MAINE ST",
+			lastLine:      "ARLINGTON VA 22201-1000",
+			primaryNumber: "123",
+			streetName:    "MAINE",
+			wantOutcome:   ValidationDecisionNeedsUserChoice,
+			wantReason:    "street_name_changed",
+		},
+		{
+			name:          "city changed needs user choice",
+			primaryLine:   "123 MAIN ST",
+			lastLine:      "ALEXANDRIA VA 22201-1000",
+			primaryNumber: "123",
+			streetName:    "MAIN",
+			wantOutcome:   ValidationDecisionNeedsUserChoice,
+			wantReason:    "city_changed",
+		},
+		{
+			name:          "state changed needs user choice",
+			primaryLine:   "123 MAIN ST",
+			lastLine:      "ARLINGTON MD 22201-1000",
+			primaryNumber: "123",
+			streetName:    "MAIN",
+			wantOutcome:   ValidationDecisionNeedsUserChoice,
+			wantReason:    "state_changed",
+		},
+		{
+			name:          "five digit zip changed needs user choice",
+			primaryLine:   "123 MAIN ST",
+			lastLine:      "ARLINGTON VA 22202-1000",
+			primaryNumber: "123",
+			streetName:    "MAIN",
+			wantOutcome:   ValidationDecisionNeedsUserChoice,
+			wantReason:    "five_digit_zip_changed",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{
+					"id":"us_ver_lob_compare",
+					"recipient":"GRACE HOPPER",
+					"primary_line":` + strconvQuote(tt.primaryLine) + `,
+					"last_line":` + strconvQuote(tt.lastLine) + `,
+					"valid_address":true,
+					"deliverability":"deliverable",
+					"components":{
+						"primary_number":` + strconvQuote(tt.primaryNumber) + `,
+						"street_name":` + strconvQuote(tt.streetName) + `,
+						"zip_code_type":"standard",
+						"default_building_address":false
+					},
+					"deliverability_analysis":{
+						"dpv_confirmation":"Y",
+						"dpv_footnotes":"AABB",
+						"dpv_active":"Y",
+						"dpv_vacant":"N",
+						"ews_match":false
+					},
+					"lob_confidence_score":{"score":95,"level":"high"},
+					"object":"us_verification"
+				}`))
+			}))
+			defer server.Close()
+
+			provider := NewLobProvider(LobConfig{APIKey: "live_lob_key", BaseURL: server.URL})
+			result, err := provider.ValidateAddress(context.Background(), ValidationRequest{
+				UserID:            "user_1",
+				Purpose:           domain.AddressValidationPurposeRecipient,
+				Name:              "Grace Hopper",
+				StructuredAddress: domain.NewStructuredAddress("123 Main Street", "", "Arlington", "VA", "22201", "US"),
+			})
+			if err != nil {
+				t.Fatalf("validate address: %v", err)
+			}
+			if result.Decision.Outcome != tt.wantOutcome || !hasString(result.Decision.Reasons, tt.wantReason) {
+				t.Fatalf("decision = %#v, want outcome=%s reason=%s", result.Decision, tt.wantOutcome, tt.wantReason)
+			}
+			if tt.wantZIPPlusFour != "" && result.Evidence.Components.ZIPPlus4Added != tt.wantZIPPlusFour {
+				t.Fatalf("zip+4 evidence = %s, want %s", result.Evidence.Components.ZIPPlus4Added, tt.wantZIPPlusFour)
+			}
+		})
+	}
+}
+
 func TestLobProviderMapsDeliverabilityStatuses(t *testing.T) {
 	tests := []struct {
 		deliverability string

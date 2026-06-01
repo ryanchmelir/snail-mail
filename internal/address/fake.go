@@ -123,7 +123,7 @@ func fakeDecision(scenario string) ValidationDecision {
 			Outcome:               ValidationDecisionAutoContinue,
 			CorrectionClass:       ValidationCorrectionSafeStandardization,
 			ApprovalKind:          ValidationApprovalAutoStandardized,
-			SelectedAddressSource: ValidationSelectedAddressEntered,
+			SelectedAddressSource: ValidationSelectedAddressProviderNormalized,
 			Reasons:               []string{"fake_deliverable"},
 			EvidenceVersion:       AddressValidationEvidenceVersion,
 		}
