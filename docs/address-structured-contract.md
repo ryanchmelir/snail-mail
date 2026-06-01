@@ -95,3 +95,17 @@ Provider-normalized and user-entered forms remain separate in validation
 snapshots. The snapshot stores the rendered structured input as the entered
 mailing address and the provider-normalized mailing lines returned by the
 provider.
+
+## Operator Proof
+
+Staging production-readiness evidence for this contract is produced by:
+
+```sh
+./snailmail-admin address validations structured-lob-proof \
+  --confirm-lob-test-mode
+```
+
+The command exercises structured recipient and return-address app inputs through
+the configured Lob provider, records redacted usage/provider-mode evidence, and
+verifies saved-recipient plus sender-profile reuse without duplicate validation
+snapshots.
