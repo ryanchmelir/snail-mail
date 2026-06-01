@@ -1414,6 +1414,30 @@ Slice P17: production pre-cutover readiness.
   no production secrets were set, no live sends were enabled, and no worker
   loop was started.
 
+Slice P18: staging release-candidate deploy for main commit f706dc8.
+
+- Preserved `docs/staging-main-f706dc8-deploy-2026-06-01.md`.
+- Deployed integrated `main` commit `f706dc8` to `snailmail-staging` so Address
+  can run `structured-lob-proof`, SSHD/API have the card-only `stamps.sh
+  letter` Stripe Checkout params, TUI launch-path structured address QA fixes
+  are available for live SSH testing, and Fulfillment has an exact integrated
+  release for the next preflight evidence pass.
+- Recorded Fly release version `25`, release ID
+  `9zA0gKNwwbBAqT3B3ZB7Rlb6`, and image
+  `registry.fly.io/snailmail-staging:deployment-01KT27GGPHJWE0T2JCQ21HNTHN`.
+- Verified API health `ok`, Fly machine checks for `api` and `sshd`, SSHD TCP
+  ingress on port `23234`, `payment_read_model=order_attempt`,
+  `address_provider=lob`, `LOB_API_KEY_MODE=test`, `STRIPE_SECRET_KEY_MODE=test`,
+  and fulfillment guardrails disabled.
+- Confirmed the deployed `snailmail-admin` binary includes
+  `snailmail-admin address validations structured-lob-proof
+  --confirm-lob-test-mode`; Platform did not execute the proof command in this
+  deploy slice.
+- No production resources were created, no DNS was changed, no production
+  secrets or payment settings were changed, no provider secrets were changed,
+  no live Lob sends were enabled, no worker loop was started, and no backfill
+  `--apply` was run.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
