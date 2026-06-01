@@ -866,14 +866,16 @@ Slice A20: structured Lob validation production-readiness proof.
   validation/approval presence.
 - Added `docs/structured-lob-validation-production-readiness-proof-2026-06-01.md`
   with the exact staging command, expected pass shape, local verification,
-  current staging blocker, baseline Lob usage count, and pending real Postgres
+  staging proof output, baseline Lob usage count, and pending real Postgres
   contract route.
-- Current staging was reachable, but the deployed admin binary did not yet
-  include `structured-lob-proof`; the attempted command returned
-  `unknown address validations command "structured-lob-proof"`, so fresh
-  staging proof must run after deploying this slice.
-- The June 1 UTC staging usage baseline at `2026-06-01T18:13:10Z` reported
-  23 Lob validation snapshots, 2 approved snapshots, and no address text.
+- After Platform deployed integrated commit `f706dc8` as Fly release v25,
+  `structured-lob-proof` passed on staging with `storage=postgres`,
+  `address_provider=lob`, `lob_api_key_mode=test`, and `lob_api_base_url=unset`.
+- The proof created exactly two Lob validation snapshots: one structured
+  recipient and one structured return address. Saved-recipient reuse and
+  sender-profile review both reported `reuse_created_snapshots=0`.
+- The real Postgres store contract remains blocked locally because no approved
+  `SNAILMAIL_TEST_DATABASE_URL` is available.
 
 Slice F-live-readiness-audit: recipient canonicalization review.
 

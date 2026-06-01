@@ -16,7 +16,9 @@
   `docs/structured-lob-validation-production-readiness-proof-2026-06-01.md`
   to prove structured recipient/return-address validation against Lob test mode
   with redacted usage deltas and no duplicate saved-recipient/sender-profile
-  reuse snapshots.
+  reuse snapshots. Appended the fresh Fly staging release v25 pass output:
+  exactly two Lob snapshots, one recipient and one return, with zero reuse
+  duplicates.
 - Added `docs/lob-us-verification-test-mode-contract.md` and the explicit
   `snailmail-admin address validations lob-test-fixtures` staging QA command to
   verify Lob US Verification test-mode fixtures without printing address lines.

@@ -1,7 +1,8 @@
 # Structured Lob Validation Production-Readiness Proof - 2026-06-01
 
-Status: target evidence prepared; fresh staging run blocked until staging is
-deployed with the `structured-lob-proof` admin command from this slice.
+Status: structured Lob staging proof passed on Fly release v25. The real
+Postgres store contract remains blocked locally because no approved
+`SNAILMAIL_TEST_DATABASE_URL` is available.
 
 This record is intentionally redacted. It does not include names, address
 lines, invite codes, database URLs, API keys, provider object IDs, checkout
@@ -82,8 +83,8 @@ Observed Fly staging state:
 
 ```text
 app: snailmail-staging
-api machine version: 24
-sshd machine version: 24
+api machine version: 25
+sshd machine version: 25
 api checks: 1/1 passing
 sshd checks: 1/1 passing
 ```
@@ -99,6 +100,8 @@ Observed result: staging returned usage help and
 `unknown address validations command "structured-lob-proof"`. No structured Lob
 proof was run from staging because the deployed admin binary does not yet
 contain the command.
+
+This pre-deploy blocker is superseded by the Fly release v25 run below.
 
 Redacted baseline usage report for the June 1 UTC window:
 
@@ -117,6 +120,52 @@ return requests: 12
 
 The usage report reads persisted snapshots only and does not call Lob.
 
+## Fresh Staging Proof
+
+Platform deployed integrated build `f706dc8` as Fly release v25, including the
+`structured-lob-proof` admin command.
+
+Command run:
+
+```bash
+flyctl ssh console -a snailmail-staging --process-group api --command \
+  'sh -lc "cd /app && SNAILMAIL_RUN_MIGRATIONS=false ./snailmail-admin address validations structured-lob-proof --confirm-lob-test-mode"'
+```
+
+Redacted output:
+
+```text
+structured_lob_validation_proof=true
+storage: postgres
+address_provider: lob
+lob_api_key_mode: test
+lob_api_base_url: unset
+usage_before_lob_requests: 30
+usage_before_recipient_requests: 17
+usage_before_return_requests: 13
+usage_after_lob_requests: 32
+usage_after_recipient_requests: 18
+usage_after_return_requests: 14
+usage_delta_lob_requests: 2
+usage_delta_recipient_requests: 1
+usage_delta_return_requests: 1
+postgres_contract: not_run_by_this_command
+case=structured_recipient purpose=recipient input=structured provider=lob provider_mode=test provider_fixture=true status=deliverable decision=auto_continue correction=none approval_present=true validation_delta=1 reuse_created_snapshots=0 passed=true
+case=structured_return_address purpose=return input=structured provider=lob provider_mode=test provider_fixture=true status=needs_correction decision=needs_user_choice correction=missing_unit approval_present=true validation_delta=1 reuse_created_snapshots=0 passed=true
+passed: true
+```
+
+Acceptance checks:
+
+```text
+structured recipient uses Lob test-mode evidence: pass
+structured return address uses Lob test-mode evidence: pass
+saved-recipient reuse creates duplicate snapshots: no
+sender-profile reuse creates duplicate snapshots: no
+usage delta matches explicit checks only: pass
+address/name/provider payload/secret leakage in recorded output: none
+```
+
 ## Postgres Contract
 
 Local environment check:
@@ -131,6 +180,15 @@ test database URL is available in the local environment. Run and record:
 ```bash
 SNAILMAIL_TEST_DATABASE_URL=<approved-test-target> \
   go test ./internal/storage/postgres -run TestStoreContractPostgres -count=1 -v
+```
+
+Observed local contract command without an approved target:
+
+```text
+=== RUN   TestStoreContractPostgres
+    store_integration_test.go:19: set SNAILMAIL_TEST_DATABASE_URL to run Postgres storage contract tests
+--- SKIP: TestStoreContractPostgres (0.00s)
+PASS
 ```
 
 ## Guardrails
