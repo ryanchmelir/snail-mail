@@ -534,6 +534,144 @@ func TestWriteProgressionUsesTabOnlyForOrdinarySteps(t *testing.T) {
 	}
 }
 
+func TestSenderStructuredFieldsUseArrowNavigation(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	addressValidation := app.NewAddressValidationService(store, addressvalidation.NewFakeProvider())
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithReturnAddressService(app.NewReturnAddressService(store, addressValidation)),
+	)
+	m.next()
+
+	updateForTest(t, m, controlKey(tea.KeyUp))
+	if m.step != stepFrom || m.senderField != senderFieldName {
+		t.Fatalf("up from sender name = step %v field %d, want sender name", m.step, m.senderField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.step != stepFrom || m.senderField != senderFieldName || !strings.Contains(m.returnAddressStatus, "sender name") {
+		t.Fatalf("down from empty sender name = step %v field %d status %q, want missing-name state", m.step, m.senderField, m.returnAddressStatus)
+	}
+	m.fromName.SetValue("Ada Lovelace")
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.senderField != senderFieldReturnAddress {
+		t.Fatalf("down from sender name = field %d, want street 1", m.senderField)
+	}
+	if status := m.statusText(); !strings.Contains(status, "up/down fields") || strings.Contains(status, "ctrl+n") {
+		t.Fatalf("sender structured footer should expose arrows without ctrl+n: %q", status)
+	}
+
+	m.returnStreet1.SetValue("1 Return Way")
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.senderField != senderFieldReturnStreet2 {
+		t.Fatalf("down from sender street 1 = field %d, want street 2", m.senderField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyUp))
+	if m.senderField != senderFieldReturnAddress {
+		t.Fatalf("up from sender street 2 = field %d, want street 1", m.senderField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.senderField != senderFieldReturnCity {
+		t.Fatalf("down from optional sender street 2 = field %d, want city", m.senderField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.senderField != senderFieldReturnCity || !strings.Contains(m.returnAddressStatus, "city") {
+		t.Fatalf("down from empty sender city = field %d status %q, want missing-city state", m.senderField, m.returnAddressStatus)
+	}
+	m.returnCity.SetValue("New York")
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	m.returnState.SetValue("NY")
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	m.returnZip.SetValue("10001")
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.senderField != senderFieldReceipt {
+		t.Fatalf("down from sender ZIP = field %d, want receipt email", m.senderField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyUp))
+	if m.senderField != senderFieldReturnZip {
+		t.Fatalf("up from receipt email = field %d, want ZIP", m.senderField)
+	}
+}
+
+func TestRecipientStructuredFieldsUseArrowNavigation(t *testing.T) {
+	m := newTestModel()
+	m.step = stepTo
+	m.focusRecipientName()
+
+	updateForTest(t, m, controlKey(tea.KeyUp))
+	if m.step != stepTo || m.recipientField != recipientFieldName {
+		t.Fatalf("up from recipient name = step %v field %d, want recipient name", m.step, m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.step != stepTo || m.recipientField != recipientFieldName || !strings.Contains(m.addressStatus, "recipient name") {
+		t.Fatalf("down from empty recipient name = step %v field %d status %q, want missing-name state", m.step, m.recipientField, m.addressStatus)
+	}
+	m.toName.SetValue("Grace Hopper")
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.recipientField != recipientFieldAddress {
+		t.Fatalf("down from recipient name = field %d, want street 1", m.recipientField)
+	}
+	if status := m.statusText(); !strings.Contains(status, "up/down fields") || strings.Contains(status, "ctrl+n") || strings.Contains(status, "shift+tab") {
+		t.Fatalf("recipient structured footer should expose arrows without duplicate progress keys: %q", status)
+	}
+
+	updateForTest(t, m, runeKey('l'))
+	if got := m.recipientStreet1.Value(); got != "l" {
+		t.Fatalf("printable l in recipient street 1 = %q, want typed text", got)
+	}
+	m.recipientStreet1.SetValue("123 Main St")
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.recipientField != recipientFieldStreet2 {
+		t.Fatalf("down from recipient street 1 = field %d, want street 2", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyUp))
+	if m.recipientField != recipientFieldAddress {
+		t.Fatalf("up from recipient street 2 = field %d, want street 1", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.recipientField != recipientFieldCity {
+		t.Fatalf("down from optional recipient street 2 = field %d, want city", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.recipientField != recipientFieldCity || !strings.Contains(m.addressStatus, "city") {
+		t.Fatalf("down from empty recipient city = field %d status %q, want missing-city state", m.recipientField, m.addressStatus)
+	}
+}
+
+func TestArrowsKeepExistingEditorAndListBehavior(t *testing.T) {
+	m := newTestModel()
+	m.step = stepBody
+	m.body.Focus()
+	m.body.SetValue("line one\nline two")
+
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.step != stepBody || strings.Contains(m.statusText(), "up/down fields") {
+		t.Fatalf("down in letter body should stay in body editor, step=%v status=%q", m.step, m.statusText())
+	}
+	updateForTest(t, m, controlKey(tea.KeyUp))
+	if m.step != stepBody {
+		t.Fatalf("up in letter body should stay in body editor, got step %v", m.step)
+	}
+
+	m.accountContacts = []domain.Contact{
+		{ID: "c1", Name: "One", Address: domain.NewAddress("1 Main St\nArlington, VA 22201")},
+		{ID: "c2", Name: "Two", Address: domain.NewAddress("2 Main St\nArlington, VA 22201")},
+	}
+	m.step = stepTo
+	m.recipientField = recipientFieldSaved
+	m.selectedContact = 0
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.selectedContact != 1 || m.recipientField != recipientFieldSaved {
+		t.Fatalf("down in saved-recipient picker should move selection, selected=%d field=%d", m.selectedContact, m.recipientField)
+	}
+}
+
 func TestTabFromPreviewTransitionsToReview(t *testing.T) {
 	m := newTestModel()
 	m.step = stepPreview

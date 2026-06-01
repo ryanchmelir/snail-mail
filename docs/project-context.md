@@ -1302,13 +1302,15 @@ false promises:
   fields for sender return address and recipient address instead of primary
   multiline address blobs. The visible fields are name, street 1, optional
   street 2, city, state, and ZIP; country is hidden/defaulted to `US` for the
-  current launch scope. `tab` moves field-to-field, missing required fields keep
-  focus on the exact field, and validation runs only after required fields are
-  present. The TUI still composes these fields into the normal letter-format
-  address string before calling app services; it does not classify provider
-  evidence or bypass the app address decision boundary. The compact labels and
-  input widths are tuned for a default macOS Terminal-sized window so first-send
-  sender/recipient fields remain visible at roughly 80x24.
+  current launch scope. `tab` remains the forward Write progression key, while
+  `up/down` move between single-line Sender/Recipient structured fields as a
+  local field-navigation affordance. Missing required fields keep focus on the
+  exact field, and validation runs only after required fields are present. The
+  TUI still composes these fields into the normal letter-format address string
+  before calling app services; it does not classify provider evidence or bypass
+  the app address decision boundary. The compact labels and input widths are
+  tuned for a default macOS Terminal-sized window so first-send sender/recipient
+  fields remain visible at roughly 80x24.
 - First-send recovery: saving the sender profile from `write / sender` uses the
   visible receipt email field together with sender name and return address, and
   does not run address validation. `tab` from the receipt field calls the app

@@ -895,6 +895,9 @@ func (m *Model) senderActions() []tuiAction {
 			}),
 		)
 	}
+	if nav, ok := m.senderFieldNavigationAction(); ok {
+		actions = append(actions, nav)
+	}
 	if senderReturnAddressField(m.senderField) || m.senderField == senderFieldReceipt {
 		if m.returnAddressComplete() {
 			actions = append(actions, action("ctrl+s save profile", []string{"ctrl+s"}, func(m *Model, _ string) tea.Cmd {
@@ -993,6 +996,9 @@ func (m *Model) recipientActions() []tuiAction {
 			)
 		}
 	}
+	if nav, ok := m.recipientFieldNavigationAction(); ok {
+		actions = append(actions, nav)
+	}
 	if recipientAddressField(m.recipientField) && m.recipientAddressDecisionActive() {
 		return actions
 	}
@@ -1016,6 +1022,88 @@ func (m *Model) recipientActions() []tuiAction {
 		}))
 	}
 	return actions
+}
+
+func (m *Model) senderFieldNavigationAction() (tuiAction, bool) {
+	if m.senderField != senderFieldName && !senderReturnAddressField(m.senderField) && m.senderField != senderFieldReceipt {
+		return tuiAction{}, false
+	}
+	if senderReturnAddressField(m.senderField) && (m.returnAddressDecisionActive() || m.returnAddressBlocked()) {
+		return tuiAction{}, false
+	}
+	return action("up/down fields", []string{"up", "down"}, func(m *Model, key string) tea.Cmd {
+		if key == "down" {
+			return m.moveSenderFieldForward()
+		}
+		m.moveSenderFieldBackward()
+		return nil
+	}), true
+}
+
+func (m *Model) moveSenderFieldForward() tea.Cmd {
+	switch {
+	case m.senderField == senderFieldName:
+		if strings.TrimSpace(m.fromName.Value()) == "" {
+			m.returnAddressStatus = "Add sender name."
+			m.focusSenderName()
+			return nil
+		}
+		m.focusSenderNext()
+		return nil
+	case senderReturnAddressField(m.senderField):
+		return m.advanceSenderAddressField()
+	case m.senderField == senderFieldReceipt:
+		return m.continueSenderCmd()
+	default:
+		return nil
+	}
+}
+
+func (m *Model) moveSenderFieldBackward() {
+	if m.senderField == senderFieldName {
+		return
+	}
+	m.backSenderField()
+}
+
+func (m *Model) recipientFieldNavigationAction() (tuiAction, bool) {
+	if m.recipientField != recipientFieldName && !recipientAddressField(m.recipientField) {
+		return tuiAction{}, false
+	}
+	if recipientAddressField(m.recipientField) && (m.recipientAddressDecisionActive() || m.recipientAddressBlocked()) {
+		return tuiAction{}, false
+	}
+	return action("up/down fields", []string{"up", "down"}, func(m *Model, key string) tea.Cmd {
+		if key == "down" {
+			return m.moveRecipientFieldForward()
+		}
+		m.moveRecipientFieldBackward()
+		return nil
+	}), true
+}
+
+func (m *Model) moveRecipientFieldForward() tea.Cmd {
+	switch {
+	case m.recipientField == recipientFieldName:
+		if strings.TrimSpace(m.toName.Value()) == "" {
+			m.addressStatus = "Add recipient name."
+			m.focusRecipientName()
+			return nil
+		}
+		m.focusRecipientAddress()
+		return nil
+	case recipientAddressField(m.recipientField):
+		return m.advanceRecipientAddressField()
+	default:
+		return nil
+	}
+}
+
+func (m *Model) moveRecipientFieldBackward() {
+	if m.recipientField == recipientFieldName {
+		return
+	}
+	m.backRecipientField()
 }
 
 func (m *Model) recipientAddressDecisionActions() []tuiAction {
