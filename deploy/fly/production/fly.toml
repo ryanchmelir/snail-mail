@@ -1,0 +1,80 @@
+app = "snailmail-production"
+primary_region = "iad"
+kill_signal = "SIGINT"
+kill_timeout = "5s"
+
+[build]
+  dockerfile = "../staging/Dockerfile"
+
+[env]
+  SNAILMAIL_ENV = "production"
+  SNAILMAIL_STORAGE = "postgres"
+  SNAILMAIL_MIGRATIONS_DIR = "/app/migrations"
+  SNAILMAIL_PUBLIC_BASE_URL = "https://stamps.sh"
+  SNAILMAIL_API_HOST = "0.0.0.0"
+  SNAILMAIL_API_PORT = "23235"
+  SNAILMAIL_HOST = "0.0.0.0"
+  SNAILMAIL_PORT = "23234"
+  SNAILMAIL_REQUIRE_INVITE = "true"
+  SNAILMAIL_PAYMENT_PROVIDER = "stripe"
+  STRIPE_API_VERSION = "2025-09-30.clover"
+  STRIPE_CHECKOUT_BRANDING_DISPLAY_NAME = "stamps.sh"
+  STRIPE_CHECKOUT_BRANDING_BACKGROUND_COLOR = "#050505"
+  STRIPE_CHECKOUT_BRANDING_BUTTON_COLOR = "#e5483e"
+  STRIPE_CHECKOUT_BRANDING_BORDER_STYLE = "rectangular"
+  STRIPE_CHECKOUT_BRANDING_FONT_FAMILY = "inconsolata"
+  SNAILMAIL_ADDRESS_VALIDATION_PROVIDER = "fake"
+  SNAILMAIL_FULFILLMENT_PROVIDER = "fake"
+  SNAILMAIL_FULFILLMENT_ENABLED = "false"
+  SNAILMAIL_FULFILLMENT_LIVE_SENDS = "false"
+  SNAILMAIL_FULFILLMENT_WORKER_LOOP = "false"
+  SNAILMAIL_FULFILLMENT_ALERT_SINK = "log"
+  SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TIMEOUT_SECONDS = "5"
+
+[processes]
+  api = "sh -lc 'SNAILMAIL_RUN_MIGRATIONS=true exec /app/snailmail-api'"
+  sshd = "sh -lc 'SNAILMAIL_RUN_MIGRATIONS=false exec /app/snailmail-sshd'"
+
+[http_service]
+  processes = ["api"]
+  internal_port = 23235
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    method = "GET"
+    timeout = "5s"
+    path = "/healthz"
+
+[[services]]
+  processes = ["sshd"]
+  internal_port = 23234
+  protocol = "tcp"
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[services.ports]]
+    port = 23234
+
+  [[services.tcp_checks]]
+    grace_period = "10s"
+    interval = "30s"
+    timeout = "5s"
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory = "256mb"
+  processes = ["api"]
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory = "256mb"
+  persist_rootfs = "always"
+  processes = ["sshd"]
