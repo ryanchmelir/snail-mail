@@ -152,6 +152,49 @@ func TestReturnAddressServiceUpgradesLegacyValidationMetadataWithoutProviderCall
 	}
 }
 
+func TestReturnAddressServicePersistsAutoContinueApprovalSelectedAddress(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	provider := &countingAddressProvider{delegate: validationprovider.NewFakeProvider()}
+	validationService := NewAddressValidationService(store, provider)
+	service := NewReturnAddressService(store, validationService)
+
+	entered := ReturnAddressInput{
+		Name:         "Ada Lovelace",
+		Address:      "1 Return Way\nNew York, NY 10001",
+		Country:      "US",
+		ReceiptEmail: "ada@example.test",
+	}
+	if _, err := service.SaveReturnAddress(ctx, user.ID, entered); err != nil {
+		t.Fatalf("save return address: %v", err)
+	}
+	review, err := validationService.ContinueReturnAddress(ctx, user.ID, entered.Name, domain.NewAddress(entered.Address), entered.Country)
+	if err != nil {
+		t.Fatalf("continue return address: %v", err)
+	}
+	if !review.CanUseForMail || review.ApprovalID == "" {
+		t.Fatalf("continue review = %#v, want auto-approved selected address", review)
+	}
+
+	approved, err := service.ApproveReturnAddressValidationForReview(ctx, user.ID, review.ValidationID)
+	if err != nil {
+		t.Fatalf("persist auto-approved return address: %v", err)
+	}
+	if !approved.Ready || provider.calls != 1 {
+		t.Fatalf("approved view = %#v calls=%d", approved, provider.calls)
+	}
+	if got := approved.ReturnAddress.Address.String(); got != entered.Address {
+		t.Fatalf("stored selected return address = %q, want entered %q", got, entered.Address)
+	}
+	if approved.ReturnAddress.AddressValidationApprovalID != review.ApprovalID || !approved.ReturnAddress.HasReusableReturnAddressValidation() {
+		t.Fatalf("stored return metadata = %#v, want reusable approval %s", approved.ReturnAddress, review.ApprovalID)
+	}
+}
+
 func TestReturnAddressServiceApprovalIsPurposeAndUserScoped(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()

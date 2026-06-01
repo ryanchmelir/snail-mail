@@ -93,7 +93,14 @@ func (s *ReturnAddressService) ApproveReturnAddressValidationForReview(ctx conte
 	if err != nil {
 		return ReturnAddressView{}, err
 	}
-	if !addressValidationMatchesInput(validation, returnAddressValidationInput(current)) {
+	currentInput := returnAddressValidationInput(current)
+	matchesCurrent := addressValidationMatchesInput(validation, currentInput)
+	if approval, approvalErr := s.store.GetAddressValidationApprovalByValidation(ctx, validation.ID); approvalErr == nil {
+		matchesCurrent = addressValidationApprovalMatchesInput(approval, currentInput)
+	} else if approvalErr != nil && !errors.Is(approvalErr, storage.ErrNotFound) {
+		return ReturnAddressView{}, approvalErr
+	}
+	if !matchesCurrent {
 		return ReturnAddressView{}, AddressValidationGateError{
 			Purpose:      domain.AddressValidationPurposeReturn,
 			Reason:       AddressValidationGateStale,

@@ -603,6 +603,32 @@ func TestRecipientRepeatedTabWhileCheckingDoesNotStartDuplicateCheck(t *testing.
 	}
 }
 
+func TestRecipientUnavailableSnapshotDoesNotRetryProviderOnTab(t *testing.T) {
+	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
+	m := newAddressValidationTestModelWithProvider(t, provider)
+	fillCompleteDraft(m)
+	m.address.SetValue("123 Provider-Error St\nArlington, VA 22201")
+	m.step = stepTo
+	m.recipientField = recipientFieldAddress
+	m.focusRecipientAddress()
+
+	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyTab))))
+	if provider.calls != 1 {
+		t.Fatalf("initial provider-unavailable check calls = %d, want 1", provider.calls)
+	}
+	if m.step != stepTo || !m.recipientAddressCanRetry() {
+		t.Fatalf("provider-unavailable address should stay retryable on recipient, step=%v review=%#v", m.step, m.recipientValidation)
+	}
+
+	second := updateForTest(t, m, controlKey(tea.KeyTab))
+	if second != nil {
+		t.Fatal("tab should not retry a provider-unavailable address while retry/edit actions are visible")
+	}
+	if provider.calls != 1 {
+		t.Fatalf("tab after provider-unavailable snapshot calls = %d, want still 1", provider.calls)
+	}
+}
+
 func TestUsingSuggestedRecipientAddressCanonicalizesAndContinues(t *testing.T) {
 	m := newAddressValidationTestModel(t)
 	fillCompleteDraft(m)
@@ -847,6 +873,7 @@ func TestAccountReturnAddressPassiveReviewDoesNotCallProvider(t *testing.T) {
 	m := newModel(
 		lipgloss.DefaultRenderer(),
 		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithAddressValidationService(addressValidation),
 		WithReturnAddressService(app.NewReturnAddressService(store, addressValidation)),
 	)
 
@@ -898,6 +925,7 @@ func TestWriteSenderPromotesMissingReturnAddressProfile(t *testing.T) {
 	m := newModel(
 		lipgloss.DefaultRenderer(),
 		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithAddressValidationService(addressValidation),
 		WithReturnAddressService(app.NewReturnAddressService(store, addressValidation)),
 	)
 
@@ -967,6 +995,7 @@ func TestSenderTabShowsMaterialReturnAddressDecisionInPlace(t *testing.T) {
 	m := newModel(
 		lipgloss.DefaultRenderer(),
 		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithAddressValidationService(addressValidation),
 		WithReturnAddressService(app.NewReturnAddressService(store, addressValidation)),
 	)
 

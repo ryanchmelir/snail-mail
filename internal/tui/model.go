@@ -2112,11 +2112,10 @@ func (m *Model) continueRecipientAddressCmd() tea.Cmd {
 		return nil
 	}
 	service := m.addressValidation
-	userID := m.userID
 	m.recipientContinueKey = key
 	m.addressStatus = "checking address"
 	return func() tea.Msg {
-		review, err := continueAddressValidation(context.Background(), service, userID, input)
+		review, err := service.ContinueAddress(context.Background(), input)
 		return recipientAddressContinueMsg{review: review, err: err, key: key}
 	}
 }
@@ -2134,23 +2133,6 @@ func (m *Model) useSuggestedRecipientAddressCmd() tea.Cmd {
 		review, err := service.ApproveAddressValidationForReview(context.Background(), userID, validationID)
 		return recipientAddressContinueMsg{review: review, err: err, key: key}
 	}
-}
-
-func continueAddressValidation(ctx context.Context, service *app.AddressValidationService, userID domain.UserID, input app.AddressValidationInput) (app.AddressValidationReview, error) {
-	review, err := service.ReviewAddressValidation(ctx, input)
-	if err != nil || review.CanUseForMail {
-		return review, err
-	}
-	if review.CanValidate {
-		review, err = service.ValidateAddressForReview(ctx, input)
-		if err != nil {
-			return review, err
-		}
-	}
-	if addressReviewAutoContinuable(review) && review.ValidationID != "" {
-		review, err = service.ApproveAddressValidationForReview(ctx, userID, review.ValidationID)
-	}
-	return review, err
 }
 
 func (m *Model) applyCanonicalRecipientAddress(review app.AddressValidationReview) {
@@ -2520,29 +2502,32 @@ func (m *Model) continueReturnAddressCmd() tea.Cmd {
 		return nil
 	}
 	service := m.returnAddressService
+	validationService := m.addressValidation
 	userID := m.userID
 	saveFirst := !m.returnAddressInputMatchesSaved(input)
 	m.returnContinueKey = key
 	m.returnAddressStatus = "checking return address"
 	return func() tea.Msg {
+		if validationService == nil {
+			return returnAddressContinueMsg{err: fmt.Errorf("address validation service unavailable"), key: key}
+		}
 		if saveFirst {
 			if _, err := service.SaveReturnAddress(context.Background(), userID, input); err != nil {
 				return returnAddressContinueMsg{err: err, key: key}
 			}
 		}
-		view, err := service.ReviewReturnAddress(context.Background(), userID)
-		if err != nil || view.Ready {
+		review, err := validationService.ContinueReturnAddress(context.Background(), userID, input.Name, domain.NewAddress(input.Address), input.Country)
+		if err != nil {
+			return returnAddressContinueMsg{err: err, key: key}
+		}
+		if review.CanUseForMail && review.ValidationID != "" {
+			view, err := service.ApproveReturnAddressValidationForReview(context.Background(), userID, review.ValidationID)
 			return returnAddressContinueMsg{view: view, err: err, key: key}
 		}
-		if view.Validation.CanValidate {
-			view, err = service.ValidateReturnAddressForReview(context.Background(), userID)
-			if err != nil {
-				return returnAddressContinueMsg{view: view, err: err, key: key}
-			}
-		}
-		if addressReviewAutoContinuable(view.Validation) && view.Validation.ValidationID != "" {
-			view, err = service.ApproveReturnAddressValidationForReview(context.Background(), userID, view.Validation.ValidationID)
-		}
+		view, err := service.ReviewReturnAddress(context.Background(), userID)
+		view.Validation = review
+		view.Ready = review.CanUseForMail
+		view.Message = review.Message
 		return returnAddressContinueMsg{view: view, err: err, key: key}
 	}
 }
