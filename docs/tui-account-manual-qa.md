@@ -102,7 +102,7 @@ contacts persist across reconnects.
 
 1. Start Write and continue to `write / sender`.
 2. If the sender profile is missing, expect a compact terminal form with
-   `name`, `street 1`, `street 2 optional`, `city`, `state`, `ZIP`, and
+   `name`, `street 1`, `street 2 opt`, `city`, `state`, `ZIP`, and
    `receipt email`. Do not expect a multiline address blob.
 3. Press `tab` with an empty sender name.
 4. Expect focus to stay on `name` with clear missing-field copy.
@@ -125,6 +125,41 @@ contacts persist across reconnects.
 15. In Preview, expect the selected sender/recipient address to render in
     normal letter format:
     street line, optional unit line, then `City, ST ZIP`.
+
+## Launch Path Recovery
+
+1. Open the TUI in a default macOS Terminal-sized window, about 80x24.
+2. Start a first letter with no saved sender profile.
+3. Expect the active sender field, the structured return-address fields, and
+   surrounding sender-profile context to remain visible without requiring a
+   taller terminal.
+4. Fill sender name, return address, and `receipt email`.
+5. Press `ctrl+s` while focus is on the receipt email.
+6. Expect the saved sender profile to include the visible receipt email; do not
+   expect this save to run an address check.
+7. Press `tab` from receipt email.
+8. With the Lob test-mode deliverable fixture, expect the return address to be
+   checked or reused once and continue to Recipient without an extra accept key.
+9. In Recipient, confirm the default-sized terminal shows name plus compact
+   address fields. Fill the deliverable fixture and press `tab` through ZIP.
+10. Expect safe validation to continue to the letter body without normal
+    `v check`, `y use`, or `enter use suggested` steps.
+11. Repeat with correction, undeliverable, and provider-unavailable fixtures.
+12. For correction, expect to stay on the same step with
+    `enter use suggested` and editable fields. For undeliverable or unavailable
+    results, expect the relevant structured field to remain editable
+    immediately; type a correction without first pressing `e`.
+13. Create an unpaid payment, close the terminal, and reconnect with the same
+    SSH identity.
+14. In Account recent mail, expect the open order to expose
+    `p continue payment`, and expect Payment to show waiting payment copy.
+15. Edit a local letter and reconnect without creating payment.
+16. Expect normal surfaces to keep draft/autosave quiet. There is no visible
+    draft resume/discard workflow until the app exposes that read model, so the
+    TUI should not imply draft recovery is product-ready.
+17. Complete payment and reconnect again.
+18. Expect Payment and Account to show paid state, and expect no retry,
+    continue-payment, backup-link, or copy-payment controls on the paid order.
 
 ## Address Book Reuse
 
