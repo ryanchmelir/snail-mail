@@ -780,9 +780,10 @@ Before private production proof:
   letter body, checkout URL, or raw provider IDs.
 - [ ] Operators can list/detail fulfillment submissions and inspect provider
   state when the selected proof mode needs that provider.
-- [ ] Production proof copy is mode-honest: if fulfillment is fake or live mail
-  is disabled, public pages and proof instructions must not tell a user their
-  paid letter will be printed and mailed.
+- [ ] Private proof copy is mode-honest: if fulfillment is fake, test-mode, or
+  live mail is disabled for a proof audience, the proof invitation and operator
+  runbook say that clearly. Public marketing pages describe the production
+  product and must not be repurposed as proof-mode disclosure.
 - [ ] Owner can access Fly production app, production Managed Postgres backup
   controls, Stripe test-mode dashboard and webhook events, DNS, GitHub release
   evidence, and the support inbox.
@@ -792,7 +793,8 @@ Before private production proof:
 Before public launch:
 
 - [ ] Public web Support, FAQ, Privacy, Terms, Pricing, and checkout return
-  pages are reviewed against the exact launch mode.
+  pages are reviewed for production launch truth, support readiness, and legal
+  policy fit.
 - [ ] Refund, cancellation, failed-mail, blocked-mail, and abuse policies are
   approved by the owner. Legal review required before treating Privacy or Terms
   as final public legal terms.
@@ -825,17 +827,18 @@ Public web copy audit against `internal/web/public.go`:
   users not to include private letter content, full addresses, payment links,
   card numbers, or bank details. Current gap: support must be able to resolve
   the short mail reference before public launch.
-- `/faq`: not yet launch-cleared for a non-live or fulfillment-disabled
-  environment. The answer to "What happens after I pay?" says the approved
-  letter is queued to be printed and mailed. That is only true after live
-  fulfillment is approved and enabled for the launch audience.
+- `/faq`: launch-suitable for the production product if live fulfillment is
+  approved before public traffic. It should say paid letters are prepared,
+  printed, and mailed because that is the product promise. Do not add
+  staging-only, fake-provider, or private-proof caveats to public FAQ copy.
 - `/privacy`: operationally conservative because it says records may be
   retained while needed and does not promise self-service deletion. Legal
   review required before public launch.
 - `/terms`: not final legal terms. The payment/sending copy is only accurate
-  when the launch mode can actually prepare paid letters for printing and
-  mailing. The cancellation/refund paragraph uses "may" and does not promise an
-  automated refund or cancel path, but the owner must approve the actual policy.
+  for a public launch where live fulfillment is approved, which is the intended
+  launch condition. The cancellation/refund paragraph uses "may" and does not
+  promise an automated refund or cancel path, but the owner must approve the
+  actual policy.
 
 Minimum support workflow:
 
@@ -922,9 +925,10 @@ Owner decisions still required:
   evidence. Legal review required.
 - Abuse/high-risk-mail policy and whether blocked mail is refunded, held for
   manual review, or refused outright. Legal review required.
-- Public web copy launch mode: change FAQ/Terms before any
-  fulfillment-disabled proof, or approve them only for a launch where live mail
-  is enabled and support-ready.
+- Public web copy describes the production product. Private proof invitations
+  and operator runbooks carry any fake-provider, test-mode, or
+  fulfillment-disabled caveats. Owner/legal review of refund, cancel, retention,
+  and abuse policy is still required before public launch.
 - Central log sink/retention and owner dashboard access before public launch.
 
 ## 17. Strong Recommendations

@@ -385,10 +385,12 @@ Launch Operations / Trust checklist. The production proof must not skip these
 operational gates:
 
 - A support inbox exists and an owner/operator is assigned for the proof window.
-- Public support/FAQ/privacy/terms copy has been checked against the selected
-  launch mode.
-- If fulfillment is fake, disabled, or live mail is not approved, customer copy
-  must not say a paid letter will be printed and mailed.
+- Public support/FAQ/privacy/terms copy has been checked for production launch
+  truth, support readiness, and legal/policy fit.
+- If fulfillment is fake, disabled, or live mail is not approved for a private
+  proof, that caveat belongs in the proof invitation and operator runbook.
+  Public marketing pages describe the production product and should not carry
+  staging-only proof-mode disclaimers.
 - Support can inspect redacted order/payment/artifact/fulfillment state without
   recording letter bodies, full addresses, checkout tokens, invite codes, raw
   provider IDs, or raw provider URLs in shared notes.
