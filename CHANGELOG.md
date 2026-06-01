@@ -24,6 +24,10 @@
   submission was explicitly submitted with a Lob test key, live sends remained
   disabled, provider inspection found a dashboard-visible Lob test-mode letter,
   and raw provider ids were redacted from shared evidence.
+- Added `docs/fulfillment-live-send-safety-hardening-2026-06-01.md` to map
+  duplicate-worker lease behavior, retry scheduling, Lob queue idempotency,
+  `submission_unknown` provider reconciliation, and production Lob
+  webhook/inspection posture to executable tests and preflight gates.
 
 ### Changed
 
@@ -31,6 +35,10 @@
   exact-release Lob test-mode paid-order preflight green while keeping live
   sends blocked on live-send preflight, production Lob review, central log
   retention posture, and explicit principal/product approval.
+- Updated the fulfillment live-send readiness checklist to mark code-level
+  worker safety gates as satisfied while leaving the first live-send one-shot
+  pilot, production Lob review, exact-release preflight, and approval gates
+  blocked.
 - Updated Lob address-verification test-mode handling so documented Lob test
   fixtures are sent using Lob's documented `primary_line` plus five-digit
   `zip_code` shape, can exercise deliverable/correction/undeliverable paths,

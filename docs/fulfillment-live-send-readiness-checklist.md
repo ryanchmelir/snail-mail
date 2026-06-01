@@ -61,6 +61,11 @@ Known blockers:
   submission, provider inspection found a dashboard-visible Lob test-mode
   letter, and live sends remained disabled. See
   `docs/fulfillment-lob-test-paid-order-submit-rerun-2026-06-01.md`.
+- Live-send safety hardening is recorded in
+  `docs/fulfillment-live-send-safety-hardening-2026-06-01.md`: duplicate
+  worker lease behavior, retry scheduling, queue idempotency, nonterminal
+  `submission_unknown`, and production Lob webhook/inspection posture are
+  mapped to executable tests and runbooks.
 - Remaining blockers are exact-release live-send preflight execution,
   production Lob account/webhook/secret review, central log retention posture,
   and explicit principal/product approval for real physical mail.
@@ -135,16 +140,16 @@ checked off.
 
 ### Fulfillment Worker Safety
 
-- [ ] Fake provider remains the default.
-- [ ] `SNAILMAIL_FULFILLMENT_ENABLED=false` remains the safe default.
-- [ ] `SNAILMAIL_FULFILLMENT_LIVE_SENDS=false` remains the safe default.
-- [ ] Lob live keys are still rejected unless the live-send guard is explicitly
+- [x] Fake provider remains the default.
+- [x] `SNAILMAIL_FULFILLMENT_ENABLED=false` remains the safe default.
+- [x] `SNAILMAIL_FULFILLMENT_LIVE_SENDS=false` remains the safe default.
+- [x] Lob live keys are still rejected unless the live-send guard is explicitly
   true.
-- [ ] Provider submit config validation runs before worker claims.
-- [ ] Multiple workers cannot claim and submit the same pending submission.
-- [ ] `submission_unknown` remains provider-reconciliation-first and is not
+- [x] Provider submit config validation runs before worker claims.
+- [x] Multiple workers cannot claim and submit the same pending submission.
+- [x] `submission_unknown` remains provider-reconciliation-first and is not
   auto-retried.
-- [ ] `retry_exhausted` remains nonterminal and operator-reviewed.
+- [x] `retry_exhausted` remains nonterminal and operator-reviewed.
 - [ ] First live send uses one-shot worker mode with batch size `1`; no
   always-on loop for the first live submission.
 
