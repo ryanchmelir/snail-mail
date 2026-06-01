@@ -229,6 +229,7 @@ func TestSenderBackNavigationMovesThroughSenderFields(t *testing.T) {
 	m := newTestModel()
 	m.step = stepFrom
 	m.focusSenderName()
+	m.fromName.SetValue("Ada Lovelace")
 
 	updateForTest(t, m, controlKey(tea.KeyTab))
 	if m.step != stepFrom || m.senderField != senderFieldReceipt {
@@ -241,6 +242,7 @@ func TestSenderBackNavigationMovesThroughSenderFields(t *testing.T) {
 	}
 
 	updateForTest(t, m, controlKey(tea.KeyTab))
+	m.fromName.SetValue("Ada Lovelace")
 	updateForTest(t, m, controlKey(tea.KeyTab))
 	if m.step != stepTo || m.recipientField != recipientFieldName {
 		t.Fatalf("tab from receipt = step %v recipient field %d, want recipient name", m.step, m.recipientField)
@@ -255,6 +257,7 @@ func TestSenderBackNavigationMovesThroughSenderFields(t *testing.T) {
 
 	m.step = stepFrom
 	m.focusSenderName()
+	m.fromName.SetValue("Ada Lovelace")
 	if status := m.statusText(); strings.Contains(status, "ctrl+n") || strings.Contains(status, "enter/tab") || strings.Contains(status, "shift+tab") {
 		t.Fatalf("sender footer should advertise one forward path and esc back: %q", status)
 	}
@@ -282,15 +285,15 @@ func TestWritePlaceholdersAreClearlyExamples(t *testing.T) {
 	m.step = stepAddress
 	m.focusForStep()
 
-	if view := m.View(); !strings.Contains(view, "example: 123 Main St") {
-		t.Fatalf("recipient address placeholder should read as an example: %q", view)
+	if view := m.View(); !strings.Contains(view, "street 1") || !strings.Contains(view, "123 Main St") || !strings.Contains(view, "street 2 optional") {
+		t.Fatalf("recipient address form should show compact structured placeholders: %q", view)
 	}
 	updateForTest(t, m, runeKey('4'))
 	if got := m.address.Value(); got != "4" {
 		t.Fatalf("recipient address value = %q, want typed text only", got)
 	}
-	if view := m.View(); strings.Contains(view, "example: 123 Main St") {
-		t.Fatalf("recipient address placeholder should disappear after typing: %q", view)
+	if view := m.View(); strings.Contains(view, "123 Main St") {
+		t.Fatalf("recipient street placeholder should disappear after typing: %q", view)
 	}
 
 	m = newTestModel()
@@ -435,11 +438,12 @@ func TestAppShellHeightIsStableAcrossTabs(t *testing.T) {
 func TestTabAdvancesFromTextareaSteps(t *testing.T) {
 	m := newTestModel()
 	m.step = stepAddress
-	m.address.Focus()
+	m.recipientField = recipientFieldAddress
+	m.focusRecipientAddressField(recipientFieldAddress)
 
 	updateForTest(t, m, controlKey(tea.KeyTab))
-	if m.step != stepBody {
-		t.Fatalf("step after tab from address = %v, want %v", m.step, stepBody)
+	if m.step != stepAddress || m.recipientField != recipientFieldAddress || !strings.Contains(m.addressStatus, "street 1") {
+		t.Fatalf("tab from empty structured address should stay on street 1, step=%v field=%d status=%q", m.step, m.recipientField, m.addressStatus)
 	}
 }
 
@@ -458,22 +462,46 @@ func TestWriteProgressionUsesTabOnlyForOrdinarySteps(t *testing.T) {
 		t.Fatalf("ctrl+n from recipient name = step %v field %d, want name field", m.step, m.recipientField)
 	}
 	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.step != stepTo || m.recipientField != recipientFieldName || !strings.Contains(m.addressStatus, "recipient name") {
+		t.Fatalf("tab from empty recipient name = step %v field %d status %q, want missing-name state", m.step, m.recipientField, m.addressStatus)
+	}
+	m.toName.SetValue("Grace Hopper")
+	updateForTest(t, m, controlKey(tea.KeyTab))
 	if m.step != stepTo || m.recipientField != recipientFieldAddress {
 		t.Fatalf("tab from recipient name = step %v field %d, want address field", m.step, m.recipientField)
 	}
 
-	m.address.Focus()
 	updateForTest(t, m, controlKey(tea.KeyEnter))
-	if m.step != stepTo || m.recipientField != recipientFieldAddress || !strings.Contains(m.address.Value(), "\n") {
-		t.Fatalf("enter in recipient address should insert newline and stay on address, step=%v field=%d value=%q", m.step, m.recipientField, m.address.Value())
+	if m.step != stepTo || m.recipientField != recipientFieldAddress || strings.Contains(m.address.Value(), "\n") {
+		t.Fatalf("enter in structured recipient address should stay on street 1 without newline, step=%v field=%d value=%q", m.step, m.recipientField, m.address.Value())
 	}
 	updateForTest(t, m, controlKey(tea.KeyCtrlN))
 	if m.step != stepTo || m.recipientField != recipientFieldAddress {
 		t.Fatalf("ctrl+n from recipient address = step %v field %d, want address field", m.step, m.recipientField)
 	}
+	m.recipientStreet1.SetValue("123 Main St")
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.recipientField != recipientFieldStreet2 {
+		t.Fatalf("tab from street 1 = field %d, want street 2", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.recipientField != recipientFieldCity {
+		t.Fatalf("tab from optional street 2 = field %d, want city", m.recipientField)
+	}
+	m.recipientCity.SetValue("Arlington")
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.recipientField != recipientFieldState {
+		t.Fatalf("tab from city = field %d, want state", m.recipientField)
+	}
+	m.recipientState.SetValue("VA")
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.recipientField != recipientFieldZip {
+		t.Fatalf("tab from state = field %d, want ZIP", m.recipientField)
+	}
+	m.recipientZip.SetValue("22201")
 	updateForTest(t, m, controlKey(tea.KeyTab))
 	if m.step != stepBody {
-		t.Fatalf("tab from recipient address = step %v, want letter body", m.step)
+		t.Fatalf("tab from complete structured address = step %v, want letter body", m.step)
 	}
 
 	m.body.Focus()
@@ -529,7 +557,7 @@ func TestRecipientTabChecksAndContinuesSafeAddress(t *testing.T) {
 	fillCompleteDraft(m)
 	m.step = stepTo
 	m.recipientField = recipientFieldAddress
-	m.focusRecipientAddress()
+	m.focusRecipientAddressField(recipientFieldZip)
 
 	cmd := updateForTest(t, m, controlKey(tea.KeyTab))
 	if m.step != stepTo {
@@ -562,14 +590,14 @@ func TestRecipientTabChecksAndContinuesSafeAddress(t *testing.T) {
 func TestRecipientTabShowsMaterialCorrectionInPlace(t *testing.T) {
 	m := newAddressValidationTestModel(t)
 	fillCompleteDraft(m)
-	m.address.SetValue("123 Needs-Correction St\nArlington, VA 22201")
+	m.setRecipientAddressString("123 Needs-Correction St\nArlington, VA 22201")
 	m.step = stepTo
 	m.recipientField = recipientFieldAddress
-	m.focusRecipientAddress()
+	m.focusRecipientAddressField(recipientFieldZip)
 
 	cmd := updateForTest(t, m, controlKey(tea.KeyTab))
 	updateForTest(t, m, runCmdForTest(t, cmd))
-	if m.step != stepTo || m.recipientField != recipientFieldAddress {
+	if m.step != stepTo || m.recipientField != recipientFieldZip {
 		t.Fatalf("material correction should stay on recipient address, step=%v field=%d", m.step, m.recipientField)
 	}
 	view := m.View()
@@ -584,7 +612,7 @@ func TestRecipientRepeatedTabWhileCheckingDoesNotStartDuplicateCheck(t *testing.
 	fillCompleteDraft(m)
 	m.step = stepTo
 	m.recipientField = recipientFieldAddress
-	m.focusRecipientAddress()
+	m.focusRecipientAddressField(recipientFieldZip)
 
 	cmd := updateForTest(t, m, controlKey(tea.KeyTab))
 	if cmd == nil {
@@ -607,10 +635,10 @@ func TestRecipientUnavailableSnapshotDoesNotRetryProviderOnTab(t *testing.T) {
 	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
 	m := newAddressValidationTestModelWithProvider(t, provider)
 	fillCompleteDraft(m)
-	m.address.SetValue("123 Provider-Error St\nArlington, VA 22201")
+	m.setRecipientAddressString("123 Provider-Error St\nArlington, VA 22201")
 	m.step = stepTo
 	m.recipientField = recipientFieldAddress
-	m.focusRecipientAddress()
+	m.focusRecipientAddressField(recipientFieldZip)
 
 	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyTab))))
 	if provider.calls != 1 {
@@ -632,10 +660,10 @@ func TestRecipientUnavailableSnapshotDoesNotRetryProviderOnTab(t *testing.T) {
 func TestUsingSuggestedRecipientAddressCanonicalizesAndContinues(t *testing.T) {
 	m := newAddressValidationTestModel(t)
 	fillCompleteDraft(m)
-	m.address.SetValue("123 Needs-Correction St\nArlington, VA 22201")
+	m.setRecipientAddressString("123 Needs-Correction St\nArlington, VA 22201")
 	m.step = stepTo
 	m.recipientField = recipientFieldAddress
-	m.focusRecipientAddress()
+	m.focusRecipientAddressField(recipientFieldZip)
 
 	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyTab))))
 	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyEnter))))
@@ -675,7 +703,7 @@ func TestPassiveAddressValidationReviewDoesNotCallProvider(t *testing.T) {
 
 	m.step = stepTo
 	m.recipientField = recipientFieldAddress
-	m.focusRecipientAddress()
+	m.focusRecipientAddressField(recipientFieldZip)
 	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyTab))))
 	if provider.calls != 1 {
 		t.Fatalf("recipient continue provider calls = %d, want 1", provider.calls)
@@ -730,7 +758,7 @@ func TestSavedRecipientApprovalPersistsCheckedAddressForReuse(t *testing.T) {
 	m.body.SetValue("Please reuse this checked recipient.")
 	m.step = stepTo
 	m.recipientField = recipientFieldAddress
-	m.focusRecipientAddress()
+	m.focusRecipientAddressField(recipientFieldZip)
 
 	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyTab))))
 	if provider.calls != 1 {
@@ -811,7 +839,7 @@ func TestAccountReturnAddressValidationCanonicalizesAccount(t *testing.T) {
 		t.Fatalf("account focus = %v, want return address editor", m.accountFocus)
 	}
 	m.returnName.SetValue("Ada Lovelace")
-	m.returnAddr.SetValue("1 Needs-Correction Way\nNew York, NY 10001")
+	m.setReturnAddressString("1 Needs-Correction Way\nNew York, NY 10001")
 	if view := m.View(); !strings.Contains(view, "ctrl+s save profile") || !strings.Contains(view, "ctrl+v check address") {
 		t.Fatalf("return address editor missing save/check actions: %q", view)
 	}
@@ -937,7 +965,7 @@ func TestWriteSenderPromotesMissingReturnAddressProfile(t *testing.T) {
 	if !strings.Contains(view, "write / sender") || strings.Contains(view, "write / sender / recipient") {
 		t.Fatalf("sender breadcrumb should show only current step: %q", view)
 	}
-	if !strings.Contains(view, "tab return address") || !strings.Contains(view, "return address not") || !strings.Contains(view, "Sender profile: save defaults; check return address.") || !strings.Contains(view, "receipt email") {
+	if !strings.Contains(view, "tab return address") || !strings.Contains(view, "return address not") || !strings.Contains(view, "Sender profile: saved sender; US return address.") || !strings.Contains(view, "street 1") || !strings.Contains(view, "street 2 optional") || !strings.Contains(view, "receipt email") {
 		t.Fatalf("missing return address should be promoted in sender: %q", view)
 	}
 
@@ -946,7 +974,7 @@ func TestWriteSenderPromotesMissingReturnAddressProfile(t *testing.T) {
 	if m.senderField != senderFieldReturnAddress {
 		t.Fatalf("tab from sender name should focus return address, got %d", m.senderField)
 	}
-	m.returnAddr.SetValue("1 Return Way\nNew York, NY 10001")
+	m.setReturnAddressString("1 Return Way\nNew York, NY 10001")
 	m.returnReceiptEmail.SetValue("ada@example.test")
 
 	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyCtrlS))))
@@ -962,9 +990,10 @@ func TestWriteSenderPromotesMissingReturnAddressProfile(t *testing.T) {
 	}
 
 	updateForTest(t, m, controlKey(tea.KeyTab))
-	if m.senderField != senderFieldReceipt {
-		t.Fatalf("tab from return address should focus receipt, got %d", m.senderField)
+	if m.senderField != senderFieldReturnStreet2 {
+		t.Fatalf("tab from street 1 should focus optional street 2, got %d", m.senderField)
 	}
+	m.focusSenderReceipt()
 	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyTab))))
 	if provider.calls != 1 {
 		t.Fatalf("continuing sender profile should call provider once, calls=%d", provider.calls)
@@ -1002,8 +1031,8 @@ func TestSenderTabShowsMaterialReturnAddressDecisionInPlace(t *testing.T) {
 	m.next()
 	m.fromName.SetValue("Ada Lovelace")
 	updateForTest(t, m, controlKey(tea.KeyTab))
-	m.returnAddr.SetValue("1 Needs-Correction Way\nNew York, NY 10001")
-	updateForTest(t, m, controlKey(tea.KeyTab))
+	m.setReturnAddressString("1 Needs-Correction Way\nNew York, NY 10001")
+	m.focusSenderReceipt()
 	cmd := updateForTest(t, m, controlKey(tea.KeyTab))
 	updateForTest(t, m, runCmdForTest(t, cmd))
 
@@ -1042,8 +1071,8 @@ func TestSenderProviderUnavailableKeepsReturnAddressEditable(t *testing.T) {
 	m.next()
 	m.fromName.SetValue("Ada Lovelace")
 	updateForTest(t, m, controlKey(tea.KeyTab))
-	m.returnAddr.SetValue("1 Provider-Error Way\nNew York, NY 10001")
-	updateForTest(t, m, controlKey(tea.KeyTab))
+	m.setReturnAddressString("1 Provider-Error Way\nNew York, NY 10001")
+	m.focusSenderReceipt()
 	cmd := updateForTest(t, m, controlKey(tea.KeyTab))
 	updateForTest(t, m, runCmdForTest(t, cmd))
 	if provider.calls != 1 {
@@ -1053,7 +1082,7 @@ func TestSenderProviderUnavailableKeepsReturnAddressEditable(t *testing.T) {
 		t.Fatalf("provider-unavailable return address should refocus return address, step=%v field=%d", m.step, m.senderField)
 	}
 	view := m.View()
-	if !strings.Contains(view, "Address check: return address check") || !strings.Contains(view, "unavailable; try again") || !strings.Contains(view, "ctrl+r retry") || !strings.Contains(view, "edit return address, then tab") || strings.Contains(view, "e edit") {
+	if !strings.Contains(view, "Address check: return address check") || !strings.Contains(view, "unavailable; try again") || !strings.Contains(view, "ctrl+r retry") || !strings.Contains(view, "edit field, then tab") || strings.Contains(view, "e edit") {
 		t.Fatalf("sender provider-unavailable view should keep retry visible without modal edit trap: %q", view)
 	}
 
@@ -1088,7 +1117,7 @@ func TestSenderReturnAddressVisibleAtDefaultTerminalSize(t *testing.T) {
 	m.next()
 
 	view := m.View()
-	for _, want := range []string{"write / sender", "return address", "example: 1 Return Way", "receipt email", "tab return address"} {
+	for _, want := range []string{"write / sender", "return address", "street 1", "1 Return Way", "street 2 optional", "receipt email", "tab return address"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("default-size sender view missing %q: %q", want, view)
 		}
@@ -1297,15 +1326,15 @@ func TestPreviewRequiresSenderProfileBeforePayment(t *testing.T) {
 func TestPreviewAddressValidationBlocksUndeliverable(t *testing.T) {
 	m := newAddressValidationTestModel(t)
 	fillCompleteDraft(m)
-	m.address.SetValue("123 Undeliverable St\nArlington, VA 22201")
+	m.setRecipientAddressString("123 Undeliverable St\nArlington, VA 22201")
 	m.step = stepTo
 	m.recipientField = recipientFieldAddress
-	m.focusRecipientAddress()
+	m.focusRecipientAddressField(recipientFieldZip)
 
 	cmd := updateForTest(t, m, controlKey(tea.KeyTab))
 	updateForTest(t, m, runCmdForTest(t, cmd))
 	view := m.View()
-	if m.step != stepTo || !strings.Contains(view, "Address check: address cannot be") || !strings.Contains(view, "mailed; edit before payment") || !strings.Contains(view, "edit address, then tab") || strings.Contains(view, "e edit") || strings.Contains(view, "tab review") || strings.Contains(view, "enter review") || strings.Contains(view, "use suggested") {
+	if m.step != stepTo || !strings.Contains(view, "Address check: address cannot be") || !strings.Contains(view, "mailed; edit before payment") || !strings.Contains(view, "edit field, then tab") || strings.Contains(view, "e edit") || strings.Contains(view, "tab review") || strings.Contains(view, "enter review") || strings.Contains(view, "use suggested") {
 		t.Fatalf("undeliverable address check should block in recipient: %q", view)
 	}
 
@@ -1322,10 +1351,10 @@ func TestRecipientProviderUnavailableBlocksWithRetryAndEdit(t *testing.T) {
 	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
 	m := newAddressValidationTestModelWithProvider(t, provider)
 	fillCompleteDraft(m)
-	m.address.SetValue("123 Provider-Error St\nArlington, VA 22201")
+	m.setRecipientAddressString("123 Provider-Error St\nArlington, VA 22201")
 	m.step = stepTo
 	m.recipientField = recipientFieldAddress
-	m.focusRecipientAddress()
+	m.focusRecipientAddressField(recipientFieldZip)
 
 	cmd := updateForTest(t, m, controlKey(tea.KeyTab))
 	updateForTest(t, m, runCmdForTest(t, cmd))
@@ -1333,7 +1362,7 @@ func TestRecipientProviderUnavailableBlocksWithRetryAndEdit(t *testing.T) {
 		t.Fatalf("initial provider-unavailable check calls = %d, want 1", provider.calls)
 	}
 	view := m.View()
-	if m.step != stepTo || !strings.Contains(view, "Address check: address check") || !strings.Contains(view, "unavailable; try again") || !strings.Contains(view, "ctrl+r retry") || !strings.Contains(view, "edit address, then tab") || strings.Contains(view, "e edit") || strings.Contains(view, "tab review") || strings.Contains(view, "use suggested") {
+	if m.step != stepTo || !strings.Contains(view, "Address check: address check") || !strings.Contains(view, "unavailable; try again") || !strings.Contains(view, "ctrl+r retry") || !strings.Contains(view, "edit field, then tab") || strings.Contains(view, "e edit") || strings.Contains(view, "tab review") || strings.Contains(view, "use suggested") {
 		t.Fatalf("provider-unavailable address should block with retry/edit: %q", view)
 	}
 
@@ -1357,7 +1386,7 @@ func TestRecipientEditClearsApprovedAddressValidation(t *testing.T) {
 	fillCompleteDraft(m)
 	m.step = stepTo
 	m.recipientField = recipientFieldAddress
-	m.focusRecipientAddress()
+	m.focusRecipientAddressField(recipientFieldZip)
 	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyTab))))
 	if !m.recipientAddressValidationReady() {
 		t.Fatal("test setup should have approved the current recipient address")
@@ -1365,7 +1394,7 @@ func TestRecipientEditClearsApprovedAddressValidation(t *testing.T) {
 
 	m.step = stepTo
 	m.recipientField = recipientFieldAddress
-	m.address.Focus()
+	m.focusRecipientAddressField(recipientFieldAddress)
 	updateForTest(t, m, runeKey('x'))
 	if m.recipientValidationKey != "" || m.recipientValidation.Ready {
 		t.Fatalf("editing recipient address should clear approved validation, key=%q review=%#v", m.recipientValidationKey, m.recipientValidation)
@@ -1882,7 +1911,7 @@ func TestAccountCanEditSavedRecipient(t *testing.T) {
 	}
 
 	m.toName.SetValue("Grace Hopper-Murray")
-	m.address.SetValue("456 Compiler Way\nArlington, VA 22202")
+	m.setRecipientAddressString("456 Compiler Way\nArlington, VA 22202")
 	updateForTest(t, m, controlKey(tea.KeyCtrlS))
 
 	saved, err := contacts.ListContacts(context.Background(), user.ID)
@@ -1963,7 +1992,7 @@ func TestComposeCanSaveRecipientAndReuseInNewSession(t *testing.T) {
 	m.step = stepTo
 	m.recipientField = recipientFieldAddress
 	m.toName.SetValue("Anne Chmelir")
-	m.address.SetValue("4218 Kings Ct.\nJacksonville, FL 32217")
+	m.setRecipientAddressString("4218 Kings Ct.\nJacksonville, FL 32217")
 	m.address.Focus()
 
 	updateForTest(t, m, controlKey(tea.KeyCtrlS))
@@ -2508,6 +2537,7 @@ func TestRecipientCanSelectSavedAddressDuringCompose(t *testing.T) {
 	if m.recipientField != recipientFieldName {
 		t.Fatalf("enter from name field should stay on name, got %d", m.recipientField)
 	}
+	m.toName.SetValue("Ada Recipient")
 	updateForTest(t, m, controlKey(tea.KeyTab))
 	if m.recipientField != recipientFieldAddress {
 		t.Fatalf("tab from name field should focus address, got %d", m.recipientField)
@@ -2532,8 +2562,8 @@ func TestRecipientCanSelectSavedAddressDuringCompose(t *testing.T) {
 	if got := m.address.Value(); !strings.Contains(got, "Arlington, VA 22201") {
 		t.Fatalf("selected contact address = %q", got)
 	}
-	if m.recipientField != recipientFieldAddress {
-		t.Fatalf("recipient field after selecting contact = %d, want address field", m.recipientField)
+	if m.recipientField != recipientFieldZip {
+		t.Fatalf("recipient field after selecting contact = %d, want ZIP field", m.recipientField)
 	}
 }
 
@@ -2606,14 +2636,14 @@ func TestSavedAddressRequiresPickerFocusBeforeEnterApplies(t *testing.T) {
 	if m.recipientField != recipientFieldName {
 		t.Fatalf("left from picker should return to name, got %d", m.recipientField)
 	}
-	m.focusRecipientAddress()
+	m.focusRecipientAddressField(recipientFieldZip)
 	updateForTest(t, m, controlKey(tea.KeyRight))
 	if m.recipientField != recipientFieldSaved {
 		t.Fatalf("right from address should focus saved-recipient picker, got %d", m.recipientField)
 	}
 	updateForTest(t, m, controlKey(tea.KeyEsc))
-	if m.recipientField != recipientFieldAddress {
-		t.Fatalf("esc from picker should return to address, got %d", m.recipientField)
+	if m.recipientField != recipientFieldZip {
+		t.Fatalf("esc from picker should return to ZIP field, got %d", m.recipientField)
 	}
 	updateForTest(t, m, controlKey(tea.KeyRight))
 	updateForTest(t, m, controlKey(tea.KeyEnter))
@@ -3226,7 +3256,7 @@ func newAddressValidationTestModelWithProvider(t *testing.T, provider addressval
 func fillCompleteDraft(m *Model) {
 	m.fromName.SetValue("Ada Lovelace")
 	m.toName.SetValue("Grace Hopper")
-	m.address.SetValue("123 Main St\nArlington, VA 22201")
+	m.setRecipientAddressString("123 Main St\nArlington, VA 22201")
 	m.body.SetValue("Hello from the terminal.")
 }
 

@@ -59,18 +59,30 @@ const (
 const (
 	senderFieldName = iota
 	senderFieldReturnAddress
+	senderFieldReturnStreet2
+	senderFieldReturnCity
+	senderFieldReturnState
+	senderFieldReturnZip
 	senderFieldReceipt
 )
 
 const (
 	returnAddressFieldName = iota
 	returnAddressFieldAddress
+	returnAddressFieldStreet2
+	returnAddressFieldCity
+	returnAddressFieldState
+	returnAddressFieldZip
 	returnAddressFieldReceipt
 )
 
 const (
 	recipientFieldName = iota
 	recipientFieldAddress
+	recipientFieldStreet2
+	recipientFieldCity
+	recipientFieldState
+	recipientFieldZip
 	recipientFieldSaved
 )
 
@@ -195,8 +207,18 @@ type Model struct {
 	returnName         textinput.Model
 	returnReceiptEmail textinput.Model
 	returnAddr         textarea.Model
+	returnStreet1      textinput.Model
+	returnStreet2      textinput.Model
+	returnCity         textinput.Model
+	returnState        textinput.Model
+	returnZip          textinput.Model
 	toName             textinput.Model
 	address            textarea.Model
+	recipientStreet1   textinput.Model
+	recipientStreet2   textinput.Model
+	recipientCity      textinput.Model
+	recipientState     textinput.Model
+	recipientZip       textinput.Model
 	body               textarea.Model
 
 	userID                 domain.UserID
@@ -300,6 +322,7 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 		ti := textinput.New()
 		ti.Placeholder = ph
 		ti.Prompt = "> "
+		ti.Width = 32
 		ti.TextStyle = r.NewStyle().Foreground(lipgloss.Color("15"))
 		ti.PlaceholderStyle = r.NewStyle().Foreground(lipgloss.Color("241"))
 		ti.Cursor.Style = r.NewStyle().Foreground(tuiAccent)
@@ -328,6 +351,22 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 	returnAddr.BlurredStyle.Placeholder = r.NewStyle().Foreground(lipgloss.Color("241"))
 	returnAddr.KeyMap.InsertNewline.SetEnabled(true)
 
+	returnStreet1 := inp("1 Return Way")
+	returnStreet2 := inp("apt, suite, etc.")
+	returnCity := inp("New York")
+	returnState := inp("NY")
+	returnState.CharLimit = 2
+	returnZip := inp("10001")
+	returnZip.CharLimit = 10
+
+	recipientStreet1 := inp("123 Main St")
+	recipientStreet2 := inp("apt, suite, etc.")
+	recipientCity := inp("Arlington")
+	recipientState := inp("VA")
+	recipientState.CharLimit = 2
+	recipientZip := inp("22201")
+	recipientZip.CharLimit = 10
+
 	body := textarea.New()
 	body.Placeholder = "start typing your letter"
 	body.Prompt = ""
@@ -348,8 +387,18 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 		returnName:         inp("Ada Lovelace"),
 		returnReceiptEmail: inp("ada@example.com"),
 		returnAddr:         returnAddr,
+		returnStreet1:      returnStreet1,
+		returnStreet2:      returnStreet2,
+		returnCity:         returnCity,
+		returnState:        returnState,
+		returnZip:          returnZip,
 		toName:             inp("Grace Hopper"),
 		address:            addr,
+		recipientStreet1:   recipientStreet1,
+		recipientStreet2:   recipientStreet2,
+		recipientCity:      recipientCity,
+		recipientState:     recipientState,
+		recipientZip:       recipientZip,
 		body:               body,
 		checkoutService:    app.NewCheckoutService(app.DefaultPricingPolicy(), app.NewFakePaymentProvider()),
 	}
@@ -492,35 +541,39 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Delegate input to the active control only (keeps rendering stable).
 	switch m.step {
 	case stepFrom:
-		if m.senderField == senderFieldReturnAddress && m.returnAddressDecisionActive() {
+		if senderReturnAddressField(m.senderField) && m.returnAddressDecisionActive() {
 			return m, nil
 		}
-		if m.senderField == senderFieldReturnAddress {
-			m.returnAddr, cmd = m.returnAddr.Update(msg)
+		if senderReturnAddressField(m.senderField) {
+			cmd = m.updateSenderReturnAddressInput(msg)
 		} else if m.senderField == senderFieldReceipt {
 			m.receiptEmail, cmd = m.receiptEmail.Update(msg)
 		} else {
 			m.fromName, cmd = m.fromName.Update(msg)
 		}
 	case stepTo:
-		if m.recipientField == recipientFieldAddress && m.recipientAddressDecisionActive() {
+		if recipientAddressField(m.recipientField) && m.recipientAddressDecisionActive() {
 			return m, nil
 		}
-		if m.recipientField == recipientFieldAddress {
-			m.address, cmd = m.address.Update(msg)
+		if recipientAddressField(m.recipientField) {
+			cmd = m.updateRecipientAddressInput(msg)
 		} else if m.recipientField == recipientFieldName {
 			m.toName, cmd = m.toName.Update(msg)
 		}
 	case stepAddress:
-		m.address, cmd = m.address.Update(msg)
+		if m.recipientField == recipientFieldName || m.recipientField == recipientFieldSaved {
+			m.recipientField = recipientFieldAddress
+		}
+		m.focusRecipientAddressInput(m.recipientField)
+		cmd = m.updateRecipientAddressInput(msg)
 	case stepBody:
 		m.body, cmd = m.body.Update(msg)
 	case stepAccount:
 		if m.accountFocus == accountFocusReturnAddress {
 			if m.returnField == returnAddressFieldReceipt {
 				m.returnReceiptEmail, cmd = m.returnReceiptEmail.Update(msg)
-			} else if m.returnField == returnAddressFieldAddress {
-				m.returnAddr, cmd = m.returnAddr.Update(msg)
+			} else if accountReturnAddressField(m.returnField) {
+				cmd = m.updateAccountReturnAddressInput(msg)
 			} else {
 				m.returnName, cmd = m.returnName.Update(msg)
 			}
@@ -608,15 +661,15 @@ func (m *Model) editing() bool {
 func (m *Model) fieldEditing() bool {
 	switch m.step {
 	case stepFrom, stepAddress, stepBody:
-		if m.step == stepFrom && m.senderField == senderFieldReturnAddress && m.returnAddressDecisionActive() {
+		if m.step == stepFrom && senderReturnAddressField(m.senderField) && m.returnAddressDecisionActive() {
 			return false
 		}
 		return true
 	case stepTo:
-		if m.recipientField == recipientFieldAddress && m.recipientAddressDecisionActive() {
+		if recipientAddressField(m.recipientField) && m.recipientAddressDecisionActive() {
 			return false
 		}
-		return m.recipientField == recipientFieldName || m.recipientField == recipientFieldAddress
+		return m.recipientField == recipientFieldName || recipientAddressField(m.recipientField)
 	case stepAccount:
 		return m.accountFocus == accountFocusReturnAddress
 	default:
@@ -703,19 +756,7 @@ func (m *Model) currentActions() []tuiAction {
 	case stepTo:
 		actions = append(actions, m.recipientActions()...)
 	case stepAddress:
-		actions = append(actions,
-			action("tab continue", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
-				return m.continueRecipientAddressCmd()
-			}),
-			action("enter newline", nil, nil),
-		)
-		if m.recipientSaveAvailable() {
-			actions = append(actions, m.saveRecipientAction())
-		}
-		actions = append(actions, action("esc back", []string{"esc", "shift+tab", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
-			m.back()
-			return nil
-		}))
+		actions = append(actions, m.recipientActions()...)
 	case stepBody:
 		actions = append(actions,
 			action("tab preview", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
@@ -802,7 +843,7 @@ func (m *Model) enterReviewAction() tuiAction {
 
 func (m *Model) senderActions() []tuiAction {
 	actions := []tuiAction{}
-	if m.senderField == senderFieldReturnAddress && m.returnAddressDecisionActive() {
+	if senderReturnAddressField(m.senderField) && m.returnAddressDecisionActive() {
 		return compactActions(m.returnAddressDecisionActions())
 	}
 	if m.senderField == senderFieldReceipt {
@@ -811,7 +852,7 @@ func (m *Model) senderActions() []tuiAction {
 				return m.continueSenderCmd()
 			}),
 		)
-	} else if m.senderField == senderFieldReturnAddress {
+	} else if senderReturnAddressField(m.senderField) {
 		if m.returnAddressBlocked() {
 			if m.returnAddressCanRetry() {
 				actions = append(actions, action("ctrl+r retry", []string{"ctrl+r"}, func(m *Model, _ string) tea.Cmd {
@@ -820,19 +861,20 @@ func (m *Model) senderActions() []tuiAction {
 				}))
 			}
 			actions = append(actions,
-				action("edit return address, then tab", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
-					m.returnAddressStatus = "Edit the return address, then press tab."
+				action("edit field, then tab", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
+					m.returnAddressStatus = "Edit the highlighted field, then press tab."
 					return nil
 				}),
-				action("enter newline", nil, nil),
 			)
 		} else {
+			label := "tab " + senderReturnAddressLabel(m.senderField+1)
+			if m.senderField == senderFieldReturnZip {
+				label = "tab receipt"
+			}
 			actions = append(actions,
-				action("tab receipt", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
-					m.focusSenderReceipt()
-					return nil
+				action(label, []string{"tab"}, func(m *Model, _ string) tea.Cmd {
+					return m.advanceSenderAddressField()
 				}),
-				action("enter newline", nil, nil),
 			)
 		}
 	} else {
@@ -842,12 +884,17 @@ func (m *Model) senderActions() []tuiAction {
 		}
 		actions = append(actions,
 			action(nextLabel, []string{"tab"}, func(m *Model, _ string) tea.Cmd {
+				if strings.TrimSpace(m.fromName.Value()) == "" {
+					m.returnAddressStatus = "Add sender name."
+					m.focusSenderName()
+					return nil
+				}
 				m.focusSenderNext()
 				return nil
 			}),
 		)
 	}
-	if m.senderField == senderFieldReturnAddress {
+	if senderReturnAddressField(m.senderField) {
 		if m.returnAddressComplete() {
 			actions = append(actions, action("ctrl+s save profile", []string{"ctrl+s"}, func(m *Model, _ string) tea.Cmd {
 				m.returnAddressStatus = "saving sender profile"
@@ -855,12 +902,12 @@ func (m *Model) senderActions() []tuiAction {
 			}))
 		}
 	}
-	backKeys := []string{"esc", "ctrl+p"}
+	backKeys := []string{"esc", "ctrl+p", "shift+tab"}
 	if m.senderField == senderFieldName {
-		backKeys = append(backKeys, "shift+tab")
+		backKeys = []string{"esc", "ctrl+p", "shift+tab"}
 	}
 	actions = append(actions, action("esc back", backKeys, func(m *Model, _ string) tea.Cmd {
-		m.back()
+		m.backSenderField()
 		return nil
 	}))
 	return actions
@@ -891,7 +938,7 @@ func (m *Model) recipientActions() []tuiAction {
 				return nil
 			}),
 		)
-	} else if m.recipientField == recipientFieldAddress {
+	} else if recipientAddressField(m.recipientField) {
 		if m.recipientAddressDecisionActive() {
 			actions = append(actions, m.recipientAddressDecisionActions()...)
 		} else if m.recipientAddressBlocked() {
@@ -902,18 +949,20 @@ func (m *Model) recipientActions() []tuiAction {
 				}))
 			}
 			actions = append(actions,
-				action("edit address, then tab", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
-					m.addressStatus = "Edit the address, then press tab."
+				action("edit field, then tab", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
+					m.addressStatus = "Edit the highlighted field, then press tab."
 					return nil
 				}),
-				action("enter newline", nil, nil),
 			)
 		} else {
+			label := "tab " + recipientAddressLabel(m.recipientField+1)
+			if m.recipientField == recipientFieldZip {
+				label = "tab letter"
+			}
 			actions = append(actions,
-				action("tab continue", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
-					return m.continueRecipientAddressCmd()
+				action(label, []string{"tab"}, func(m *Model, _ string) tea.Cmd {
+					return m.advanceRecipientAddressField()
 				}),
-				action("enter newline", nil, nil),
 			)
 		}
 		if !m.recipientAddressDecisionActive() && m.savedRecipientPickerAvailable() {
@@ -925,7 +974,12 @@ func (m *Model) recipientActions() []tuiAction {
 	} else {
 		actions = append(actions,
 			action("tab address", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
-				m.next()
+				if strings.TrimSpace(m.toName.Value()) == "" {
+					m.addressStatus = "Add recipient name."
+					m.focusRecipientName()
+					return nil
+				}
+				m.focusRecipientAddress()
 				return nil
 			}),
 		)
@@ -938,7 +992,7 @@ func (m *Model) recipientActions() []tuiAction {
 			)
 		}
 	}
-	if m.recipientField == recipientFieldAddress && m.recipientAddressDecisionActive() {
+	if recipientAddressField(m.recipientField) && m.recipientAddressDecisionActive() {
 		return actions
 	}
 	if m.recipientSaveAvailable() {
@@ -949,9 +1003,9 @@ func (m *Model) recipientActions() []tuiAction {
 			m.back()
 			return nil
 		}))
-	} else if m.recipientField == recipientFieldAddress {
-		actions = append(actions, action("esc back", []string{"esc", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
-			m.back()
+	} else if recipientAddressField(m.recipientField) {
+		actions = append(actions, action("esc back", []string{"esc", "shift+tab", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
+			m.backRecipientField()
 			return nil
 		}))
 	} else {
@@ -1289,25 +1343,33 @@ func (m *Model) returnAddressActions() []tuiAction {
 	if m.returnField == returnAddressFieldReceipt {
 		actions = append(actions,
 			action("shift+tab address", []string{"shift+tab"}, func(m *Model, _ string) tea.Cmd {
-				m.focusReturnAddressAddress()
+				m.focusReturnAddressAddressField(returnAddressFieldZip)
 				return nil
 			}),
 		)
-	} else if m.returnField == returnAddressFieldAddress {
+	} else if accountReturnAddressField(m.returnField) {
+		nextLabel := "tab " + returnAddressLabel(m.returnField+1)
+		if m.returnField == returnAddressFieldZip {
+			nextLabel = "tab receipt"
+		}
 		actions = append(actions,
-			action("tab receipt", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
-				m.focusReturnAddressReceipt()
+			action(nextLabel, []string{"tab"}, func(m *Model, _ string) tea.Cmd {
+				m.advanceAccountReturnAddressField()
 				return nil
 			}),
-			action("shift+tab name", []string{"shift+tab"}, func(m *Model, _ string) tea.Cmd {
-				m.focusReturnAddressName()
+			action("shift+tab back", []string{"shift+tab"}, func(m *Model, _ string) tea.Cmd {
+				m.backAccountReturnAddressField()
 				return nil
 			}),
-			action("enter newline", nil, nil),
 		)
 	} else {
 		actions = append(actions,
 			action("tab address", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
+				if strings.TrimSpace(m.returnName.Value()) == "" {
+					m.returnAddressStatus = "Add sender name."
+					m.focusReturnAddressName()
+					return nil
+				}
 				m.focusReturnAddressAddress()
 				return nil
 			}),
@@ -1430,15 +1492,25 @@ func (m *Model) focusSenderName() {
 	m.receiptEmail.Blur()
 	m.returnReceiptEmail.Blur()
 	m.returnAddr.Blur()
+	m.blurReturnAddressInputs()
 	m.fromName.Focus()
 }
 
 func (m *Model) focusSenderReturnAddress() {
-	m.senderField = senderFieldReturnAddress
+	m.focusSenderReturnAddressField(senderFieldReturnAddress)
+}
+
+func (m *Model) focusSenderReturnAddressField(field int) {
+	m.ensureReturnStructuredFromBacking()
+	if !senderReturnAddressField(field) {
+		field = senderFieldReturnAddress
+	}
+	m.senderField = field
 	m.fromName.Blur()
 	m.receiptEmail.Blur()
 	m.returnReceiptEmail.Blur()
-	m.returnAddr.Focus()
+	m.returnAddr.Blur()
+	m.focusReturnAddressInputForSender(field)
 }
 
 func (m *Model) focusSenderReceipt() {
@@ -1446,6 +1518,7 @@ func (m *Model) focusSenderReceipt() {
 	m.fromName.Blur()
 	m.returnAddr.Blur()
 	m.returnReceiptEmail.Blur()
+	m.blurReturnAddressInputs()
 	m.receiptEmail.Focus()
 }
 
@@ -1465,54 +1538,547 @@ func (m *Model) focusSenderPrevious() {
 	m.focusSenderName()
 }
 
+func (m *Model) advanceSenderAddressField() tea.Cmd {
+	m.ensureReturnStructuredFromBacking()
+	if senderReturnAddressFieldRequired(m.senderField) && strings.TrimSpace(m.senderReturnAddressFieldValue(m.senderField)) == "" {
+		m.returnAddressStatus = "Add " + senderReturnAddressLabel(m.senderField) + "."
+		m.focusSenderReturnAddressField(m.senderField)
+		return nil
+	}
+	switch m.senderField {
+	case senderFieldReturnAddress:
+		m.focusSenderReturnAddressField(senderFieldReturnStreet2)
+	case senderFieldReturnStreet2:
+		m.focusSenderReturnAddressField(senderFieldReturnCity)
+	case senderFieldReturnCity:
+		m.focusSenderReturnAddressField(senderFieldReturnState)
+	case senderFieldReturnState:
+		m.focusSenderReturnAddressField(senderFieldReturnZip)
+	default:
+		if field, label, missing := m.missingSenderRequiredField(); missing {
+			m.returnAddressStatus = "Add " + label + "."
+			m.focusMissingSenderField(field)
+			return nil
+		}
+		m.focusSenderReceipt()
+	}
+	return nil
+}
+
+func (m *Model) backSenderField() {
+	switch m.senderField {
+	case senderFieldReceipt:
+		if m.senderProfileNeedsAttention() {
+			m.focusSenderReturnAddressField(senderFieldReturnZip)
+			return
+		}
+		m.focusSenderName()
+	case senderFieldReturnZip:
+		m.focusSenderReturnAddressField(senderFieldReturnState)
+	case senderFieldReturnState:
+		m.focusSenderReturnAddressField(senderFieldReturnCity)
+	case senderFieldReturnCity:
+		m.focusSenderReturnAddressField(senderFieldReturnStreet2)
+	case senderFieldReturnStreet2:
+		m.focusSenderReturnAddressField(senderFieldReturnAddress)
+	case senderFieldReturnAddress:
+		m.focusSenderName()
+	default:
+		m.back()
+	}
+}
+
 func (m *Model) focusReturnAddressName() {
 	m.returnField = returnAddressFieldName
 	m.returnAddr.Blur()
 	m.returnReceiptEmail.Blur()
+	m.blurReturnAddressInputs()
 	m.returnName.Focus()
 }
 
 func (m *Model) focusReturnAddressAddress() {
-	m.returnField = returnAddressFieldAddress
+	m.focusReturnAddressAddressField(returnAddressFieldAddress)
+}
+
+func (m *Model) focusReturnAddressAddressField(field int) {
+	m.ensureReturnStructuredFromBacking()
+	if !accountReturnAddressField(field) {
+		field = returnAddressFieldAddress
+	}
+	m.returnField = field
 	m.returnName.Blur()
 	m.returnReceiptEmail.Blur()
 	m.returnAddr.Focus()
+	m.focusReturnAddressInputForAccount(field)
 }
 
 func (m *Model) focusReturnAddressReceipt() {
 	m.returnField = returnAddressFieldReceipt
 	m.returnName.Blur()
 	m.returnAddr.Blur()
+	m.blurReturnAddressInputs()
 	m.returnReceiptEmail.Focus()
+}
+
+func (m *Model) advanceAccountReturnAddressField() {
+	m.ensureReturnStructuredFromBacking()
+	if returnAddressFieldRequired(m.returnField) && strings.TrimSpace(m.returnAddressFieldValue(m.returnField)) == "" {
+		m.returnAddressStatus = "Add " + returnAddressLabel(m.returnField) + "."
+		m.focusReturnAddressAddressField(m.returnField)
+		return
+	}
+	switch m.returnField {
+	case returnAddressFieldAddress:
+		m.focusReturnAddressAddressField(returnAddressFieldStreet2)
+	case returnAddressFieldStreet2:
+		m.focusReturnAddressAddressField(returnAddressFieldCity)
+	case returnAddressFieldCity:
+		m.focusReturnAddressAddressField(returnAddressFieldState)
+	case returnAddressFieldState:
+		m.focusReturnAddressAddressField(returnAddressFieldZip)
+	default:
+		if field, label, missing := m.missingAccountReturnAddressField(); missing {
+			m.returnAddressStatus = "Add " + label + "."
+			m.focusMissingReturnAddressField(field)
+			return
+		}
+		m.focusReturnAddressReceipt()
+	}
+}
+
+func (m *Model) backAccountReturnAddressField() {
+	switch m.returnField {
+	case returnAddressFieldReceipt:
+		m.focusReturnAddressAddressField(returnAddressFieldZip)
+	case returnAddressFieldZip:
+		m.focusReturnAddressAddressField(returnAddressFieldState)
+	case returnAddressFieldState:
+		m.focusReturnAddressAddressField(returnAddressFieldCity)
+	case returnAddressFieldCity:
+		m.focusReturnAddressAddressField(returnAddressFieldStreet2)
+	case returnAddressFieldStreet2:
+		m.focusReturnAddressAddressField(returnAddressFieldAddress)
+	case returnAddressFieldAddress:
+		m.focusReturnAddressName()
+	default:
+		m.accountFocus = accountFocusDashboard
+		m.blurInputs()
+	}
 }
 
 func (m *Model) focusRecipientName() {
 	m.recipientField = recipientFieldName
 	m.address.Blur()
+	m.blurRecipientAddressInputs()
 	m.toName.Focus()
 }
 
 func (m *Model) focusRecipientAddress() {
-	m.recipientField = recipientFieldAddress
+	m.focusRecipientAddressField(recipientFieldAddress)
+}
+
+func (m *Model) focusRecipientAddressField(field int) {
+	m.ensureRecipientStructuredFromBacking()
+	if !recipientAddressField(field) {
+		field = recipientFieldAddress
+	}
+	m.recipientField = field
 	m.toName.Blur()
-	m.address.Focus()
+	m.address.Blur()
+	m.focusRecipientAddressInput(field)
 }
 
 func (m *Model) focusSavedRecipients() {
-	if m.recipientField == recipientFieldName || m.recipientField == recipientFieldAddress {
+	if m.recipientField == recipientFieldName || recipientAddressField(m.recipientField) {
 		m.recipientReturn = m.recipientField
 	}
 	m.recipientField = recipientFieldSaved
 	m.toName.Blur()
 	m.address.Blur()
+	m.blurRecipientAddressInputs()
 }
 
 func (m *Model) focusRecipientReturn() {
-	if m.recipientReturn == recipientFieldAddress {
-		m.focusRecipientAddress()
+	if recipientAddressField(m.recipientReturn) {
+		m.focusRecipientAddressField(m.recipientReturn)
 		return
 	}
 	m.focusRecipientName()
+}
+
+func (m *Model) advanceRecipientAddressField() tea.Cmd {
+	m.ensureRecipientStructuredFromBacking()
+	if recipientAddressFieldRequired(m.recipientField) && strings.TrimSpace(m.recipientAddressFieldValue(m.recipientField)) == "" {
+		m.addressStatus = "Add " + recipientAddressLabel(m.recipientField) + "."
+		m.focusRecipientAddressField(m.recipientField)
+		return nil
+	}
+	switch m.recipientField {
+	case recipientFieldAddress:
+		m.focusRecipientAddressField(recipientFieldStreet2)
+	case recipientFieldStreet2:
+		m.focusRecipientAddressField(recipientFieldCity)
+	case recipientFieldCity:
+		m.focusRecipientAddressField(recipientFieldState)
+	case recipientFieldState:
+		m.focusRecipientAddressField(recipientFieldZip)
+	default:
+		if field, label, missing := m.missingRecipientRequiredField(); missing {
+			m.addressStatus = "Add " + label + "."
+			m.focusMissingRecipientField(field)
+			return nil
+		}
+		return m.continueRecipientAddressCmd()
+	}
+	return nil
+}
+
+func (m *Model) backRecipientField() {
+	switch m.recipientField {
+	case recipientFieldZip:
+		m.focusRecipientAddressField(recipientFieldState)
+	case recipientFieldState:
+		m.focusRecipientAddressField(recipientFieldCity)
+	case recipientFieldCity:
+		m.focusRecipientAddressField(recipientFieldStreet2)
+	case recipientFieldStreet2:
+		m.focusRecipientAddressField(recipientFieldAddress)
+	case recipientFieldAddress:
+		m.focusRecipientName()
+	default:
+		m.back()
+	}
+}
+
+func senderReturnAddressField(field int) bool {
+	return field >= senderFieldReturnAddress && field <= senderFieldReturnZip
+}
+
+func accountReturnAddressField(field int) bool {
+	return field >= returnAddressFieldAddress && field <= returnAddressFieldZip
+}
+
+func recipientAddressField(field int) bool {
+	return field >= recipientFieldAddress && field <= recipientFieldZip
+}
+
+func senderReturnAddressLabel(field int) string {
+	switch field {
+	case senderFieldReturnStreet2:
+		return "street 2"
+	case senderFieldReturnCity:
+		return "city"
+	case senderFieldReturnState:
+		return "state"
+	case senderFieldReturnZip:
+		return "ZIP"
+	default:
+		return "street 1"
+	}
+}
+
+func recipientAddressLabel(field int) string {
+	switch field {
+	case recipientFieldStreet2:
+		return "street 2"
+	case recipientFieldCity:
+		return "city"
+	case recipientFieldState:
+		return "state"
+	case recipientFieldZip:
+		return "ZIP"
+	default:
+		return "street 1"
+	}
+}
+
+func returnAddressLabel(field int) string {
+	switch field {
+	case returnAddressFieldStreet2:
+		return "street 2"
+	case returnAddressFieldCity:
+		return "city"
+	case returnAddressFieldState:
+		return "state"
+	case returnAddressFieldZip:
+		return "ZIP"
+	default:
+		return "street 1"
+	}
+}
+
+func (m *Model) senderReturnAddressFieldValue(field int) string {
+	switch field {
+	case senderFieldReturnStreet2:
+		return m.returnStreet2.Value()
+	case senderFieldReturnCity:
+		return m.returnCity.Value()
+	case senderFieldReturnState:
+		return m.returnState.Value()
+	case senderFieldReturnZip:
+		return m.returnZip.Value()
+	default:
+		return m.returnStreet1.Value()
+	}
+}
+
+func (m *Model) recipientAddressFieldValue(field int) string {
+	switch field {
+	case recipientFieldStreet2:
+		return m.recipientStreet2.Value()
+	case recipientFieldCity:
+		return m.recipientCity.Value()
+	case recipientFieldState:
+		return m.recipientState.Value()
+	case recipientFieldZip:
+		return m.recipientZip.Value()
+	default:
+		return m.recipientStreet1.Value()
+	}
+}
+
+func (m *Model) returnAddressFieldValue(field int) string {
+	switch field {
+	case returnAddressFieldStreet2:
+		return m.returnStreet2.Value()
+	case returnAddressFieldCity:
+		return m.returnCity.Value()
+	case returnAddressFieldState:
+		return m.returnState.Value()
+	case returnAddressFieldZip:
+		return m.returnZip.Value()
+	default:
+		return m.returnStreet1.Value()
+	}
+}
+
+func senderReturnAddressFieldRequired(field int) bool {
+	return field != senderFieldReturnStreet2
+}
+
+func recipientAddressFieldRequired(field int) bool {
+	return field != recipientFieldStreet2
+}
+
+func returnAddressFieldRequired(field int) bool {
+	return field != returnAddressFieldStreet2
+}
+
+func (m *Model) missingSenderRequiredField() (int, string, bool) {
+	if strings.TrimSpace(m.fromName.Value()) == "" {
+		return senderFieldName, "sender name", true
+	}
+	parts := m.returnAddressParts()
+	if !m.returnStructuredAddressPresent() && strings.TrimSpace(m.returnAddr.Value()) != "" {
+		parts = parseStructuredAddress(m.returnAddr.Value())
+	}
+	required := []struct {
+		field int
+		value string
+	}{
+		{senderFieldReturnAddress, parts.street1},
+		{senderFieldReturnCity, parts.city},
+		{senderFieldReturnState, parts.state},
+		{senderFieldReturnZip, parts.zip},
+	}
+	for _, item := range required {
+		if strings.TrimSpace(item.value) == "" {
+			return item.field, senderReturnAddressLabel(item.field), true
+		}
+	}
+	return 0, "", false
+}
+
+func (m *Model) missingRecipientRequiredField() (int, string, bool) {
+	if strings.TrimSpace(m.toName.Value()) == "" {
+		return recipientFieldName, "recipient name", true
+	}
+	parts := m.recipientAddressParts()
+	if !m.recipientStructuredAddressPresent() && strings.TrimSpace(m.address.Value()) != "" {
+		parts = parseStructuredAddress(m.address.Value())
+	}
+	required := []struct {
+		field int
+		value string
+	}{
+		{recipientFieldAddress, parts.street1},
+		{recipientFieldCity, parts.city},
+		{recipientFieldState, parts.state},
+		{recipientFieldZip, parts.zip},
+	}
+	for _, item := range required {
+		if strings.TrimSpace(item.value) == "" {
+			return item.field, recipientAddressLabel(item.field), true
+		}
+	}
+	return 0, "", false
+}
+
+func (m *Model) missingAccountReturnAddressField() (int, string, bool) {
+	if strings.TrimSpace(m.returnName.Value()) == "" {
+		return returnAddressFieldName, "sender name", true
+	}
+	parts := m.returnAddressParts()
+	if !m.returnStructuredAddressPresent() && strings.TrimSpace(m.returnAddr.Value()) != "" {
+		parts = parseStructuredAddress(m.returnAddr.Value())
+	}
+	required := []struct {
+		field int
+		value string
+	}{
+		{returnAddressFieldAddress, parts.street1},
+		{returnAddressFieldCity, parts.city},
+		{returnAddressFieldState, parts.state},
+		{returnAddressFieldZip, parts.zip},
+	}
+	for _, item := range required {
+		if strings.TrimSpace(item.value) == "" {
+			return item.field, returnAddressLabel(item.field), true
+		}
+	}
+	return 0, "", false
+}
+
+func (m *Model) focusMissingSenderField(field int) {
+	if field == senderFieldName {
+		m.focusSenderName()
+		return
+	}
+	m.focusSenderReturnAddressField(field)
+}
+
+func (m *Model) focusMissingRecipientField(field int) {
+	if field == recipientFieldName {
+		m.focusRecipientName()
+		return
+	}
+	m.focusRecipientAddressField(field)
+}
+
+func (m *Model) focusMissingReturnAddressField(field int) {
+	if field == returnAddressFieldName {
+		m.focusReturnAddressName()
+		return
+	}
+	m.focusReturnAddressAddressField(field)
+}
+
+func (m *Model) blurReturnAddressInputs() {
+	m.returnStreet1.Blur()
+	m.returnStreet2.Blur()
+	m.returnCity.Blur()
+	m.returnState.Blur()
+	m.returnZip.Blur()
+}
+
+func (m *Model) blurRecipientAddressInputs() {
+	m.recipientStreet1.Blur()
+	m.recipientStreet2.Blur()
+	m.recipientCity.Blur()
+	m.recipientState.Blur()
+	m.recipientZip.Blur()
+}
+
+func (m *Model) focusReturnAddressInputForSender(field int) {
+	m.blurReturnAddressInputs()
+	switch field {
+	case senderFieldReturnStreet2:
+		m.returnStreet2.Focus()
+	case senderFieldReturnCity:
+		m.returnCity.Focus()
+	case senderFieldReturnState:
+		m.returnState.Focus()
+	case senderFieldReturnZip:
+		m.returnZip.Focus()
+	default:
+		m.returnStreet1.Focus()
+	}
+}
+
+func (m *Model) focusReturnAddressInputForAccount(field int) {
+	m.blurReturnAddressInputs()
+	switch field {
+	case returnAddressFieldStreet2:
+		m.returnStreet2.Focus()
+	case returnAddressFieldCity:
+		m.returnCity.Focus()
+	case returnAddressFieldState:
+		m.returnState.Focus()
+	case returnAddressFieldZip:
+		m.returnZip.Focus()
+	default:
+		m.returnStreet1.Focus()
+	}
+}
+
+func (m *Model) focusRecipientAddressInput(field int) {
+	m.blurRecipientAddressInputs()
+	switch field {
+	case recipientFieldStreet2:
+		m.recipientStreet2.Focus()
+	case recipientFieldCity:
+		m.recipientCity.Focus()
+	case recipientFieldState:
+		m.recipientState.Focus()
+	case recipientFieldZip:
+		m.recipientZip.Focus()
+	default:
+		m.recipientStreet1.Focus()
+	}
+}
+
+func (m *Model) updateSenderReturnAddressInput(msg tea.Msg) tea.Cmd {
+	var cmd tea.Cmd
+	switch m.senderField {
+	case senderFieldReturnStreet2:
+		m.returnStreet2, cmd = m.returnStreet2.Update(msg)
+	case senderFieldReturnCity:
+		m.returnCity, cmd = m.returnCity.Update(msg)
+	case senderFieldReturnState:
+		m.returnState, cmd = m.returnState.Update(msg)
+	case senderFieldReturnZip:
+		m.returnZip, cmd = m.returnZip.Update(msg)
+	default:
+		m.returnStreet1, cmd = m.returnStreet1.Update(msg)
+	}
+	m.syncReturnAddressBacking()
+	return cmd
+}
+
+func (m *Model) updateAccountReturnAddressInput(msg tea.Msg) tea.Cmd {
+	var cmd tea.Cmd
+	switch m.returnField {
+	case returnAddressFieldStreet2:
+		m.returnStreet2, cmd = m.returnStreet2.Update(msg)
+	case returnAddressFieldCity:
+		m.returnCity, cmd = m.returnCity.Update(msg)
+	case returnAddressFieldState:
+		m.returnState, cmd = m.returnState.Update(msg)
+	case returnAddressFieldZip:
+		m.returnZip, cmd = m.returnZip.Update(msg)
+	default:
+		m.returnStreet1, cmd = m.returnStreet1.Update(msg)
+	}
+	m.syncReturnAddressBacking()
+	return cmd
+}
+
+func (m *Model) updateRecipientAddressInput(msg tea.Msg) tea.Cmd {
+	var cmd tea.Cmd
+	switch m.recipientField {
+	case recipientFieldStreet2:
+		m.recipientStreet2, cmd = m.recipientStreet2.Update(msg)
+	case recipientFieldCity:
+		m.recipientCity, cmd = m.recipientCity.Update(msg)
+	case recipientFieldState:
+		m.recipientState, cmd = m.recipientState.Update(msg)
+	case recipientFieldZip:
+		m.recipientZip, cmd = m.recipientZip.Update(msg)
+	default:
+		m.recipientStreet1, cmd = m.recipientStreet1.Update(msg)
+	}
+	m.syncRecipientAddressBacking()
+	return cmd
 }
 
 func (m *Model) savedRecipientPickerAvailable() bool {
@@ -1534,8 +2100,8 @@ func (m *Model) next() {
 			m.focusSenderNext()
 			return
 		}
-		if m.senderField == senderFieldReturnAddress {
-			m.focusSenderReceipt()
+		if senderReturnAddressField(m.senderField) {
+			_ = m.advanceSenderAddressField()
 			return
 		}
 		m.step = stepTo
@@ -1551,11 +2117,9 @@ func (m *Model) next() {
 			m.focusRecipientAddress()
 			return
 		default:
-			m.editingContact = ""
-			m.step = stepBody
-			m.recipientField = recipientFieldName
-			m.address.Blur()
-			m.body.Focus()
+			if recipientAddressField(m.recipientField) {
+				_ = m.advanceRecipientAddressField()
+			}
 		}
 	case stepAddress:
 		m.step = stepBody
@@ -1591,6 +2155,7 @@ func (m *Model) advanceRecipientToBody() {
 	m.recipientField = recipientFieldName
 	m.recipientReturn = recipientFieldName
 	m.address.Blur()
+	m.blurRecipientAddressInputs()
 	m.body.Focus()
 	m.saveDraft()
 }
@@ -1678,11 +2243,14 @@ func (m *Model) centerInTerminal(content string) string {
 func (m *Model) senderView() string {
 	if m.senderProfileNeedsAttention() {
 		lines := []string{
-			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Sender profile: save defaults; check return address."),
-			m.fieldView("name", m.fromName.View(), m.senderField == senderFieldName),
-			m.fieldView("return address", m.returnAddr.View(), m.senderField == senderFieldReturnAddress && !m.returnAddressDecisionActive()),
-			m.fieldView("receipt email", m.receiptEmail.View(), m.senderField == senderFieldReceipt),
+			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Sender profile: saved sender; US return address."),
+			m.compactInputView("name", m.fromName.View(), m.senderField == senderFieldName),
+			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("return address"),
 		}
+		lines = append(lines, m.senderReturnAddressFormLines()...)
+		lines = append(lines,
+			m.compactInputView("receipt email", m.receiptEmail.View(), m.senderField == senderFieldReceipt),
+		)
 		lines = append(lines, m.returnValidationSummaryLines()...)
 		return m.widePanel("sender", lipgloss.JoinVertical(lipgloss.Left, lines...))
 	}
@@ -1716,10 +2284,11 @@ func (m *Model) senderProfilePanel() string {
 
 func (m *Model) recipientView() string {
 	lines := []string{
-		m.fieldView("name", m.toName.View(), m.recipientField == recipientFieldName && m.step != stepAddress),
+		m.compactInputView("name", m.toName.View(), m.recipientField == recipientFieldName && m.step != stepAddress),
 		"",
-		m.fieldView("address", m.address.View(), (m.recipientField == recipientFieldAddress || m.step == stepAddress) && !m.recipientAddressDecisionActive()),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("mailing address"),
 	}
+	lines = append(lines, m.recipientAddressFormLines()...)
 	if m.addressStatus != "" || m.recipientValidationMatchesCurrent() {
 		lines = append(lines, "")
 		lines = append(lines, m.recipientValidationSummaryLines()...)
@@ -1833,6 +2402,46 @@ func (m *Model) fieldView(label, control string, focused bool) string {
 			labelStyle.Render(label),
 			control,
 		))
+}
+
+func (m *Model) compactInputView(label, control string, focused bool) string {
+	marker := "  "
+	labelStyle := m.r.NewStyle().Foreground(lipgloss.Color("244"))
+	if focused {
+		marker = "› "
+		labelStyle = labelStyle.Foreground(tuiAccent).Bold(true)
+	}
+	return marker + labelStyle.Width(18).Render(label) + " " + control
+}
+
+func (m *Model) senderReturnAddressFormLines() []string {
+	return []string{
+		m.compactInputView("street 1", m.returnStreet1.View(), m.senderField == senderFieldReturnAddress && !m.returnAddressDecisionActive()),
+		m.compactInputView("street 2 optional", m.returnStreet2.View(), m.senderField == senderFieldReturnStreet2 && !m.returnAddressDecisionActive()),
+		m.compactInputView("city", m.returnCity.View(), m.senderField == senderFieldReturnCity && !m.returnAddressDecisionActive()),
+		m.compactInputView("state", m.returnState.View(), m.senderField == senderFieldReturnState && !m.returnAddressDecisionActive()),
+		m.compactInputView("ZIP", m.returnZip.View(), m.senderField == senderFieldReturnZip && !m.returnAddressDecisionActive()),
+	}
+}
+
+func (m *Model) recipientAddressFormLines() []string {
+	return []string{
+		m.compactInputView("street 1", m.recipientStreet1.View(), m.recipientField == recipientFieldAddress && !m.recipientAddressDecisionActive()),
+		m.compactInputView("street 2 optional", m.recipientStreet2.View(), m.recipientField == recipientFieldStreet2 && !m.recipientAddressDecisionActive()),
+		m.compactInputView("city", m.recipientCity.View(), m.recipientField == recipientFieldCity && !m.recipientAddressDecisionActive()),
+		m.compactInputView("state", m.recipientState.View(), m.recipientField == recipientFieldState && !m.recipientAddressDecisionActive()),
+		m.compactInputView("ZIP", m.recipientZip.View(), m.recipientField == recipientFieldZip && !m.recipientAddressDecisionActive()),
+	}
+}
+
+func (m *Model) accountReturnAddressFormLines() []string {
+	return []string{
+		m.compactInputView("street 1", m.returnStreet1.View(), m.returnField == returnAddressFieldAddress),
+		m.compactInputView("street 2 optional", m.returnStreet2.View(), m.returnField == returnAddressFieldStreet2),
+		m.compactInputView("city", m.returnCity.View(), m.returnField == returnAddressFieldCity),
+		m.compactInputView("state", m.returnState.View(), m.returnField == returnAddressFieldState),
+		m.compactInputView("ZIP", m.returnZip.View(), m.returnField == returnAddressFieldZip),
+	}
 }
 
 func (m *Model) previewText() string {
@@ -1982,7 +2591,7 @@ func (m *Model) draftInput() app.DraftInput {
 	return app.DraftInput{
 		FromName: m.fromName.Value(),
 		ToName:   m.toName.Value(),
-		Address:  m.address.Value(),
+		Address:  m.recipientAddressString(),
 		Body:     m.body.Value(),
 	}
 }
@@ -1992,7 +2601,7 @@ func (m *Model) currentRecipientValidationInput() (app.AddressValidationInput, b
 		return app.AddressValidationInput{}, false
 	}
 	name := strings.TrimSpace(m.toName.Value())
-	address := domain.NewAddress(m.address.Value())
+	address := domain.NewAddress(m.recipientAddressString())
 	if name == "" || address.Empty() {
 		return app.AddressValidationInput{}, false
 	}
@@ -2022,6 +2631,210 @@ func recipientValidationKey(input app.AddressValidationInput) string {
 	}
 	parts = append(parts, input.Address.Lines()...)
 	return strings.Join(parts, "\x00")
+}
+
+type structuredAddressParts struct {
+	street1 string
+	street2 string
+	city    string
+	state   string
+	zip     string
+}
+
+func structuredAddressString(parts structuredAddressParts) string {
+	lines := []string{}
+	if street1 := strings.TrimSpace(parts.street1); street1 != "" {
+		lines = append(lines, street1)
+	}
+	if street2 := strings.TrimSpace(parts.street2); street2 != "" {
+		lines = append(lines, street2)
+	}
+	city := strings.TrimSpace(parts.city)
+	state := strings.ToUpper(strings.TrimSpace(parts.state))
+	zip := strings.TrimSpace(parts.zip)
+	cityLine := city
+	if cityLine != "" && (state != "" || zip != "") {
+		cityLine += ","
+	}
+	tail := strings.TrimSpace(strings.Join(nonEmptyStrings(state, zip), " "))
+	if tail != "" {
+		cityLine = strings.TrimSpace(cityLine + " " + tail)
+	}
+	if cityLine != "" {
+		lines = append(lines, cityLine)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func parseStructuredAddress(value string) structuredAddressParts {
+	lines := addressLines(value)
+	if len(lines) == 0 {
+		return structuredAddressParts{}
+	}
+	parts := structuredAddressParts{street1: lines[0]}
+	if len(lines) == 1 {
+		return parts
+	}
+	last := lines[len(lines)-1]
+	if len(lines) > 2 {
+		parts.street2 = strings.Join(lines[1:len(lines)-1], " ")
+	}
+	parts.city, parts.state, parts.zip = parseCityStateZip(last)
+	return parts
+}
+
+func parseCityStateZip(value string) (string, string, string) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", "", ""
+	}
+	if before, after, ok := strings.Cut(value, ","); ok {
+		fields := strings.Fields(after)
+		state, zip := splitStateZip(fields)
+		return strings.TrimSpace(before), state, zip
+	}
+	fields := strings.Fields(value)
+	if len(fields) >= 3 {
+		city := strings.Join(fields[:len(fields)-2], " ")
+		return city, fields[len(fields)-2], fields[len(fields)-1]
+	}
+	if len(fields) == 2 {
+		return "", fields[0], fields[1]
+	}
+	return value, "", ""
+}
+
+func splitStateZip(fields []string) (string, string) {
+	switch len(fields) {
+	case 0:
+		return "", ""
+	case 1:
+		return fields[0], ""
+	default:
+		return fields[0], strings.Join(fields[1:], " ")
+	}
+}
+
+func addressLines(value string) []string {
+	raw := strings.Split(strings.TrimSpace(value), "\n")
+	lines := make([]string, 0, len(raw))
+	for _, line := range raw {
+		if line = strings.TrimSpace(line); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+func nonEmptyStrings(values ...string) []string {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		if value = strings.TrimSpace(value); value != "" {
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
+func structuredAddressRequiredComplete(parts structuredAddressParts) bool {
+	return strings.TrimSpace(parts.street1) != "" &&
+		strings.TrimSpace(parts.city) != "" &&
+		strings.TrimSpace(parts.state) != "" &&
+		strings.TrimSpace(parts.zip) != ""
+}
+
+func (m *Model) recipientAddressParts() structuredAddressParts {
+	return structuredAddressParts{
+		street1: m.recipientStreet1.Value(),
+		street2: m.recipientStreet2.Value(),
+		city:    m.recipientCity.Value(),
+		state:   m.recipientState.Value(),
+		zip:     m.recipientZip.Value(),
+	}
+}
+
+func (m *Model) recipientStructuredAddressPresent() bool {
+	parts := m.recipientAddressParts()
+	return strings.TrimSpace(parts.street1) != "" ||
+		strings.TrimSpace(parts.street2) != "" ||
+		strings.TrimSpace(parts.city) != "" ||
+		strings.TrimSpace(parts.state) != "" ||
+		strings.TrimSpace(parts.zip) != ""
+}
+
+func (m *Model) recipientAddressString() string {
+	if m.recipientStructuredAddressPresent() {
+		return structuredAddressString(m.recipientAddressParts())
+	}
+	return strings.TrimSpace(m.address.Value())
+}
+
+func (m *Model) setRecipientAddressString(value string) {
+	value = strings.TrimSpace(value)
+	m.address.SetValue(value)
+	parts := parseStructuredAddress(value)
+	m.recipientStreet1.SetValue(parts.street1)
+	m.recipientStreet2.SetValue(parts.street2)
+	m.recipientCity.SetValue(parts.city)
+	m.recipientState.SetValue(strings.ToUpper(strings.TrimSpace(parts.state)))
+	m.recipientZip.SetValue(parts.zip)
+}
+
+func (m *Model) syncRecipientAddressBacking() {
+	m.address.SetValue(structuredAddressString(m.recipientAddressParts()))
+}
+
+func (m *Model) ensureRecipientStructuredFromBacking() {
+	if !m.recipientStructuredAddressPresent() && strings.TrimSpace(m.address.Value()) != "" {
+		m.setRecipientAddressString(m.address.Value())
+	}
+}
+
+func (m *Model) returnAddressParts() structuredAddressParts {
+	return structuredAddressParts{
+		street1: m.returnStreet1.Value(),
+		street2: m.returnStreet2.Value(),
+		city:    m.returnCity.Value(),
+		state:   m.returnState.Value(),
+		zip:     m.returnZip.Value(),
+	}
+}
+
+func (m *Model) returnStructuredAddressPresent() bool {
+	parts := m.returnAddressParts()
+	return strings.TrimSpace(parts.street1) != "" ||
+		strings.TrimSpace(parts.street2) != "" ||
+		strings.TrimSpace(parts.city) != "" ||
+		strings.TrimSpace(parts.state) != "" ||
+		strings.TrimSpace(parts.zip) != ""
+}
+
+func (m *Model) returnAddressString() string {
+	if m.returnStructuredAddressPresent() {
+		return structuredAddressString(m.returnAddressParts())
+	}
+	return strings.TrimSpace(m.returnAddr.Value())
+}
+
+func (m *Model) setReturnAddressString(value string) {
+	value = strings.TrimSpace(value)
+	m.returnAddr.SetValue(value)
+	parts := parseStructuredAddress(value)
+	m.returnStreet1.SetValue(parts.street1)
+	m.returnStreet2.SetValue(parts.street2)
+	m.returnCity.SetValue(parts.city)
+	m.returnState.SetValue(strings.ToUpper(strings.TrimSpace(parts.state)))
+	m.returnZip.SetValue(parts.zip)
+}
+
+func (m *Model) syncReturnAddressBacking() {
+	m.returnAddr.SetValue(structuredAddressString(m.returnAddressParts()))
+}
+
+func (m *Model) ensureReturnStructuredFromBacking() {
+	if !m.returnStructuredAddressPresent() && strings.TrimSpace(m.returnAddr.Value()) != "" {
+		m.setReturnAddressString(m.returnAddr.Value())
+	}
 }
 
 func (m *Model) recipientAddressValidationRequired() bool {
@@ -2126,6 +2939,11 @@ func (m *Model) applyRecipientValidationReview(key string, review app.AddressVal
 }
 
 func (m *Model) continueRecipientAddressCmd() tea.Cmd {
+	if field, label, missing := m.missingRecipientRequiredField(); missing {
+		m.addressStatus = "Add " + label + "."
+		m.focusMissingRecipientField(field)
+		return nil
+	}
 	if !m.recipientAddressValidationRequired() {
 		m.advanceRecipientToBody()
 		return nil
@@ -2137,7 +2955,11 @@ func (m *Model) continueRecipientAddressCmd() tea.Cmd {
 	input, ok := m.currentRecipientValidationInput()
 	if !ok {
 		m.addressStatus = "Add recipient name and address."
-		m.focusRecipientAddress()
+		if field, _, missing := m.missingRecipientRequiredField(); missing {
+			m.focusMissingRecipientField(field)
+		} else {
+			m.focusRecipientAddress()
+		}
 		return nil
 	}
 	key := recipientValidationKey(input)
@@ -2155,6 +2977,11 @@ func (m *Model) continueRecipientAddressCmd() tea.Cmd {
 }
 
 func (m *Model) retryRecipientAddressCmd() tea.Cmd {
+	if field, label, missing := m.missingRecipientRequiredField(); missing {
+		m.addressStatus = "Add " + label + "."
+		m.focusMissingRecipientField(field)
+		return nil
+	}
 	input, ok := m.currentRecipientValidationInput()
 	if !ok {
 		m.addressStatus = "Add recipient name and address."
@@ -2206,7 +3033,7 @@ func (m *Model) applyCanonicalRecipientAddress(review app.AddressValidationRevie
 		m.toName.SetValue(name)
 	}
 	if !address.Empty() {
-		m.address.SetValue(address.String())
+		m.setRecipientAddressString(address.String())
 	}
 }
 
@@ -2227,7 +3054,7 @@ func (m *Model) attachActiveContactValidation(validationKey string, review app.A
 	if err != nil {
 		updated, err = m.contactService.SaveContact(context.Background(), m.userID, contact.ID, app.ContactInput{
 			Name:                m.toName.Value(),
-			Address:             strings.TrimSpace(m.address.Value()),
+			Address:             strings.TrimSpace(m.recipientAddressString()),
 			AddressValidationID: review.ValidationID,
 		})
 		if err != nil {
@@ -2362,11 +3189,18 @@ func addressCheckMessage(message string) string {
 
 func (m *Model) returnAddressEditing() bool {
 	return (m.step == stepAccount && m.accountFocus == accountFocusReturnAddress) ||
-		(m.step == stepFrom && m.senderField == senderFieldReturnAddress)
+		(m.step == stepFrom && senderReturnAddressField(m.senderField))
 }
 
 func (m *Model) returnAddressComplete() bool {
-	return strings.TrimSpace(m.returnAddressNameValue()) != "" && strings.TrimSpace(m.returnAddr.Value()) != ""
+	if strings.TrimSpace(m.returnAddressNameValue()) == "" {
+		return false
+	}
+	parts := m.returnAddressParts()
+	if !m.returnStructuredAddressPresent() {
+		parts = parseStructuredAddress(m.returnAddr.Value())
+	}
+	return structuredAddressRequiredComplete(parts)
 }
 
 func (m *Model) returnAddressNameValue() string {
@@ -2381,7 +3215,7 @@ func (m *Model) currentReturnAddressValidationInput() (app.AddressValidationInpu
 		return app.AddressValidationInput{}, false
 	}
 	name := strings.TrimSpace(m.returnAddressNameValue())
-	address := domain.NewAddress(m.returnAddr.Value())
+	address := domain.NewAddress(m.returnAddressString())
 	if name == "" || address.Empty() {
 		return app.AddressValidationInput{}, false
 	}
@@ -2465,7 +3299,7 @@ func (m *Model) applyReturnAddressView(view app.ReturnAddressView, err error, up
 	m.returnAddressView = view
 	if updateFields && view.Configured {
 		m.returnName.SetValue(view.ReturnAddress.Name)
-		m.returnAddr.SetValue(view.ReturnAddress.Address.String())
+		m.setReturnAddressString(view.ReturnAddress.Address.String())
 		m.returnReceiptEmail.SetValue(view.ReturnAddress.ReceiptEmail)
 		if m.step == stepFrom && strings.TrimSpace(m.fromName.Value()) == "" {
 			m.fromName.SetValue(view.ReturnAddress.Name)
@@ -2481,6 +3315,19 @@ func (m *Model) applyReturnAddressView(view app.ReturnAddressView, err error, up
 }
 
 func (m *Model) saveReturnAddressCmd() tea.Cmd {
+	if m.step == stepFrom {
+		if field, label, missing := m.missingSenderRequiredField(); missing {
+			m.returnAddressStatus = "Add " + label + "."
+			m.focusMissingSenderField(field)
+			return nil
+		}
+	} else {
+		if field, label, missing := m.missingAccountReturnAddressField(); missing {
+			m.returnAddressStatus = "Add " + label + "."
+			m.focusMissingReturnAddressField(field)
+			return nil
+		}
+	}
 	input, ok := m.currentReturnAddressInput()
 	if !ok {
 		m.returnAddressStatus = "add return name and address"
@@ -2496,6 +3343,19 @@ func (m *Model) saveReturnAddressCmd() tea.Cmd {
 }
 
 func (m *Model) validateReturnAddressCmd() tea.Cmd {
+	if m.step == stepFrom {
+		if field, label, missing := m.missingSenderRequiredField(); missing {
+			m.returnAddressStatus = "Add " + label + "."
+			m.focusMissingSenderField(field)
+			return nil
+		}
+	} else {
+		if field, label, missing := m.missingAccountReturnAddressField(); missing {
+			m.returnAddressStatus = "Add " + label + "."
+			m.focusMissingReturnAddressField(field)
+			return nil
+		}
+	}
 	input, ok := m.currentReturnAddressInput()
 	if !ok {
 		m.returnAddressStatus = "add return name and address"
@@ -2537,6 +3397,11 @@ func (m *Model) continueSenderCmd() tea.Cmd {
 		m.advanceSenderToRecipient()
 		return nil
 	}
+	if field, label, missing := m.missingSenderRequiredField(); missing {
+		m.returnAddressStatus = "Add " + label + "."
+		m.focusMissingSenderField(field)
+		return nil
+	}
 	if !m.returnAddressComplete() {
 		m.returnAddressStatus = "Add sender name and return address."
 		m.focusSenderReturnAddress()
@@ -2547,6 +3412,11 @@ func (m *Model) continueSenderCmd() tea.Cmd {
 }
 
 func (m *Model) continueReturnAddressCmd() tea.Cmd {
+	if field, label, missing := m.missingSenderRequiredField(); missing {
+		m.returnAddressStatus = "Add " + label + "."
+		m.focusMissingSenderField(field)
+		return nil
+	}
 	input, ok := m.currentReturnAddressInput()
 	if !ok {
 		m.returnAddressStatus = "Add sender name and return address."
@@ -2595,6 +3465,11 @@ func (m *Model) continueReturnAddressCmd() tea.Cmd {
 }
 
 func (m *Model) retryReturnAddressCmd() tea.Cmd {
+	if field, label, missing := m.missingSenderRequiredField(); missing {
+		m.returnAddressStatus = "Add " + label + "."
+		m.focusMissingSenderField(field)
+		return nil
+	}
 	input, ok := m.currentReturnAddressInput()
 	if !ok {
 		m.returnAddressStatus = "Add sender name and return address."
@@ -2677,7 +3552,7 @@ func (m *Model) currentReturnAddressInput() (app.ReturnAddressInput, bool) {
 	}
 	return app.ReturnAddressInput{
 		Name:         m.returnAddressNameValue(),
-		Address:      strings.TrimSpace(m.returnAddr.Value()),
+		Address:      strings.TrimSpace(m.returnAddressString()),
 		Country:      "US",
 		ReceiptEmail: m.returnReceiptEmail.Value(),
 	}, true
@@ -3333,12 +4208,17 @@ func (m *Model) accountSettingsText() string {
 
 func (m *Model) returnAddressEditorText() string {
 	lines := []string{
-		m.fieldView("name", m.returnName.View(), m.returnField == returnAddressFieldName),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("One saved sender profile for outgoing mail."),
 		"",
-		m.fieldView("address", m.returnAddr.View(), m.returnField == returnAddressFieldAddress),
+		m.compactInputView("name", m.returnName.View(), m.returnField == returnAddressFieldName),
 		"",
-		m.fieldView("receipt email", m.returnReceiptEmail.View(), m.returnField == returnAddressFieldReceipt),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("return address"),
 	}
+	lines = append(lines, m.accountReturnAddressFormLines()...)
+	lines = append(lines,
+		"",
+		m.compactInputView("receipt email", m.returnReceiptEmail.View(), m.returnField == returnAddressFieldReceipt),
+	)
 	validationLines := m.returnValidationSummaryLines()
 	if len(validationLines) > 0 {
 		lines = append(lines, "")
@@ -3667,10 +4547,14 @@ func (m *Model) applySelectedContact() {
 	}
 	contact := m.accountContacts[m.selectedContactIndex()]
 	m.toName.SetValue(contact.Name)
-	m.address.SetValue(contact.Address.String())
+	m.setRecipientAddressString(contact.Address.String())
 	checked := m.applySavedContactValidation(contact)
 	m.activeContact = contact.ID
-	m.focusRecipientAddress()
+	if field, _, missing := m.missingRecipientRequiredField(); missing && field != recipientFieldName {
+		m.focusMissingRecipientField(field)
+	} else {
+		m.focusRecipientAddressField(recipientFieldZip)
+	}
 	m.saveDraft()
 	m.contactStatus = "Applied " + contact.Name + "."
 	if !checked {
@@ -3698,7 +4582,7 @@ func (m *Model) editSelectedContact() {
 		return
 	}
 	m.toName.SetValue(contact.Name)
-	m.address.SetValue(contact.Address.String())
+	m.setRecipientAddressString(contact.Address.String())
 	m.clearRecipientValidation()
 	m.editingContact = contact.ID
 	m.recipientField = recipientFieldName
@@ -3714,7 +4598,14 @@ func (m *Model) recipientSaveAvailable() bool {
 }
 
 func (m *Model) currentRecipientComplete() bool {
-	return strings.TrimSpace(m.toName.Value()) != "" && strings.TrimSpace(m.address.Value()) != ""
+	if strings.TrimSpace(m.toName.Value()) == "" {
+		return false
+	}
+	parts := m.recipientAddressParts()
+	if !m.recipientStructuredAddressPresent() {
+		parts = parseStructuredAddress(m.address.Value())
+	}
+	return structuredAddressRequiredComplete(parts)
 }
 
 func (m *Model) saveCurrentRecipient() {
@@ -3732,7 +4623,7 @@ func (m *Model) saveCurrentRecipient() {
 	}
 	m.refreshContacts()
 	if m.editingContact != "" {
-		if contact, ok := m.findSavedRecipientExcluding(m.toName.Value(), m.address.Value(), m.editingContact); ok {
+		if contact, ok := m.findSavedRecipientExcluding(m.toName.Value(), m.recipientAddressString(), m.editingContact); ok {
 			m.selectContact(contact.ID)
 			m.editingContact = ""
 			m.contactStatus = "Already saved as " + contact.Name + "."
@@ -3740,7 +4631,7 @@ func (m *Model) saveCurrentRecipient() {
 		}
 		contact, err := m.contactService.SaveContact(context.Background(), m.userID, m.editingContact, app.ContactInput{
 			Name:    m.toName.Value(),
-			Address: strings.TrimSpace(m.address.Value()),
+			Address: strings.TrimSpace(m.recipientAddressString()),
 		})
 		if err != nil {
 			m.contactStatus = "Recipient update failed."
@@ -3752,7 +4643,7 @@ func (m *Model) saveCurrentRecipient() {
 		m.contactStatus = "Updated " + contact.Name + "."
 		return
 	}
-	if contact, ok := m.findSavedRecipient(m.toName.Value(), m.address.Value()); ok {
+	if contact, ok := m.findSavedRecipient(m.toName.Value(), m.recipientAddressString()); ok {
 		if validationID := m.reusableCurrentRecipientValidationID(); validationID != "" && !contact.HasReusableRecipientAddressValidation() {
 			if updated, err := m.contactService.AttachApprovedAddressValidation(context.Background(), m.userID, contact.ID, validationID); err == nil {
 				contact = updated
@@ -3768,7 +4659,7 @@ func (m *Model) saveCurrentRecipient() {
 	}
 	contact, err := m.contactService.SaveContact(context.Background(), m.userID, "", app.ContactInput{
 		Name:                m.toName.Value(),
-		Address:             strings.TrimSpace(m.address.Value()),
+		Address:             strings.TrimSpace(m.recipientAddressString()),
 		AddressValidationID: m.reusableCurrentRecipientValidationID(),
 	})
 	if err != nil {
@@ -4481,7 +5372,7 @@ func (m *Model) startFreshDraft() {
 	m.fromName.SetValue("")
 	m.receiptEmail.SetValue("")
 	m.toName.SetValue("")
-	m.address.SetValue("")
+	m.setRecipientAddressString("")
 	m.body.SetValue("")
 	m.clearRecipientValidation()
 	m.draftID = ""
@@ -4536,8 +5427,10 @@ func (m *Model) blurInputs() {
 	m.returnName.Blur()
 	m.returnReceiptEmail.Blur()
 	m.returnAddr.Blur()
+	m.blurReturnAddressInputs()
 	m.toName.Blur()
 	m.address.Blur()
+	m.blurRecipientAddressInputs()
 	m.body.Blur()
 }
 
@@ -4545,29 +5438,29 @@ func (m *Model) focusForStep() {
 	m.blurInputs()
 	switch m.step {
 	case stepFrom:
-		if m.senderField == senderFieldReturnAddress {
-			m.returnAddr.Focus()
+		if senderReturnAddressField(m.senderField) {
+			m.focusReturnAddressInputForSender(m.senderField)
 		} else if m.senderField == senderFieldReceipt {
 			m.receiptEmail.Focus()
 		} else {
 			m.fromName.Focus()
 		}
 	case stepTo:
-		if m.recipientField == recipientFieldAddress {
-			m.address.Focus()
+		if recipientAddressField(m.recipientField) {
+			m.focusRecipientAddressInput(m.recipientField)
 		} else if m.recipientField == recipientFieldName {
 			m.toName.Focus()
 		}
 	case stepAddress:
-		m.address.Focus()
+		m.focusRecipientAddressInput(m.recipientField)
 	case stepBody:
 		m.body.Focus()
 	case stepAccount:
 		if m.accountFocus == accountFocusReturnAddress {
 			if m.returnField == returnAddressFieldReceipt {
 				m.returnReceiptEmail.Focus()
-			} else if m.returnField == returnAddressFieldAddress {
-				m.returnAddr.Focus()
+			} else if accountReturnAddressField(m.returnField) {
+				m.focusReturnAddressInputForAccount(m.returnField)
 			} else {
 				m.returnName.Focus()
 			}
@@ -4745,7 +5638,7 @@ func (m *Model) saveDraft() {
 	draft, err := m.draftService.SaveDraft(context.Background(), m.userID, m.draftID, app.DraftInput{
 		FromName: m.fromName.Value(),
 		ToName:   m.toName.Value(),
-		Address:  m.address.Value(),
+		Address:  m.recipientAddressString(),
 		Body:     m.body.Value(),
 	})
 	if err != nil {
@@ -4760,14 +5653,14 @@ func (m *Model) saveDraft() {
 func (m *Model) hasDraftContent() bool {
 	return strings.TrimSpace(m.fromName.Value()) != "" ||
 		strings.TrimSpace(m.toName.Value()) != "" ||
-		strings.TrimSpace(m.address.Value()) != "" ||
+		strings.TrimSpace(m.recipientAddressString()) != "" ||
 		strings.TrimSpace(m.body.Value()) != ""
 }
 
 func (m *Model) draftFieldsComplete() bool {
 	return strings.TrimSpace(m.fromName.Value()) != "" &&
 		strings.TrimSpace(m.toName.Value()) != "" &&
-		strings.TrimSpace(m.address.Value()) != "" &&
+		strings.TrimSpace(m.recipientAddressString()) != "" &&
 		strings.TrimSpace(m.body.Value()) != ""
 }
 
@@ -4820,19 +5713,23 @@ func (m *Model) back() {
 	switch m.step {
 	case stepFrom:
 		if m.senderField == senderFieldReceipt {
-			m.focusSenderPrevious()
+			m.backSenderField()
 			return
 		}
-		if m.senderField == senderFieldReturnAddress {
-			m.focusSenderName()
+		if senderReturnAddressField(m.senderField) {
+			m.backSenderField()
 			return
 		}
 		m.step = stepWelcome
 		m.senderField = senderFieldName
 		m.blurInputs()
 	case stepTo:
-		if m.recipientField == recipientFieldAddress || m.recipientField == recipientFieldSaved {
-			m.focusRecipientName()
+		if m.recipientField == recipientFieldSaved {
+			m.focusRecipientReturn()
+			return
+		}
+		if recipientAddressField(m.recipientField) {
+			m.backRecipientField()
 			return
 		}
 		m.step = stepFrom
@@ -4846,8 +5743,8 @@ func (m *Model) back() {
 		m.focusForStep()
 	case stepBody:
 		m.step = stepTo
-		m.recipientField = recipientFieldAddress
-		m.recipientReturn = recipientFieldAddress
+		m.recipientField = recipientFieldZip
+		m.recipientReturn = recipientFieldZip
 		m.focusForStep()
 	case stepPreview:
 		m.step = stepBody
@@ -4884,8 +5781,18 @@ func (m *Model) resize() {
 	m.returnName.Width = inputWidth
 	m.returnReceiptEmail.Width = inputWidth
 	m.returnAddr.SetWidth(inputWidth)
+	m.returnStreet1.Width = inputWidth
+	m.returnStreet2.Width = inputWidth
+	m.returnCity.Width = inputWidth
+	m.returnState.Width = 4
+	m.returnZip.Width = 10
 	m.toName.Width = inputWidth
 	m.address.SetWidth(inputWidth)
+	m.recipientStreet1.Width = inputWidth
+	m.recipientStreet2.Width = inputWidth
+	m.recipientCity.Width = inputWidth
+	m.recipientState.Width = 4
+	m.recipientZip.Width = 10
 	m.body.SetWidth(clamp(m.appWidth()-4, 24, 92))
 
 	contentH := clamp(m.contentHeight(), 4, 10_000)

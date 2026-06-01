@@ -1298,6 +1298,15 @@ false promises:
   address setup visible before payment instead of making users hunt through
   Account mid-draft. Broader account preferences are still intentionally not
   available.
+- Structured address entry: Write now uses compact terminal-native address
+  fields for sender return address and recipient address instead of primary
+  multiline address blobs. The visible fields are name, street 1, optional
+  street 2, city, state, and ZIP; country is hidden/defaulted to `US` for the
+  current launch scope. `tab` moves field-to-field, missing required fields keep
+  focus on the exact field, and validation runs only after required fields are
+  present. The TUI still composes these fields into the normal letter-format
+  address string before calling app services; it does not classify provider
+  evidence or bypass the app address decision boundary.
 - Account dashboard: the account tab now uses a single-active-focus model. A
   left Account menu selects overview, address book, recent mail, access, and
   settings; the content area renders only the selected section. `enter`/right
@@ -1311,22 +1320,21 @@ false promises:
 - Saved recipients: recipient compose can save the current recipient via
   `ContactService.SaveFromDraft`, Account shows the durable address book, and
   saved recipients can be used from compose only after the user explicitly
-	  moves right into the saved-recipient picker, or reused from Account. `tab`
-	  now moves the manual Write flow forward from recipient name to address to
-	  letter, while right enters the picker and left/esc returns from the picker to
-	  the form without applying anything. Approved address checks are reused through
-	  durable contact validation metadata, and saved recipients show `checked`
-	  when the approved address still matches. If approval happens after selecting
-	  a saved recipient, the TUI keeps the source contact ID, calls
-	  `ContactService.AttachApprovedAddressValidation`, refreshes contacts, and
-	  reuses that checked state without passive provider calls. If approval
-	  canonicalizes the recipient, the selected contact is updated through
-	  `ContactService.SaveContact` with `AddressValidationID` only when the
-	  validation still corresponds to the original source contact. There is
-	  visible list windowing for
-  over-capacity address books. Repeated saves of the same
-  normalized recipient are treated as already saved in the TUI. Account can edit
-  a selected recipient through `ContactService.SaveContact` with the
+  moves right into the saved-recipient picker, or reused from Account. `tab`
+  now moves the manual Write flow forward from recipient name through structured
+  address fields to the letter, while right enters the picker and left/esc
+  returns from the picker to the form without applying anything. Approved
+  address checks are reused through durable contact validation metadata, and
+  saved recipients show `checked` when the approved address still matches. If
+  approval happens after selecting a saved recipient, the TUI keeps the source
+  contact ID, calls `ContactService.AttachApprovedAddressValidation`, refreshes
+  contacts, and reuses that checked state without passive provider calls. If
+  approval canonicalizes the recipient, the selected contact is updated through
+  `ContactService.SaveContact` with `AddressValidationID` only when the
+  validation still corresponds to the original source contact. There is visible
+  list windowing for over-capacity address books. Repeated saves of the same
+  normalized recipient are treated as already saved in the TUI. Account can
+  edit a selected recipient through `ContactService.SaveContact` with the
   existing contact ID. Delete is intentionally not wired yet because there is no
   app/storage delete boundary; the missing contract is
   `ContactService.DeleteContact(ctx, userID, contactID)` backed by
