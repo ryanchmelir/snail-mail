@@ -1368,6 +1368,31 @@ Slice P16: staging deploy/update for main commit 130d79e.
   live Lob sends were enabled, no worker loop was started, no production
   payment settings were changed, and no backfill `--apply` was run.
 
+Slice P17: production pre-cutover readiness.
+
+- Added `docs/production-precutover-readiness-runbook-2026-06-01.md` as the
+  next production-readiness runbook from the accepted full-Fly production plan.
+- Added `deploy/fly/production/fly.toml` as the reviewed production config
+  proposal for one `api` process, one `sshd` process, no worker process,
+  API-owned migrations, fake address/fulfillment providers, and disabled
+  fulfillment/live-send guardrails.
+- Prepared the production provisioning run record for `snailmail-production`
+  and `snailmail-production-pg`, including accepted Fly org/region/app values,
+  app/database/IP/cert command shapes, secret names only, runtime guardrails,
+  and explicit stop lines for provisioning, deploy, DNS, Stripe, and secrets.
+- Recommended central log export via a dedicated Fly Log Shipper app scoped to
+  `logs.snailmail-production.>`, with Better Stack/Logtail as the simplest
+  first sink unless the owner already has an approved Vector-supported sink.
+- Prepared a non-production restore drill using a temporary Fly Managed
+  Postgres restore target, count-only validation, no provider writes, no mail
+  sends, and explicit cleanup evidence.
+- Prepared production SSH host-key persistence and fingerprint recording, plus
+  a Stripe test-mode private production webhook setup runbook for
+  `https://stamps.sh/webhooks/stripe`.
+- No production resources were created, no deploy was run, no DNS was changed,
+  no production secrets were set, no live sends were enabled, and no worker
+  loop was started.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully

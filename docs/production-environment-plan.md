@@ -7,6 +7,14 @@ This plan prepares the first production environment from the proven Fly staging
 topology. It does not approve provisioning, public cutover, live fulfillment,
 worker-loop enablement, payment read-model flips, or live Lob sends.
 
+Detailed pre-cutover operator preparation now lives in
+`docs/production-precutover-readiness-runbook-2026-06-01.md`. Use that runbook
+for the production provisioning run record, central log export path,
+non-production restore drill, SSH host-key recording, and Stripe webhook setup
+before any owner-approved production execution.
+The initial production Fly config proposal is
+`deploy/fly/production/fly.toml`; it is not deployed until owner approval.
+
 ## Production Decision
 
 Use the accepted full-Fly launch path:
