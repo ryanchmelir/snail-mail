@@ -123,17 +123,21 @@ contacts persist across reconnects.
 4. If a suggested address appears, expect to stay on `write / recipient` with
    `enter use suggested` and `e edit`; press `enter` only when the suggested
    address is the intended mailing address.
-5. Expect the checked address to continue to the letter body, then Preview
+5. If the address is undeliverable or unavailable, expect to stay on
+   `write / recipient` with the address field still editable. Type a correction
+   immediately; do not expect to press `e` first. If retry is available, expect
+   `ctrl+r retry` because printable `r` must still type into the address.
+6. Expect the checked address to continue to the letter body, then Preview
    should show `Address check: address checked`.
-6. Return to Account or the saved-recipient picker.
-7. Expect the saved recipient metadata to show `address check: checked` when the
+7. Return to Account or the saved-recipient picker.
+8. Expect the saved recipient metadata to show `address check: checked` when the
    approved address still matches the recipient; do not expect a second inline
    `checked` suffix on the address line.
-8. Start a new letter and use the same saved recipient.
-9. Expect `tab` from the recipient address field to reuse the checked state
+9. Start a new letter and use the same saved recipient.
+10. Expect `tab` from the recipient address field to reuse the checked state
    without another provider call.
-10. Edit that saved recipient.
-11. Expect changed name/address data to lose the checked state until it is
+11. Edit that saved recipient.
+12. Expect changed name/address data to lose the checked state until it is
     checked again.
 
 ## Edit Recipient
@@ -203,19 +207,23 @@ contract yet. The required backend contract is:
     to the letter body when safe.
 13. Press `ctrl+n` in the address field.
 14. Expect focus to stay on the address field. Press `tab`.
-15. Go to the letter body and press `enter`.
-16. Expect a newline in the body. Press `ctrl+n`.
-17. Expect to stay in the body. The footer should not advertise `ctrl+s save`
+15. For an undeliverable or provider-unavailable result, expect the address
+    field to remain editable. Type normally and confirm printable action keys
+    like `r`, `e`, and `l` enter text instead of stealing focus. If retry is
+    available, use `ctrl+r`.
+16. Go to the letter body and press `enter`.
+17. Expect a newline in the body. Press `ctrl+n`.
+18. Expect to stay in the body. The footer should not advertise `ctrl+s save`
     while draft recovery/resume/discard is not a visible workflow. Press `tab`.
-18. Expect Preview to open after the recipient address has already been checked
+19. Expect Preview to open after the recipient address has already been checked
     or resolved. Preview should not advertise `v check address` or
     `y use address`.
-19. `enter` and `ctrl+n` should not advance to Review.
-20. The footer should show `tab review` only when the letter is complete and
+20. `enter` and `ctrl+n` should not advance to Review.
+21. The footer should show `tab review` only when the letter is complete and
     address checks allow review.
-21. Press `tab` from Preview once review is allowed.
-22. Expect Review to open.
-23. On the payment screen, expect no `enter close` footer action; `esc` should
+22. Press `tab` from Preview once review is allowed.
+23. Expect Review to open.
+24. On the payment screen, expect no `enter close` footer action; `esc` should
     explain where it returns and that changing the letter creates a fresh payment
     link.
 
@@ -238,12 +246,16 @@ contract yet. The required backend contract is:
 10. Expect Write to check or reuse the return address before leaving Sender.
     A safe result continues to Recipient. A suggested return address stays on
     `write / sender` with `enter use suggested` and `e edit`.
-11. Account Settings may still expose explicit maintenance actions such as
+11. If the return address is blocked or unavailable, expect to stay on
+    `write / sender` with the return-address field still editable. Type a
+    correction immediately; do not expect to press `e` first. If retry is
+    available, expect `ctrl+r retry`.
+12. Account Settings may still expose explicit maintenance actions such as
     `ctrl+v check address` and `ctrl+y use address`; ordinary Write progress
     should not require those keys.
-12. Reconnect or start a fresh session with the same SSH identity.
-13. Start Write again.
-14. Expect sender name, return address, and receipt email defaults to load from
+13. Reconnect or start a fresh session with the same SSH identity.
+14. Start Write again.
+15. Expect sender name, return address, and receipt email defaults to load from
     the saved sender profile, with Account Settings still available as the
     permanent management home.
 

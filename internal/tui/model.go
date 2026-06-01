@@ -812,13 +812,29 @@ func (m *Model) senderActions() []tuiAction {
 			}),
 		)
 	} else if m.senderField == senderFieldReturnAddress {
-		actions = append(actions,
-			action("tab receipt", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
-				m.focusSenderReceipt()
-				return nil
-			}),
-			action("enter newline", nil, nil),
-		)
+		if m.returnAddressBlocked() {
+			if m.returnAddressCanRetry() {
+				actions = append(actions, action("ctrl+r retry", []string{"ctrl+r"}, func(m *Model, _ string) tea.Cmd {
+					m.returnAddressStatus = "checking return address"
+					return m.retryReturnAddressCmd()
+				}))
+			}
+			actions = append(actions,
+				action("edit return address, then tab", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
+					m.returnAddressStatus = "Edit the return address, then press tab."
+					return nil
+				}),
+				action("enter newline", nil, nil),
+			)
+		} else {
+			actions = append(actions,
+				action("tab receipt", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
+					m.focusSenderReceipt()
+					return nil
+				}),
+				action("enter newline", nil, nil),
+			)
+		}
 	} else {
 		nextLabel := "tab receipt"
 		if m.senderProfileNeedsAttention() {
@@ -878,6 +894,20 @@ func (m *Model) recipientActions() []tuiAction {
 	} else if m.recipientField == recipientFieldAddress {
 		if m.recipientAddressDecisionActive() {
 			actions = append(actions, m.recipientAddressDecisionActions()...)
+		} else if m.recipientAddressBlocked() {
+			if m.recipientAddressCanRetry() {
+				actions = append(actions, action("ctrl+r retry", []string{"ctrl+r"}, func(m *Model, _ string) tea.Cmd {
+					m.addressStatus = "checking address"
+					return m.retryRecipientAddressCmd()
+				}))
+			}
+			actions = append(actions,
+				action("edit address, then tab", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
+					m.addressStatus = "Edit the address, then press tab."
+					return nil
+				}),
+				action("enter newline", nil, nil),
+			)
 		} else {
 			actions = append(actions,
 				action("tab continue", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
@@ -2027,12 +2057,16 @@ func (m *Model) recipientAddressCanRetry() bool {
 		m.recipientValidation.CanValidate
 }
 
+func (m *Model) recipientAddressBlocked() bool {
+	return m.recipientValidationMatchesCurrent() &&
+		m.recipientValidation.State == app.AddressValidationReviewBlocked
+}
+
 func (m *Model) recipientAddressDecisionActive() bool {
 	if !m.recipientValidationMatchesCurrent() {
 		return false
 	}
-	return addressReviewNeedsDecision(m.recipientValidation) ||
-		m.recipientValidation.State == app.AddressValidationReviewBlocked
+	return addressReviewNeedsDecision(m.recipientValidation)
 }
 
 func addressReviewNeedsDecision(review app.AddressValidationReview) bool {
@@ -2115,6 +2149,30 @@ func (m *Model) continueRecipientAddressCmd() tea.Cmd {
 	m.recipientContinueKey = key
 	m.addressStatus = "checking address"
 	return func() tea.Msg {
+		review, err := service.ContinueAddress(context.Background(), input)
+		return recipientAddressContinueMsg{review: review, err: err, key: key}
+	}
+}
+
+func (m *Model) retryRecipientAddressCmd() tea.Cmd {
+	input, ok := m.currentRecipientValidationInput()
+	if !ok {
+		m.addressStatus = "Add recipient name and address."
+		m.focusRecipientAddress()
+		return nil
+	}
+	key := recipientValidationKey(input)
+	if m.recipientContinueKey == key {
+		m.addressStatus = "checking address"
+		return nil
+	}
+	service := m.addressValidation
+	m.recipientContinueKey = key
+	m.addressStatus = "checking address"
+	return func() tea.Msg {
+		if _, err := service.ValidateAddressForReview(context.Background(), input); err != nil {
+			return recipientAddressContinueMsg{err: err, key: key}
+		}
 		review, err := service.ContinueAddress(context.Background(), input)
 		return recipientAddressContinueMsg{review: review, err: err, key: key}
 	}
@@ -2361,13 +2419,17 @@ func (m *Model) returnAddressCanRetry() bool {
 		m.returnAddressView.Validation.CanValidate
 }
 
+func (m *Model) returnAddressBlocked() bool {
+	return m.returnValidationMatchesCurrent() &&
+		m.returnAddressView.Validation.State == app.AddressValidationReviewBlocked
+}
+
 func (m *Model) returnAddressDecisionActive() bool {
 	if !m.returnValidationMatchesCurrent() {
 		return false
 	}
 	validation := m.returnAddressView.Validation
-	return addressReviewNeedsDecision(validation) ||
-		validation.State == app.AddressValidationReviewBlocked
+	return addressReviewNeedsDecision(validation)
 }
 
 func (m *Model) clearReturnValidation() {
@@ -2534,6 +2596,57 @@ func (m *Model) continueReturnAddressCmd() tea.Cmd {
 	}
 }
 
+func (m *Model) retryReturnAddressCmd() tea.Cmd {
+	input, ok := m.currentReturnAddressInput()
+	if !ok {
+		m.returnAddressStatus = "Add sender name and return address."
+		m.focusSenderReturnAddress()
+		return nil
+	}
+	key := m.currentReturnAddressValidationKey()
+	if key == "" {
+		m.returnAddressStatus = "Add sender name and return address."
+		m.focusSenderReturnAddress()
+		return nil
+	}
+	if m.returnContinueKey == key {
+		m.returnAddressStatus = "checking return address"
+		return nil
+	}
+	service := m.returnAddressService
+	validationService := m.addressValidation
+	userID := m.userID
+	saveFirst := !m.returnAddressInputMatchesSaved(input)
+	m.returnContinueKey = key
+	m.returnAddressStatus = "checking return address"
+	return func() tea.Msg {
+		if validationService == nil {
+			return returnAddressContinueMsg{err: fmt.Errorf("address validation service unavailable"), key: key}
+		}
+		if saveFirst {
+			if _, err := service.SaveReturnAddress(context.Background(), userID, input); err != nil {
+				return returnAddressContinueMsg{err: err, key: key}
+			}
+		}
+		if _, err := service.ValidateReturnAddressForReview(context.Background(), userID); err != nil {
+			return returnAddressContinueMsg{err: err, key: key}
+		}
+		review, err := validationService.ContinueReturnAddress(context.Background(), userID, input.Name, domain.NewAddress(input.Address), input.Country)
+		if err != nil {
+			return returnAddressContinueMsg{err: err, key: key}
+		}
+		if review.CanUseForMail && review.ValidationID != "" {
+			view, err := service.ApproveReturnAddressValidationForReview(context.Background(), userID, review.ValidationID)
+			return returnAddressContinueMsg{view: view, err: err, key: key}
+		}
+		view, err := service.ReviewReturnAddress(context.Background(), userID)
+		view.Validation = review
+		view.Ready = review.CanUseForMail
+		view.Message = review.Message
+		return returnAddressContinueMsg{view: view, err: err, key: key}
+	}
+}
+
 func (m *Model) useSuggestedReturnAddressCmd() tea.Cmd {
 	if !m.returnValidationMatchesCurrent() || m.returnAddressView.Validation.ValidationID == "" {
 		m.returnAddressStatus = "check return address before using it"
@@ -2667,13 +2780,25 @@ func returnAddressCheckMessage(message string) string {
 		return "return address checked"
 	case "validate return address before mailing":
 		return "check return address before mailing"
+	case "validate address before payment":
+		return "check return address before mailing"
 	case "return address changed; validate again":
+		return "return address changed; check again"
+	case "address changed; validate again":
 		return "return address changed; check again"
 	case "approve validated return address":
 		return "use checked return address"
+	case "approve validated address":
+		return "use checked return address"
+	case "review suggested correction":
+		return "review suggested return address"
 	case "return address is undeliverable; edit before mailing":
 		return "return address cannot be mailed; edit before mailing"
+	case "address is undeliverable; edit before payment":
+		return "return address cannot be mailed; edit before mailing"
 	case "return address validation unavailable; try again":
+		return "return address check unavailable; try again"
+	case "address validation unavailable; try again":
 		return "return address check unavailable; try again"
 	case "Lob test mode cannot verify this address":
 		return "test mode cannot verify this address"

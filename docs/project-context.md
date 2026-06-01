@@ -1449,8 +1449,10 @@ false promises:
   and Recipient checks or reuses validation and continues when safe, material
   corrections stay in-place with `enter use suggested`/`e edit`, and Preview
   shows final selected address state instead of becoming the ordinary validation
-  work screen. `o keep original` remains hidden until the app layer exposes an
-  explicit keep-original decision.
+  work screen. Blocked or provider-unavailable Sender/Recipient checks leave the
+  address field focused and editable; retry, when available, uses `ctrl+r` so
+  printable keys keep typing into the field. `o keep original` remains hidden
+  until the app layer exposes an explicit keep-original decision.
 - Checkout/payment navigation: Checkout is not a true top-level tab. Payment is
   contextual to a completed draft, active payment attempt, or relevant Account
   order. Ambient `c checkout` behavior has been removed from the TUI nav and

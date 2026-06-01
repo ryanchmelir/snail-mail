@@ -1024,6 +1024,54 @@ func TestSenderTabShowsMaterialReturnAddressDecisionInPlace(t *testing.T) {
 	}
 }
 
+func TestSenderProviderUnavailableKeepsReturnAddressEditable(t *testing.T) {
+	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	addressValidation := app.NewAddressValidationService(store, provider)
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithAddressValidationService(addressValidation),
+		WithReturnAddressService(app.NewReturnAddressService(store, addressValidation)),
+	)
+
+	m.next()
+	m.fromName.SetValue("Ada Lovelace")
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	m.returnAddr.SetValue("1 Provider-Error Way\nNew York, NY 10001")
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	cmd := updateForTest(t, m, controlKey(tea.KeyTab))
+	updateForTest(t, m, runCmdForTest(t, cmd))
+	if provider.calls != 1 {
+		t.Fatalf("initial return-address provider-unavailable check calls = %d, want 1", provider.calls)
+	}
+	if m.step != stepFrom || m.senderField != senderFieldReturnAddress {
+		t.Fatalf("provider-unavailable return address should refocus return address, step=%v field=%d", m.step, m.senderField)
+	}
+	view := m.View()
+	if !strings.Contains(view, "Address check: return address check") || !strings.Contains(view, "unavailable; try again") || !strings.Contains(view, "ctrl+r retry") || !strings.Contains(view, "edit return address, then tab") || strings.Contains(view, "e edit") {
+		t.Fatalf("sender provider-unavailable view should keep retry visible without modal edit trap: %q", view)
+	}
+
+	cmd = updateForTest(t, m, controlKey(tea.KeyCtrlR))
+	updateForTest(t, m, runCmdForTest(t, cmd))
+	if provider.calls != 2 {
+		t.Fatalf("ctrl+r return-address retry provider calls = %d, want 2", provider.calls)
+	}
+
+	updateForTest(t, m, runeKey('x'))
+	if !strings.Contains(m.returnAddr.Value(), "x") {
+		t.Fatalf("blocked return address should remain editable, got %q", m.returnAddr.Value())
+	}
+	if m.returnValidationKey != "" || m.returnAddressView.Validation.State != "" {
+		t.Fatalf("typing after blocked return-address check should clear validation, key=%q review=%#v", m.returnValidationKey, m.returnAddressView.Validation)
+	}
+}
+
 func TestSenderReturnAddressVisibleAtDefaultTerminalSize(t *testing.T) {
 	store := memory.NewStore()
 	user, err := store.CreateUser(context.Background())
@@ -1257,13 +1305,22 @@ func TestPreviewAddressValidationBlocksUndeliverable(t *testing.T) {
 	cmd := updateForTest(t, m, controlKey(tea.KeyTab))
 	updateForTest(t, m, runCmdForTest(t, cmd))
 	view := m.View()
-	if m.step != stepTo || !strings.Contains(view, "Address check: address cannot be") || !strings.Contains(view, "mailed; edit before payment") || !strings.Contains(view, "e edit") || strings.Contains(view, "tab review") || strings.Contains(view, "enter review") || strings.Contains(view, "use suggested") {
+	if m.step != stepTo || !strings.Contains(view, "Address check: address cannot be") || !strings.Contains(view, "mailed; edit before payment") || !strings.Contains(view, "edit address, then tab") || strings.Contains(view, "e edit") || strings.Contains(view, "tab review") || strings.Contains(view, "enter review") || strings.Contains(view, "use suggested") {
 		t.Fatalf("undeliverable address check should block in recipient: %q", view)
+	}
+
+	updateForTest(t, m, runeKey('x'))
+	if !strings.Contains(m.address.Value(), "x") {
+		t.Fatalf("blocked recipient address should remain editable, got %q", m.address.Value())
+	}
+	if m.recipientValidationKey != "" || m.recipientValidation.State != "" {
+		t.Fatalf("typing after blocked check should clear recipient validation, key=%q review=%#v", m.recipientValidationKey, m.recipientValidation)
 	}
 }
 
 func TestRecipientProviderUnavailableBlocksWithRetryAndEdit(t *testing.T) {
-	m := newAddressValidationTestModel(t)
+	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
+	m := newAddressValidationTestModelWithProvider(t, provider)
 	fillCompleteDraft(m)
 	m.address.SetValue("123 Provider-Error St\nArlington, VA 22201")
 	m.step = stepTo
@@ -1272,9 +1329,26 @@ func TestRecipientProviderUnavailableBlocksWithRetryAndEdit(t *testing.T) {
 
 	cmd := updateForTest(t, m, controlKey(tea.KeyTab))
 	updateForTest(t, m, runCmdForTest(t, cmd))
+	if provider.calls != 1 {
+		t.Fatalf("initial provider-unavailable check calls = %d, want 1", provider.calls)
+	}
 	view := m.View()
-	if m.step != stepTo || !strings.Contains(view, "Address check: address check") || !strings.Contains(view, "unavailable; try again") || !strings.Contains(view, "r retry") || !strings.Contains(view, "e edit") || strings.Contains(view, "tab review") || strings.Contains(view, "use suggested") {
+	if m.step != stepTo || !strings.Contains(view, "Address check: address check") || !strings.Contains(view, "unavailable; try again") || !strings.Contains(view, "ctrl+r retry") || !strings.Contains(view, "edit address, then tab") || strings.Contains(view, "e edit") || strings.Contains(view, "tab review") || strings.Contains(view, "use suggested") {
 		t.Fatalf("provider-unavailable address should block with retry/edit: %q", view)
+	}
+
+	cmd = updateForTest(t, m, controlKey(tea.KeyCtrlR))
+	updateForTest(t, m, runCmdForTest(t, cmd))
+	if provider.calls != 2 {
+		t.Fatalf("ctrl+r retry provider calls = %d, want 2", provider.calls)
+	}
+
+	updateForTest(t, m, runeKey('x'))
+	if !strings.Contains(m.address.Value(), "x") {
+		t.Fatalf("provider-unavailable recipient address should remain editable, got %q", m.address.Value())
+	}
+	if m.recipientValidationKey != "" || m.recipientValidation.State != "" {
+		t.Fatalf("typing after provider-unavailable check should clear recipient validation, key=%q review=%#v", m.recipientValidationKey, m.recipientValidation)
 	}
 }
 

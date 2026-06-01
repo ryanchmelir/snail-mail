@@ -138,11 +138,13 @@ Return address could not be checked. Try again or edit before continuing.
 Footer:
 
 ```text
-e edit | r retry | esc back
+ctrl+r retry | edit return address, then tab | esc back
 ```
 
-`r retry` appears only when the app result says retry is valid. Otherwise the
-footer should prefer `e edit | esc back`.
+`ctrl+r retry` appears only when the app result says retry is valid. The return
+address field remains focused and editable, so typing immediately corrects the
+problem and clears the stale blocked state. Printable keys such as `r` must
+continue editing text rather than becoming local actions.
 
 ## Recipient Flow
 
@@ -238,8 +240,13 @@ Address check is unavailable. Try again before payment.
 Footer:
 
 ```text
-e edit | r retry | esc back
+ctrl+r retry | edit address, then tab | esc back
 ```
+
+`ctrl+r retry` appears only when the app result says retry is valid. The
+recipient address field remains focused and editable, so typing immediately
+corrects the problem and clears the stale blocked state. Printable keys such as
+`r` must continue editing text rather than becoming local actions.
 
 No launch copy should imply the user can continue to payment with an
 undeliverable or unavailable recipient address.
