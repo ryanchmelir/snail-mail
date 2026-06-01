@@ -1323,6 +1323,29 @@ Slice P15: staging deploy/update for main commit 949dc0c.
   live Lob sends were enabled, no worker loop was started, and no backfill
   `--apply` was run.
 
+Slice P16: staging deploy/update for main commit 130d79e.
+
+- Preserved `docs/staging-main-130d79e-deploy-2026-06-01.md`.
+- Deployed current `main` commit `130d79e` to `snailmail-staging` after the
+  integrated address cleanup merged: Lob US Verification test-mode fixture
+  request shape, arbitrary test-key address fail-closed behavior, and editable
+  blocked/unavailable Sender/Recipient fields.
+- Recorded Fly release version `23`, release ID
+  `nRqjnzJmmaOq8HzPZBVpwZ9b7`, and image
+  `registry.fly.io/snailmail-staging:deployment-01KT1X9WVN7FTGCDXRFCA57RSM`.
+- Verified API health `ok`, SSHD TCP ingress plus public SSH key exchange to
+  the Go SSH server, Fly machine checks, `payment_read_model=order_attempt`,
+  `address_provider=lob`, `LOB_API_KEY_MODE=test`, `STRIPE_SECRET_KEY_MODE=test`,
+  `LOB_API_BASE_URL=unset`, and the runtime fulfillment guardrails.
+- Ran the Address Lob fixture smoke command in staging. It passed with
+  `deliverable` as `deliverable` / `auto_continue`, `missing_unit` and
+  `incorrect_unit` as correction choice states, `undeliverable_block_match` as
+  `block_undeliverable`, and the arbitrary real-looking case as
+  `provider_unavailable` with `lob_test_fixture_required`.
+- No production resources were created, no provider secrets were changed, no
+  live Lob sends were enabled, no worker loop was started, no production
+  payment settings were changed, and no backfill `--apply` was run.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
