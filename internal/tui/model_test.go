@@ -967,6 +967,52 @@ func TestWriteWelcomeShowsSenderProfileInsteadOfAccountStatus(t *testing.T) {
 	}
 }
 
+func TestLaunchHydratesSenderProfileOnWelcome(t *testing.T) {
+	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	addressValidation := app.NewAddressValidationService(store, provider)
+	returnAddresses := app.NewReturnAddressService(store, addressValidation)
+	if _, err := returnAddresses.SaveReturnAddress(context.Background(), user.ID, app.ReturnAddressInput{
+		Name:         "QA Sender",
+		Address:      "deliverable\nTest, CA 11111",
+		Country:      "US",
+		ReceiptEmail: "qa-launch@example.test",
+	}); err != nil {
+		t.Fatalf("save return address: %v", err)
+	}
+	checked, err := returnAddresses.ValidateReturnAddressForReview(context.Background(), user.ID)
+	if err != nil {
+		t.Fatalf("check return address: %v", err)
+	}
+	if _, err := returnAddresses.ApproveReturnAddressValidationForReview(context.Background(), user.ID, checked.Validation.ValidationID); err != nil {
+		t.Fatalf("approve return address: %v", err)
+	}
+	provider.calls = 0
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithAddressValidationService(addressValidation),
+		WithReturnAddressService(returnAddresses),
+	)
+	m.showSplash = true
+
+	updateForTest(t, m, launchReadyMsg{})
+	if provider.calls != 0 {
+		t.Fatalf("launch hydration should not call provider, calls=%d", provider.calls)
+	}
+	view := m.View()
+	for _, want := range []string{"name:", "QA Sender", "return address:", "ready", "receipt:", "qa-launch@example.test"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("welcome did not hydrate sender profile %q: %q", want, view)
+		}
+	}
+}
+
 func TestWriteSenderPromotesMissingReturnAddressProfile(t *testing.T) {
 	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
 	store := memory.NewStore()
