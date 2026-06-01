@@ -76,7 +76,9 @@ contacts persist across reconnects.
 
 ## Save Recipient
 
-1. Press `w`, enter a recipient name and full mailing address.
+1. Press `w`, enter a recipient name and fill the structured address fields:
+   street 1, optional street 2, city, state, and ZIP. Country should stay hidden
+   and default to `US`.
 2. While still in recipient compose, press `ctrl+s`.
 3. Expect the saved-recipient panel to show a saved status for that recipient.
 4. Press `ctrl+s` again without changing the recipient.
@@ -90,10 +92,39 @@ contacts persist across reconnects.
 12. Expect the saved-recipient panel title/row marker and footer to show that
     the picker is focused.
 13. Press `enter` on the selected saved recipient.
-14. Expect name and address to populate cleanly.
-15. Repeat with focus on the recipient address field: right arrow should enter
-    the saved-recipient picker, and left arrow or `esc` should return to the
-    address field without applying a recipient.
+14. Expect name and address fields to populate cleanly, with focus on the ZIP
+    field so `tab` can check/reuse the saved address and continue.
+15. Repeat with focus on any recipient address field: right arrow should enter
+    the saved-recipient picker, and left arrow or `esc` should return to that
+    same address field without applying a recipient.
+
+## Structured Address Entry
+
+1. Start Write and continue to `write / sender`.
+2. If the sender profile is missing, expect a compact terminal form with
+   `name`, `street 1`, `street 2 optional`, `city`, `state`, `ZIP`, and
+   `receipt email`. Do not expect a multiline address blob.
+3. Press `tab` with an empty sender name.
+4. Expect focus to stay on `name` with clear missing-field copy.
+5. Fill the sender name, then press `tab` through street 1, optional street 2,
+   city, state, ZIP, and receipt email.
+6. Leave a required field empty and press `tab`.
+7. Expect focus to stay on that exact field. `street 2` is the only optional
+   address field.
+8. Complete the sender return address and press `tab` from receipt email.
+9. Expect the app to check/reuse the return-address validation and continue
+   only when safe.
+10. In `write / recipient`, repeat the same field flow: name, street 1,
+    optional street 2, city, state, ZIP.
+11. Press printable shortcut-looking letters such as `a`, `c`, `e`, `l`, `r`,
+    or `w` while a structured field is focused.
+12. Expect those letters to type into the field, not trigger navigation.
+13. Press `tab` from ZIP once all required recipient fields are present.
+14. Expect the app to check/reuse recipient validation and continue to the
+    letter body only when safe.
+15. In Preview, expect the selected sender/recipient address to render in
+    normal letter format:
+    street line, optional unit line, then `City, ST ZIP`.
 
 ## Address Book Reuse
 
@@ -117,41 +148,43 @@ contacts persist across reconnects.
 ## Saved Recipient Address Checks
 
 1. Use a saved recipient in Write.
-2. Press `tab` from the recipient address field.
-3. Expect the app to reuse an existing checked saved-recipient address without a
+2. Expect the saved recipient to fill the structured recipient fields.
+3. Press `tab` from the recipient ZIP field.
+4. Expect the app to reuse an existing checked saved-recipient address without a
    provider call, or run one address check if no reusable metadata exists.
-4. If a suggested address appears, expect to stay on `write / recipient` with
+5. If a suggested address appears, expect to stay on `write / recipient` with
    `enter use suggested` and `e edit`; press `enter` only when the suggested
    address is the intended mailing address.
-5. If the address is undeliverable or unavailable, expect to stay on
-   `write / recipient` with the address field still editable. Type a correction
-   immediately; do not expect to press `e` first. If retry is available, expect
-   `ctrl+r retry` because printable `r` must still type into the address.
-6. Expect the checked address to continue to the letter body, then Preview
+6. If the address is undeliverable or unavailable, expect to stay on
+   `write / recipient` with the relevant structured address field still
+   editable. Type a correction immediately; do not expect to press `e` first.
+   If retry is available, expect `ctrl+r retry` because printable `r` must
+   still type into the address.
+7. Expect the checked address to continue to the letter body, then Preview
    should show `Address check: address checked`.
-7. Return to Account or the saved-recipient picker.
-8. Expect the saved recipient metadata to show `address check: checked` when the
+8. Return to Account or the saved-recipient picker.
+9. Expect the saved recipient metadata to show `address check: checked` when the
    approved address still matches the recipient; do not expect a second inline
    `checked` suffix on the address line.
-9. Start a new letter and use the same saved recipient.
-10. Expect `tab` from the recipient address field to reuse the checked state
+10. Start a new letter and use the same saved recipient.
+11. Expect `tab` from recipient ZIP to reuse the checked state
    without another provider call.
-11. Edit that saved recipient.
-12. Expect changed name/address data to lose the checked state until it is
+12. Edit that saved recipient.
+13. Expect changed name/address data to lose the checked state until it is
     checked again.
 
 ## Edit Recipient
 
 1. Press `a`, open `address book`, and select a saved recipient.
 2. Press `e`.
-3. Expect Write recipient compose to open with the selected name/address filled
-   and footer copy showing `ctrl+s update recipient`.
+3. Expect Write recipient compose to open with the selected name and structured
+   address fields filled, with footer copy showing `ctrl+s update recipient`.
 4. Change the name and press `enter`.
 5. Expect focus to stay on the name field without reverting the changed name to
    the saved value.
 6. Press `tab`.
-7. Expect focus to move to the address field.
-8. Change the address if needed.
+7. Expect focus to move to street 1.
+8. Change any structured address field if needed.
 9. Press `ctrl+s`.
 10. Expect an `Updated ...` status.
 11. Return to Account and confirm the address book shows one updated row, not a
@@ -202,10 +235,10 @@ contract yet. The required backend contract is:
 9. Go to the recipient name field and press `enter`.
 10. Expect focus to stay on the name field. Press `ctrl+n`.
 11. Expect focus to still stay on the name field. Press `tab`.
-12. Expect focus to move to recipient address. In the multiline address field,
-    `enter` inserts a newline and `tab` checks/reuses the address before moving
-    to the letter body when safe.
-13. Press `ctrl+n` in the address field.
+12. Expect focus to move to recipient street 1. `tab` moves through street 1,
+    optional street 2, city, state, and ZIP; `enter` should not progress the
+    flow or insert a newline in these single-line fields.
+13. Press `ctrl+n` in any recipient address field.
 14. Expect focus to stay on the address field. Press `tab`.
 15. For an undeliverable or provider-unavailable result, expect the address
     field to remain editable. Type normally and confirm printable action keys
@@ -235,7 +268,8 @@ contract yet. The required backend contract is:
 3. Press `enter`.
 4. Expect `write / sender` to show only the current step, not the full future
    Write flow.
-5. Enter sender name, return address, and optional receipt email.
+5. Enter sender name, structured return-address fields, and optional receipt
+   email.
 6. Expect the sender profile panel to say there is one saved sender profile for
    outgoing mail, and that saving defaults is separate from checking the return
    address.
