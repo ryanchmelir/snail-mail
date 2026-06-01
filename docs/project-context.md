@@ -1613,21 +1613,32 @@ false promises:
 
 Continue with the worktree operating model: one physical worktree per
 workstream, this repository path as the principal/integration worktree, and
-explicit handoffs before merging. The short checkout URL is now the cleanest
-bridge between TUI polish, the future website, and Stripe reliability.
+explicit handoffs before merging. The current objective is not another feature
+wave; it is closing the production trust gaps before public launch.
 
 Current downstream role split:
 
-- Web Checkout Bridge Engineer: owns `CheckoutLink`, `/pay/{token}`, short
-  checkout URL read models, checkout orchestration, and branded payment return
-  pages.
-- Fulfillment Platform Engineer: next owns TUI/service integration, address
-  validation sequencing, retry/recovery semantics, and controlled Lob
-  test-mode smoke testing.
-- Address & Deliverability Engineer: owns the provider-independent address
-  validation boundary, fake validator, Lob Address Verification adapter,
-  persisted validation snapshots, and the app contract that will block payment
-  or fulfillment on unresolved addresses.
+- Web Checkout Bridge Engineer: owns `/pay/{token}`, Stripe checkout
+  presentation, order-attempt payment reads, retry behavior, return pages, and
+  production checkout proof.
+- Fulfillment Platform Engineer: owns queue/submission idempotency, worker
+  lease/retry safety, `submission_unknown` recovery, Lob test/live preflight,
+  and provider inspection/admin evidence.
+- Address & Deliverability Engineer: owns structured-address validation,
+  provider evidence, approval/reuse semantics, usage/cost evidence, and the
+  real Postgres contract when an approved test target exists.
+- TUI/UX Engineer: owns terminal composition, structured address entry,
+  reconnect/payment-resume UX, default terminal sizing, and app-service-backed
+  status surfaces.
+- Platform Engineer: owns staging/production Fly topology, deploy evidence,
+  DNS/certs, backups/restore drills, log export, uptime checks, provider
+  webhook configuration, and secret posture.
+- Public Web Engineer: owns final public-site copy and route-safe public
+  pages, not checkout/payment/fulfillment truth.
+- Launch Operations / Trust and Policy is a needed non-feature ownership lane:
+  support mailbox/workflow, refund/cancel policy, abuse/high-risk-mail policy,
+  privacy/terms, retention/deletion posture, incident runbooks, and owner
+  dashboard access.
 - Future work must use separate branches and worktrees: see
   `docs/worktree-operating-model.md`.
 

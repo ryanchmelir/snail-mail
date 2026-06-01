@@ -257,16 +257,20 @@ at once. That is fine for a demo and dangerous for production.
   emotional texture.
 - The flow now has an account-level return address model, but return-mail
   handling policy and support operations still need launch decisions.
-- The preview is generated from the render artifact, but it is not yet a
-  full small-terminal overflow experience.
-- Missing fields can still advance to preview for editing feedback; field-level
-  validation and correction flows are incomplete.
-- Address input is still freeform in the TUI. The preview path can validate and
-  approve the current recipient address, and Account settings can validate and
-  approve the return address, but autocomplete and field-level correction are
-  still missing.
-- There are no contacts, drafts, sent archive, templates, receipts, or status
-  timelines.
+- The preview is generated from the render artifact, but it is not yet a full
+  small-terminal overflow experience.
+- Address input now uses structured USPS/Lob fields as the primary app/TUI
+  boundary. The remaining address risk is launch evidence: a fresh release
+  candidate must prove both recipient and return-address validation use Lob
+  evidence through structured fields and do not fall back to free-text parsing
+  or fake-provider leftovers.
+- Contacts, saved recipients, account return addresses, drafts, order/payment
+  attempts, and fulfillment submissions now exist. Public-launch support still
+  needs a trustworthy "what happened to this letter?" operator path, visible
+  lifecycle/timeline language, and support policy.
+- Receipt email is captured on mail orders and sender profiles, but receipt
+  delivery and user-visible receipt policy are not yet a complete product
+  promise.
 - There is no recovery path for disconnects, terminal resize issues, accidental
   exits, or abandoned payment.
 
@@ -295,8 +299,9 @@ Resolved so far:
 
 Still open:
 
-- The TUI now shows hosted Checkout URLs, but it still needs a polished
-  "waiting for payment" and resume experience.
+- The TUI now shows first-party checkout links and paid states, but it still
+  needs launch-grade reconnect, resume, abandoned-payment, and small-terminal
+  QA evidence.
 - The body preview now budgets lines for short terminals, but it is not a full
   scrollable viewport.
 - Identity now has durable storage primitives and optional access-code enforcement,
@@ -309,25 +314,33 @@ Still open:
   can enforce one-time access codes when operators need it. There is no account
   linking, key rotation, or recovery UI yet.
 - Storage interfaces, in-memory storage, and configurable Postgres storage now
-  exist, but production backup/restore, retention, and migration operations are
-  not designed yet.
+  exist. Production backup/restore and migration ownership are planned, but
+  production restore evidence has not been recorded.
 - Lifecycle state transitions exist in the domain package, but are not yet
   persisted or enforced across workers/jobs.
-- No job queue for fulfillment.
+- Fulfillment submission storage, worker leasing, retry fields, and admin
+  inspection exist. Live launch still needs exact-release proof that duplicate
+  submissions cannot be created, `submission_unknown` is recovery-first, and
+  the first live worker pass is one-shot and operator-watched.
 - Rendered artifact storage exists in memory/Postgres, but production object
   storage, encryption, retention, and artifact deletion policy are not designed
   yet. The current deterministic PDF renderer is intentionally small and still
   needs provider-readiness checks before it can be treated as fulfillment-grade.
-- No external fulfillment abstraction.
+- Lob test-mode fulfillment has been proven with a dashboard-visible test
+  letter. Live fulfillment is still blocked on production Lob account/webhook
+  review, exact-release live-send preflight, central log retention, and
+  explicit principal/product approval.
 - Pricing, fake payment, Stripe hosted Checkout creation, Stripe PaymentIntent
   creation primitives, and Stripe webhook ingestion exist. Payment completion
   reconciliation UX is not polished yet.
 - Payment creation has idempotency keys; final send still needs idempotency.
 - No encryption strategy for addresses, letter bodies, or rendered artifacts.
-- No retention/deletion policy.
-- No rate limiting, abuse prevention, or account holds.
+- No finalized retention/deletion policy.
+- No finalized public abuse, spam, high-risk-mail, or account-hold policy.
 - No audit log for sensitive operations.
-- No structured logs, metrics, traces, or operational dashboards.
+- Staging run records and admin commands exist, but production log export,
+  uptime checks, owner dashboards, and launch incident surfaces are not yet in
+  place.
 - Focused TUI, app, domain, storage, Postgres contract, render, fake payment,
   Stripe provider, and webhook endpoint tests exist; no fulfillment, worker, or
   full end-to-end provider tests yet.
@@ -707,6 +720,57 @@ Do not charge real users until these are true:
 - Support can answer "what happened to this letter?" from events.
 - There is a clear refund/cancel policy.
 - There is a kill switch to pause all fulfillment.
+
+### Remaining Public Launch Gaps
+
+As of 2026-06-01, the happy path has been proven in staging with real provider
+test credentials, but public launch is still blocked by production trust and
+operations work:
+
+- Production environment: provision and prove the production Fly app, Managed
+  Postgres cluster, DNS, HTTPS certificates, raw SSH/TCP ingress, production
+  backups, and restore drill. Production must start behind invite/operator
+  control until the private proof passes.
+- Payment: decide the Stripe production launch mode, configure the matching
+  webhook endpoint, keep hosted Checkout card data inside Stripe, and rerun the
+  exact release candidate proof through first-party `/pay` routes with
+  `Cache-Control: no-store`.
+- Address validation: run a fresh release-candidate proof that structured
+  recipient and return-address inputs produce Lob-backed approvals and that
+  saved recipient/sender-profile reuse does not create duplicate provider
+  calls.
+- Fulfillment: complete exact-release live-send preflight, prove duplicate
+  submission prevention, keep `submission_unknown` provider-reconciliation
+  first, review Lob production account/webhooks/secrets, and record explicit
+  approval before any real physical mail is submitted.
+- Observability: export production logs to a central store, add HTTPS and SSH
+  uptime checks, verify routed fulfillment/payment alerts, and make queue lag,
+  provider failures, webhook failures, and payment failures inspectable by
+  owners.
+- Admin and support: support must be able to answer "what happened to this
+  letter?" from redacted order/payment/artifact/fulfillment/admin evidence
+  without exposing full letter content unnecessarily.
+- Policy: finalize support mailbox, refund/cancel policy, abuse/high-risk mail
+  policy, privacy/terms, and retention/deletion posture before broad access.
+- Product surfaces: final public-site copy, payment-return pages, TUI reconnect
+  and small-terminal behavior, and receipt-email semantics must not promise
+  more than the system delivers.
+
+Owner dashboards and external consoles required for launch operations:
+
+- Fly.io: production and staging apps, Machines, releases, logs, Managed
+  Postgres backups, IPs, certs, and secrets by name.
+- Stripe: Checkout Sessions, Payments, Webhook endpoints/events, branding,
+  payment-method settings, refunds, and disputes.
+- Lob: Address Verification logs, letter API logs, test/live letter records,
+  webhooks, billing, postage/account settings, and provider status.
+- DNS registrar for `stamps.sh`: apex/www/ssh records and certificate
+  validation records.
+- GitHub: reviewed release commit, tags, deployment evidence, and rollback
+  reference.
+- Central log sink: production API/SSHD/worker logs with agreed retention.
+- Uptime monitor: HTTPS `/healthz` and SSH TCP `23234`.
+- Support inbox/tool: `support@stamps.sh` or the owner-approved equivalent.
 
 ## 17. Strong Recommendations
 

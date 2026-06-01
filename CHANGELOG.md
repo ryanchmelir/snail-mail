@@ -52,6 +52,8 @@
   USPS-compatibility/rendering language.
 - Restricted hosted Stripe Checkout sessions to card payments for launch so
   Dashboard-enabled dynamic methods do not crowd a single-letter checkout.
+- Documented the remaining public-launch gaps, owner dashboard expectations,
+  and team-by-team launch sprint plan in existing product/worktree context docs.
 
 ## 2026-05-31
 
