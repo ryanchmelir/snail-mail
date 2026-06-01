@@ -832,6 +832,28 @@ Slice A18: Lob US Verification test-mode contract correction.
   fixture, and `provider_unavailable` with `lob_test_fixture_required` for an
   arbitrary real-looking address.
 
+Slice A19: structured address contract.
+
+- Added `domain.StructuredAddress` as the primary app/domain contract for
+  USPS/Lob addresses: street 1, optional street 2, city, state, postal code,
+  and country defaulting to `US`.
+- Added `docs/address-structured-contract.md` to document the contract,
+  persistence shape, validation boundary, approval/reuse semantics, and legacy
+  compatibility posture.
+- Contacts and account return addresses now persist structured fields alongside
+  the existing line-oriented address JSON. Legacy line-only records remain
+  readable and are not rewritten by the migration.
+- `app.AddressValidationInput`, `ContactInput`, and `ReturnAddressInput` accept
+  structured addresses. When valid structured fields are present, the app uses
+  the shared renderer to derive the mailing lines used for preview, payment
+  audit, approval fingerprints, checkout, and fulfillment.
+- The Lob US Verification adapter sends structured input directly through
+  `primary_line`, optional `secondary_line`, `city`, `state`, and `zip_code`.
+  The old line parser remains only as a legacy/free-text fallback.
+- Saved-recipient and return-address validation reuse still points at approval
+  evidence and selected-address fingerprints, so repeated review/reuse avoids
+  duplicate provider calls.
+
 Slice F-live-readiness-audit: recipient canonicalization review.
 
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against

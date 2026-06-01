@@ -83,11 +83,10 @@ func TestLobProviderVerifiesUSAddressWithAuthAndComponents(t *testing.T) {
 		BaseURL: server.URL,
 	})
 	result, err := provider.ValidateAddress(context.Background(), ValidationRequest{
-		UserID:  "user_1",
-		Purpose: domain.AddressValidationPurposeRecipient,
-		Name:    "Grace Hopper",
-		Address: domain.NewAddress("123 Main St\nApt 4\nArlington, VA 22201"),
-		Country: "US",
+		UserID:            "user_1",
+		Purpose:           domain.AddressValidationPurposeRecipient,
+		Name:              "Grace Hopper",
+		StructuredAddress: domain.NewStructuredAddress("123 Main St", "Apt 4", "Arlington", "VA", "22201", "US"),
 	})
 	if err != nil {
 		t.Fatalf("validate address: %v", err)
@@ -185,7 +184,7 @@ func TestLobProviderMapsDeliverabilityStatuses(t *testing.T) {
 func TestLobProviderUSVerificationTestModeRequestBodies(t *testing.T) {
 	tests := []struct {
 		name                   string
-		address                string
+		address                domain.StructuredAddress
 		responseDeliverability string
 		expectedBody           string
 		expectedStatus         domain.AddressValidationStatus
@@ -196,7 +195,7 @@ func TestLobProviderUSVerificationTestModeRequestBodies(t *testing.T) {
 	}{
 		{
 			name:                   "deliverable",
-			address:                "deliverable\nTest, FL 11111",
+			address:                domain.NewStructuredAddress("deliverable", "", "Test", "FL", "11111", "US"),
 			responseDeliverability: "deliverable",
 			expectedBody:           `{"primary_line":"deliverable","recipient":"Fixture Recipient","zip_code":"11111"}`,
 			expectedStatus:         domain.AddressValidationDeliverable,
@@ -207,7 +206,7 @@ func TestLobProviderUSVerificationTestModeRequestBodies(t *testing.T) {
 		},
 		{
 			name:                   "missing unit",
-			address:                "missing unit\nTest, FL 11111",
+			address:                domain.NewStructuredAddress("missing unit", "", "Test", "FL", "11111", "US"),
 			responseDeliverability: "deliverable_missing_unit",
 			expectedBody:           `{"primary_line":"missing unit","recipient":"Fixture Recipient","zip_code":"11111"}`,
 			expectedStatus:         domain.AddressValidationNeedsCorrection,
@@ -218,7 +217,7 @@ func TestLobProviderUSVerificationTestModeRequestBodies(t *testing.T) {
 		},
 		{
 			name:                   "incorrect unit",
-			address:                "incorrect unit\nTest, FL 11111",
+			address:                domain.NewStructuredAddress("incorrect unit", "", "Test", "FL", "11111", "US"),
 			responseDeliverability: "deliverable_incorrect_unit",
 			expectedBody:           `{"primary_line":"incorrect unit","recipient":"Fixture Recipient","zip_code":"11111"}`,
 			expectedStatus:         domain.AddressValidationNeedsCorrection,
@@ -229,7 +228,7 @@ func TestLobProviderUSVerificationTestModeRequestBodies(t *testing.T) {
 		},
 		{
 			name:                   "undeliverable block match",
-			address:                "undeliverable block match\nTest, FL 11111",
+			address:                domain.NewStructuredAddress("undeliverable block match", "", "Test", "FL", "11111", "US"),
 			responseDeliverability: "undeliverable",
 			expectedBody:           `{"primary_line":"undeliverable block match","recipient":"Fixture Recipient","zip_code":"11111"}`,
 			expectedStatus:         domain.AddressValidationUndeliverable,
@@ -240,7 +239,7 @@ func TestLobProviderUSVerificationTestModeRequestBodies(t *testing.T) {
 		},
 		{
 			name:                   "arbitrary real-looking test key address",
-			address:                "4218 Kings Ct.\nJacksonville, FL 32217",
+			address:                domain.NewStructuredAddress("4218 Kings Ct.", "", "Jacksonville", "FL", "32217", "US"),
 			responseDeliverability: "undeliverable",
 			expectedBody:           `{"city":"Jacksonville","primary_line":"4218 Kings Ct.","recipient":"Fixture Recipient","state":"FL","zip_code":"32217"}`,
 			expectedStatus:         domain.AddressValidationProviderUnavailable,
@@ -279,11 +278,10 @@ func TestLobProviderUSVerificationTestModeRequestBodies(t *testing.T) {
 
 			provider := NewLobProvider(LobConfig{APIKey: "test_lob_key", BaseURL: server.URL})
 			result, err := provider.ValidateAddress(context.Background(), ValidationRequest{
-				UserID:  "user_1",
-				Purpose: domain.AddressValidationPurposeRecipient,
-				Name:    "Fixture Recipient",
-				Address: domain.NewAddress(tt.address),
-				Country: "US",
+				UserID:            "user_1",
+				Purpose:           domain.AddressValidationPurposeRecipient,
+				Name:              "Fixture Recipient",
+				StructuredAddress: tt.address,
 			})
 			if err != nil {
 				t.Fatalf("validate address: %v", err)

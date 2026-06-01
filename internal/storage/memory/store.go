@@ -2552,6 +2552,15 @@ func normalizeAddressValidationApproval(approval *domain.AddressValidationApprov
 
 func normalizeContact(contact *domain.Contact) {
 	contact.Name = strings.TrimSpace(contact.Name)
+	contact.StructuredAddress = contact.StructuredAddress.Normalize()
+	if contact.StructuredAddress.ValidUS() {
+		rendered := contact.StructuredAddress.MailingAddress()
+		if contact.Address.Empty() || contact.Address.String() == rendered.String() {
+			contact.Address = rendered
+		} else {
+			contact.StructuredAddress = domain.StructuredAddress{}
+		}
+	}
 	contact.AddressValidationApprovalID = domain.AddressValidationApprovalID(strings.TrimSpace(string(contact.AddressValidationApprovalID)))
 	contact.AddressValidationID = domain.AddressValidationID(strings.TrimSpace(string(contact.AddressValidationID)))
 	contact.AddressValidationFingerprint = strings.TrimSpace(contact.AddressValidationFingerprint)
@@ -2565,12 +2574,22 @@ func normalizeReturnAddress(address *domain.ReturnAddress) {
 	address.Name = strings.TrimSpace(address.Name)
 	address.Country = strings.ToUpper(strings.TrimSpace(address.Country))
 	address.ReceiptEmail = strings.TrimSpace(address.ReceiptEmail)
-	address.AddressValidationApprovalID = domain.AddressValidationApprovalID(strings.TrimSpace(string(address.AddressValidationApprovalID)))
-	address.AddressValidationID = domain.AddressValidationID(strings.TrimSpace(string(address.AddressValidationID)))
-	address.AddressValidationFingerprint = strings.TrimSpace(address.AddressValidationFingerprint)
+	address.StructuredAddress = address.StructuredAddress.Normalize()
 	if address.Country == "" {
 		address.Country = "US"
 	}
+	if address.StructuredAddress.ValidUS() {
+		rendered := address.StructuredAddress.MailingAddress()
+		if address.Address.Empty() || address.Address.String() == rendered.String() {
+			address.Address = rendered
+			address.Country = address.StructuredAddress.Country
+		} else {
+			address.StructuredAddress = domain.StructuredAddress{}
+		}
+	}
+	address.AddressValidationApprovalID = domain.AddressValidationApprovalID(strings.TrimSpace(string(address.AddressValidationApprovalID)))
+	address.AddressValidationID = domain.AddressValidationID(strings.TrimSpace(string(address.AddressValidationID)))
+	address.AddressValidationFingerprint = strings.TrimSpace(address.AddressValidationFingerprint)
 }
 
 func cloneAddressValidation(validation domain.AddressValidation) domain.AddressValidation {

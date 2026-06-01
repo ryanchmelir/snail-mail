@@ -33,6 +33,10 @@ fixture first line with any normal-looking last line, such as the fixture value
 followed by `Test, FL 11111`. In both cases the Lob request is reduced to the
 fixture `primary_line` plus a five-digit `zip_code`.
 
+Structured fixture input follows the same rule: the fixture value must be in
+`street_1`, which the adapter sends as Lob `primary_line`; the app-provided
+city/state fields are intentionally omitted for fixture requests.
+
 Documented US Verification fixture values currently recognized by the adapter:
 
 - `commercial highrise`
@@ -52,8 +56,9 @@ Documented US Verification fixture values currently recognized by the adapter:
 
 ## Non-Fixture Payload Shape
 
-For ordinary parseable US addresses, including arbitrary real-looking addresses
-under a Lob test key, the adapter sends normal components:
+For ordinary structured US addresses, including arbitrary real-looking
+addresses under a Lob test key, the adapter sends normal components directly
+from the structured fields:
 
 - `primary_line`
 - optional `secondary_line`
@@ -62,8 +67,9 @@ under a Lob test key, the adapter sends normal components:
 - `zip_code`
 - `recipient`
 
-For unparseable non-fixture input, the adapter falls back to Lob's single-line
-`address` field.
+For legacy line-only records, the adapter may parse mailing lines into those
+components as a compatibility fallback. For unparseable non-fixture legacy
+input, the adapter falls back to Lob's single-line `address` field.
 
 A Lob `test_...` key response for an arbitrary non-fixture address must not be
 represented as real deliverability proof. The app maps that case to

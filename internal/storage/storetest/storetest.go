@@ -229,6 +229,57 @@ func Run(t *testing.T, factory Factory) {
 		}
 	})
 
+	t.Run("structured address fields", func(t *testing.T) {
+		store := factory(t)
+		ctx := context.Background()
+
+		user, err := store.CreateUser(ctx)
+		if err != nil {
+			t.Fatalf("create user: %v", err)
+		}
+
+		structured := domain.NewStructuredAddress("123 Main St", "Apt 4", "Arlington", "VA", "22201", "US")
+		contact, err := store.SaveContact(ctx, domain.NewStructuredContact(user.ID, "Grace Hopper", structured))
+		if err != nil {
+			t.Fatalf("save structured contact: %v", err)
+		}
+		gotContact, err := store.GetContact(ctx, contact.ID)
+		if err != nil {
+			t.Fatalf("get structured contact: %v", err)
+		}
+		if gotContact.StructuredAddress != structured {
+			t.Fatalf("structured contact address = %#v, want %#v", gotContact.StructuredAddress, structured)
+		}
+		if gotContact.Address.String() != "123 Main St\nApt 4\nArlington, VA 22201" {
+			t.Fatalf("structured contact mailing lines = %q", gotContact.Address.String())
+		}
+
+		legacy, err := store.SaveContact(ctx, domain.NewContact(user.ID, "Legacy Lines", domain.NewAddress("1 Legacy Way\nArlington, VA 22201")))
+		if err != nil {
+			t.Fatalf("save legacy contact: %v", err)
+		}
+		gotLegacy, err := store.GetContact(ctx, legacy.ID)
+		if err != nil {
+			t.Fatalf("get legacy contact: %v", err)
+		}
+		if gotLegacy.Address.String() != "1 Legacy Way\nArlington, VA 22201" || !gotLegacy.StructuredAddress.Empty() {
+			t.Fatalf("legacy contact corrupted during structured migration: %#v", gotLegacy)
+		}
+
+		returnAddress := domain.NewStructuredReturnAddress(user.ID, "Ada Lovelace", domain.NewStructuredAddress("2 Return Way", "", "New York", "NY", "10001", "US"))
+		returnAddress, err = store.SaveReturnAddress(ctx, returnAddress)
+		if err != nil {
+			t.Fatalf("save structured return address: %v", err)
+		}
+		gotReturnAddress, err := store.GetReturnAddress(ctx, user.ID)
+		if err != nil {
+			t.Fatalf("get structured return address: %v", err)
+		}
+		if gotReturnAddress.StructuredAddress.Street1 != "2 Return Way" || gotReturnAddress.Address.String() != "2 Return Way\nNew York, NY 10001" {
+			t.Fatalf("structured return address = %#v", gotReturnAddress)
+		}
+	})
+
 	t.Run("return address lifecycle", func(t *testing.T) {
 		store := factory(t)
 		ctx := context.Background()
