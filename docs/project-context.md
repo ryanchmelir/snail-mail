@@ -1234,6 +1234,25 @@ Slice P13: staging Lob address validation and Stripe Checkout branding.
   production untouched, and did not reuse the previous paid staging order for
   Fulfillment because it lacked an approved recipient validation snapshot.
 
+Slice P14: staging deploy/update for main commit e70bdae.
+
+- Preserved `docs/staging-main-e70bdae-deploy-2026-06-01.md`.
+- Deployed current `main` commit `e70bdae` to `snailmail-staging` after the
+  Address evidence classifier and Fulfillment `submit-lob-test` diagnostics
+  were merged.
+- Recorded Fly release version `19`, release ID
+  `vOjyazkKK28j5u9kKmoP7y1m`, and image
+  `registry.fly.io/snailmail-staging:deployment-01KT1M29JH3HTQZES6ZP0Q8EXH`.
+- Verified API health, Fly machine checks, `payment_read_model=order_attempt`,
+  `address_provider=lob`, `LOB_API_KEY_MODE=test`, `LOB_API_BASE_URL=unset`,
+  and the runtime fulfillment guardrails.
+- Confirmed the deployed admin binary advertises
+  `snailmail-admin fulfillment submissions submit-lob-test`, so Fulfillment's
+  next Lob test-mode diagnostics are present in staging.
+- No production resources were created, no provider secrets were changed, no
+  live Lob sends were enabled, no worker loop was started, and no backfill
+  `--apply` was run.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
