@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-06-01
+
+### Added
+
+- Added
+  `docs/fulfillment-lob-test-paid-order-submit-rerun-2026-06-01.md`,
+  preserving the staging release `v19` rerun for order
+  `order_de63af5c7f76bd89b0ff7821bccf143e`: the existing pending Lob
+  submission was explicitly submitted with a Lob test key, live sends remained
+  disabled, provider inspection found a dashboard-visible Lob test-mode letter,
+  and raw provider ids were redacted from shared evidence.
+
+### Changed
+
+- Updated the fulfillment live-send readiness checklist to mark the
+  exact-release Lob test-mode paid-order preflight green while keeping live
+  sends blocked on live-send preflight, production Lob review, central log
+  retention posture, and explicit principal/product approval.
+
 ## 2026-05-31
 
 ### Added

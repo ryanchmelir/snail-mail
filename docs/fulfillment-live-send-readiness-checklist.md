@@ -7,7 +7,7 @@ approval is recorded.
 
 ## Current Status
 
-As of 2026-05-30, live sends are not approved. The recipient-canonicalization
+As of 2026-06-01, live sends are not approved. The recipient-canonicalization
 readiness audit is recorded in
 `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against `main` at
 `41801ad`; this checklist is the current gate state after return-address UX
@@ -51,16 +51,19 @@ Known blockers:
 - The operator-safe queue boundary now targets one explicit paid, validated
   order and can create one pending Lob test-mode fulfillment submission while
   fulfillment, live sends, and worker loop remain disabled.
-- Lob test-mode paid-order preflight was attempted for staging order
+- Lob test-mode paid-order preflight was first attempted for staging order
   `order_de63af5c7f76bd89b0ff7821bccf143e`; queueing succeeded, but explicit
   Lob test submission failed with `invalid argument` before a provider id was
   stored, and Lob metadata inspection found no matching letter. See
   `docs/fulfillment-lob-test-paid-order-preflight-record-2026-05-31.md`.
-- Remaining blockers are exact-release preflight execution, exact-release
-  Lob test-mode paid-order preflight execution, exact-release payment/artifact
-  admin detail execution, production Lob account/webhook/secret review,
-  central log retention posture, and explicit principal/product approval for
-  real physical mail.
+- Lob test-mode paid-order submit was rerun after the diagnostic fix deployed
+  to staging release `v19`; the explicit submit succeeded for the existing
+  submission, provider inspection found a dashboard-visible Lob test-mode
+  letter, and live sends remained disabled. See
+  `docs/fulfillment-lob-test-paid-order-submit-rerun-2026-06-01.md`.
+- Remaining blockers are exact-release live-send preflight execution,
+  production Lob account/webhook/secret review, central log retention posture,
+  and explicit principal/product approval for real physical mail.
 - Principal/product approval for live mail has not been granted.
 
 ## Non-Negotiable Gates
@@ -114,9 +117,9 @@ checked off.
 
 - [x] Staging paid-state through Stripe webhooks is proven as a prerequisite for
   fulfillment preflight.
-- [ ] The submitted PDF artifact is exactly the artifact approved before
+- [x] The submitted PDF artifact is exactly the artifact approved before
   payment.
-- [ ] The payment attempt/order selected for fulfillment is paid and not
+- [x] The payment attempt/order selected for fulfillment is paid and not
   superseded, failed, canceled, or expired.
 - [ ] Retry checkout flows cannot accidentally create multiple active
   fulfillment submissions for the same letter.
@@ -126,7 +129,7 @@ checked off.
   Lob test-mode fulfillment submission from one explicit paid, validated order.
 - [x] Exactly one paid staging order is queued through the approved app-layer
   fulfillment boundary as a pending Lob test-mode submission.
-- [ ] Exact-release Lob test-mode paid-order preflight is executed after the
+- [x] Exact-release Lob test-mode paid-order preflight is executed after the
   target paid order, rendered artifact, and fulfillment submission are tied
   together by read-only admin evidence.
 
@@ -193,7 +196,7 @@ Run these before requesting final live-send approval:
 - [ ] `go vet ./...`
 - [ ] Lob test-mode fulfillment verification succeeds on the exact commit.
 - [ ] Address validation tests and smoke checks pass on the exact commit.
-- [ ] Lob test-mode paid-order queue and explicit `submit-lob-test` preflight
+- [x] Lob test-mode paid-order queue and explicit `submit-lob-test` preflight
   is green for one safe staging target row.
 - [ ] Admin list/detail/inspect-provider commands are verified in the target
   environment.

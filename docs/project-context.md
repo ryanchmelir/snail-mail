@@ -1462,9 +1462,13 @@ false promises:
   explicit pending Lob submission with a `test_...` key, redacts the Lob
   provider id in operator evidence, and prints a redacted failure-phase report
   before returning nonzero if submission stops before Lob request construction
-  or in a Lob response. The earlier fake-provider discovery records remain
-  historical context; the next staging proof is Lob test mode, not a
-  fake-provider worker pass.
+  or in a Lob response. The staging rerun recorded in
+  `docs/fulfillment-lob-test-paid-order-submit-rerun-2026-06-01.md` succeeded
+  on release `v19`: the existing pending Lob test-mode submission was
+  submitted, provider inspection found a dashboard-visible Lob test-mode
+  letter, and live sends remained disabled. The earlier fake-provider discovery
+  records remain historical context; Lob test mode is the provider-real staging
+  proof path before any live-send approval.
 - Web Checkout staging proof on Fly release v16 confirmed fresh SSH/TUI Stripe
   Checkout payment, webhook convergence, branded `/pay/<token>/success`
   `no-store`, and post-paid `/pay/<token>` non-redirect behavior. The same
