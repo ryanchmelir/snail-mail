@@ -80,6 +80,8 @@ func runAddressAdmin(ctx context.Context, args []string, stdout io.Writer, stder
 		return runAddressValidationUsage(ctx, args[2:], stdout, stderr, openStore)
 	case "lob-test-fixtures":
 		return runAddressValidationLobTestFixtures(ctx, args[2:], stdout, stderr, openStore)
+	case "structured-lob-proof":
+		return runAddressValidationStructuredLobProof(ctx, args[2:], stdout, stderr, openStore)
 	default:
 		writeAddressValidationsUsage(stderr)
 		return fmt.Errorf("unknown address validations command %q", args[1])
@@ -1009,6 +1011,7 @@ func writeAdminUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage:")
 	fmt.Fprintln(w, "  snailmail-admin address validations usage [flags]")
 	fmt.Fprintln(w, "  snailmail-admin address validations lob-test-fixtures --confirm-lob-test-mode")
+	fmt.Fprintln(w, "  snailmail-admin address validations structured-lob-proof --confirm-lob-test-mode")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment <unknown|submissions|lob|queue> ...")
 	fmt.Fprintln(w, "  snailmail-admin payments orders detail [--order-id ID|--submission-id ID]")
 	fmt.Fprintln(w, "  snailmail-admin payments order-attempts backfill [--dry-run|--apply] [--limit N]")
@@ -1019,6 +1022,7 @@ func writeAddressUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage:")
 	fmt.Fprintln(w, "  snailmail-admin address validations usage [flags]")
 	fmt.Fprintln(w, "  snailmail-admin address validations lob-test-fixtures --confirm-lob-test-mode")
+	fmt.Fprintln(w, "  snailmail-admin address validations structured-lob-proof --confirm-lob-test-mode")
 }
 
 func writeAddressValidationsUsage(w io.Writer) {
@@ -1027,6 +1031,8 @@ func writeAddressValidationsUsage(w io.Writer) {
 	fmt.Fprintln(w, "reports aggregate persisted validation snapshots only; it does not call an address provider")
 	fmt.Fprintln(w, "  snailmail-admin address validations lob-test-fixtures --confirm-lob-test-mode")
 	fmt.Fprintln(w, "calls Lob test mode with documented US Verification fixture values and prints redacted outcome evidence")
+	fmt.Fprintln(w, "  snailmail-admin address validations structured-lob-proof --confirm-lob-test-mode")
+	fmt.Fprintln(w, "calls Lob test mode through structured app inputs and verifies saved-recipient/sender-profile reuse without printing addresses")
 }
 
 func writeFulfillmentUsage(w io.Writer) {

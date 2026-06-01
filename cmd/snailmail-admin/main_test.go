@@ -406,6 +406,92 @@ func TestAdminAddressValidationLobTestFixturesReportsRedactedOutcomes(t *testing
 	}
 }
 
+func TestAdminStructuredLobProofUsesStructuredInputsAndReuse(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	var seen []map[string]string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode payload: %v", err)
+		}
+		seen = append(seen, payload)
+		deliverability := "deliverable"
+		switch payload["primary_line"] {
+		case "deliverable":
+			deliverability = "deliverable"
+		case "missing unit":
+			deliverability = "deliverable_missing_unit"
+		default:
+			t.Fatalf("unexpected payload = %#v", payload)
+		}
+		if payload["zip_code"] != "11111" || payload["city"] != "" || payload["state"] != "" || payload["address"] != "" {
+			t.Fatalf("structured fixture payload = %#v, want fixture primary_line plus zip only", payload)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"id":"us_ver_lob_structured_proof",
+			"recipient":"LOB STRUCTURED",
+			"primary_line":"LOB STRUCTURED",
+			"last_line":"TEST FL 11111",
+			"valid_address":true,
+			"deliverability":` + strconvQuote(deliverability) + `,
+			"components":{},
+			"deliverability_analysis":{},
+			"lob_confidence_score":{},
+			"object":"us_verification"
+		}`))
+	}))
+	defer server.Close()
+	t.Setenv("SNAILMAIL_ADDRESS_VALIDATION_PROVIDER", "lob")
+	t.Setenv("LOB_API_KEY", "test_lob_key")
+	t.Setenv("LOB_API_BASE_URL", server.URL)
+
+	var out bytes.Buffer
+	err := runAdmin(ctx, []string{
+		"address", "validations", "structured-lob-proof",
+		"--confirm-lob-test-mode",
+	}, &out, ioDiscard(), testStoreOpener(store))
+	if err != nil {
+		t.Fatalf("run structured lob proof: %v", err)
+	}
+	if len(seen) != 2 {
+		t.Fatalf("Lob request count = %d, want exactly 2", len(seen))
+	}
+	text := out.String()
+	for _, want := range []string{
+		"structured_lob_validation_proof=true",
+		"address_provider: lob",
+		"lob_api_key_mode: test",
+		"usage_delta_lob_requests: 2",
+		"usage_delta_recipient_requests: 1",
+		"usage_delta_return_requests: 1",
+		"case=structured_recipient",
+		"purpose=recipient",
+		"input=structured",
+		"provider=lob",
+		"provider_mode=test",
+		"provider_fixture=true",
+		"status=deliverable",
+		"decision=auto_continue",
+		"case=structured_return_address",
+		"purpose=return",
+		"status=needs_correction",
+		"decision=needs_user_choice",
+		"reuse_created_snapshots=0",
+		"passed: true",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("structured lob proof output = %q, missing %q", text, want)
+		}
+	}
+	for _, leaked := range []string{"11111", "Test, FL", "Structured Recipient", "Structured Sender"} {
+		if strings.Contains(text, leaked) {
+			t.Fatalf("structured lob proof leaked address/name text %q: %q", leaked, text)
+		}
+	}
+}
+
 func TestAdminFulfillmentSubmissionsReleaseRetryExhausted(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()

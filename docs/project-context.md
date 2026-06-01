@@ -854,6 +854,27 @@ Slice A19: structured address contract.
   evidence and selected-address fingerprints, so repeated review/reuse avoids
   duplicate provider calls.
 
+Slice A20: structured Lob validation production-readiness proof.
+
+- Added `snailmail-admin address validations structured-lob-proof
+  --confirm-lob-test-mode` to exercise one structured recipient validation and
+  one structured return-address validation through app services and the
+  configured Lob provider.
+- The command records redacted provider mode, fixture flag, status/decision,
+  usage deltas, and saved-recipient/sender-profile reuse snapshot deltas. It
+  prints no names, address lines, provider bodies, secrets, or IDs beyond local
+  validation/approval presence.
+- Added `docs/structured-lob-validation-production-readiness-proof-2026-06-01.md`
+  with the exact staging command, expected pass shape, local verification,
+  current staging blocker, baseline Lob usage count, and pending real Postgres
+  contract route.
+- Current staging was reachable, but the deployed admin binary did not yet
+  include `structured-lob-proof`; the attempted command returned
+  `unknown address validations command "structured-lob-proof"`, so fresh
+  staging proof must run after deploying this slice.
+- The June 1 UTC staging usage baseline at `2026-06-01T18:13:10Z` reported
+  23 Lob validation snapshots, 2 approved snapshots, and no address text.
+
 Slice F-live-readiness-audit: recipient canonicalization review.
 
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against
