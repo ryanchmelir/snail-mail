@@ -1441,7 +1441,16 @@ false promises:
   focus on the exact field, and validation runs only after required fields are
   present. The TUI still composes these fields into the normal letter-format
   address string before calling app services; it does not classify provider
-  evidence or bypass the app address decision boundary.
+  evidence or bypass the app address decision boundary. The compact labels and
+  input widths are tuned for a default macOS Terminal-sized window so first-send
+  sender/recipient fields remain visible at roughly 80x24.
+- First-send recovery: saving the sender profile from `write / sender` uses the
+  visible receipt email field together with sender name and return address, and
+  does not run address validation. `tab` from the receipt field calls the app
+  return-address continue/reuse/check boundary and advances only when safe.
+  Reconnecting can resume open payment attempts through the payment read model;
+  visible draft resume/discard is still intentionally absent until the app
+  exposes a draft recovery read model.
 - Account dashboard: the account tab now uses a single-active-focus model. A
   left Account menu selects overview, address book, recent mail, access, and
   settings; the content area renders only the selected section. `enter`/right

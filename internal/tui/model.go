@@ -352,7 +352,7 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 	returnAddr.KeyMap.InsertNewline.SetEnabled(true)
 
 	returnStreet1 := inp("1 Return Way")
-	returnStreet2 := inp("apt, suite, etc.")
+	returnStreet2 := inp("apt/suite")
 	returnCity := inp("New York")
 	returnState := inp("NY")
 	returnState.CharLimit = 2
@@ -360,7 +360,7 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 	returnZip.CharLimit = 10
 
 	recipientStreet1 := inp("123 Main St")
-	recipientStreet2 := inp("apt, suite, etc.")
+	recipientStreet2 := inp("apt/suite")
 	recipientCity := inp("Arlington")
 	recipientState := inp("VA")
 	recipientState.CharLimit = 2
@@ -894,7 +894,7 @@ func (m *Model) senderActions() []tuiAction {
 			}),
 		)
 	}
-	if senderReturnAddressField(m.senderField) {
+	if senderReturnAddressField(m.senderField) || m.senderField == senderFieldReceipt {
 		if m.returnAddressComplete() {
 			actions = append(actions, action("ctrl+s save profile", []string{"ctrl+s"}, func(m *Model, _ string) tea.Cmd {
 				m.returnAddressStatus = "saving sender profile"
@@ -2411,13 +2411,13 @@ func (m *Model) compactInputView(label, control string, focused bool) string {
 		marker = "› "
 		labelStyle = labelStyle.Foreground(tuiAccent).Bold(true)
 	}
-	return marker + labelStyle.Width(18).Render(label) + " " + control
+	return marker + labelStyle.Width(13).Render(label) + " " + control
 }
 
 func (m *Model) senderReturnAddressFormLines() []string {
 	return []string{
 		m.compactInputView("street 1", m.returnStreet1.View(), m.senderField == senderFieldReturnAddress && !m.returnAddressDecisionActive()),
-		m.compactInputView("street 2 optional", m.returnStreet2.View(), m.senderField == senderFieldReturnStreet2 && !m.returnAddressDecisionActive()),
+		m.compactInputView("street 2 opt", m.returnStreet2.View(), m.senderField == senderFieldReturnStreet2 && !m.returnAddressDecisionActive()),
 		m.compactInputView("city", m.returnCity.View(), m.senderField == senderFieldReturnCity && !m.returnAddressDecisionActive()),
 		m.compactInputView("state", m.returnState.View(), m.senderField == senderFieldReturnState && !m.returnAddressDecisionActive()),
 		m.compactInputView("ZIP", m.returnZip.View(), m.senderField == senderFieldReturnZip && !m.returnAddressDecisionActive()),
@@ -2427,7 +2427,7 @@ func (m *Model) senderReturnAddressFormLines() []string {
 func (m *Model) recipientAddressFormLines() []string {
 	return []string{
 		m.compactInputView("street 1", m.recipientStreet1.View(), m.recipientField == recipientFieldAddress && !m.recipientAddressDecisionActive()),
-		m.compactInputView("street 2 optional", m.recipientStreet2.View(), m.recipientField == recipientFieldStreet2 && !m.recipientAddressDecisionActive()),
+		m.compactInputView("street 2 opt", m.recipientStreet2.View(), m.recipientField == recipientFieldStreet2 && !m.recipientAddressDecisionActive()),
 		m.compactInputView("city", m.recipientCity.View(), m.recipientField == recipientFieldCity && !m.recipientAddressDecisionActive()),
 		m.compactInputView("state", m.recipientState.View(), m.recipientField == recipientFieldState && !m.recipientAddressDecisionActive()),
 		m.compactInputView("ZIP", m.recipientZip.View(), m.recipientField == recipientFieldZip && !m.recipientAddressDecisionActive()),
@@ -2437,7 +2437,7 @@ func (m *Model) recipientAddressFormLines() []string {
 func (m *Model) accountReturnAddressFormLines() []string {
 	return []string{
 		m.compactInputView("street 1", m.returnStreet1.View(), m.returnField == returnAddressFieldAddress),
-		m.compactInputView("street 2 optional", m.returnStreet2.View(), m.returnField == returnAddressFieldStreet2),
+		m.compactInputView("street 2 opt", m.returnStreet2.View(), m.returnField == returnAddressFieldStreet2),
 		m.compactInputView("city", m.returnCity.View(), m.returnField == returnAddressFieldCity),
 		m.compactInputView("state", m.returnState.View(), m.returnField == returnAddressFieldState),
 		m.compactInputView("ZIP", m.returnZip.View(), m.returnField == returnAddressFieldZip),
@@ -3590,17 +3590,20 @@ func (m *Model) currentReturnAddressInput() (app.ReturnAddressInput, bool) {
 	if m.returnAddressService == nil || m.userID == "" || !m.returnAddressComplete() {
 		return app.ReturnAddressInput{}, false
 	}
-	receiptEmail := m.returnReceiptEmail.Value()
-	if m.step == stepFrom {
-		receiptEmail = m.receiptEmail.Value()
-	}
 	return app.ReturnAddressInput{
 		Name:              m.returnAddressNameValue(),
 		Address:           strings.TrimSpace(m.returnAddressString()),
 		StructuredAddress: m.returnStructuredAddress(),
 		Country:           "US",
-		ReceiptEmail:      receiptEmail,
+		ReceiptEmail:      m.returnAddressReceiptValue(),
 	}, true
+}
+
+func (m *Model) returnAddressReceiptValue() string {
+	if m.step == stepFrom {
+		return m.receiptEmail.Value()
+	}
+	return m.returnReceiptEmail.Value()
 }
 
 func (m *Model) returnValidationSummaryLines() []string {
@@ -5825,21 +5828,22 @@ func (m *Model) resize() {
 	}
 
 	inputWidth := clamp(m.panelWidth()-4, 14, 48)
-	m.fromName.Width = inputWidth
-	m.receiptEmail.Width = inputWidth
-	m.returnName.Width = inputWidth
-	m.returnReceiptEmail.Width = inputWidth
+	compactWidth := clamp(m.panelWidth()-16, 10, 32)
+	m.fromName.Width = compactWidth
+	m.receiptEmail.Width = compactWidth
+	m.returnName.Width = compactWidth
+	m.returnReceiptEmail.Width = compactWidth
 	m.returnAddr.SetWidth(inputWidth)
-	m.returnStreet1.Width = inputWidth
-	m.returnStreet2.Width = inputWidth
-	m.returnCity.Width = inputWidth
+	m.returnStreet1.Width = compactWidth
+	m.returnStreet2.Width = compactWidth
+	m.returnCity.Width = compactWidth
 	m.returnState.Width = 4
 	m.returnZip.Width = 10
-	m.toName.Width = inputWidth
+	m.toName.Width = compactWidth
 	m.address.SetWidth(inputWidth)
-	m.recipientStreet1.Width = inputWidth
-	m.recipientStreet2.Width = inputWidth
-	m.recipientCity.Width = inputWidth
+	m.recipientStreet1.Width = compactWidth
+	m.recipientStreet2.Width = compactWidth
+	m.recipientCity.Width = compactWidth
 	m.recipientState.Width = 4
 	m.recipientZip.Width = 10
 	m.body.SetWidth(clamp(m.appWidth()-4, 24, 92))

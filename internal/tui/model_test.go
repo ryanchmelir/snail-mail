@@ -285,7 +285,7 @@ func TestWritePlaceholdersAreClearlyExamples(t *testing.T) {
 	m.step = stepAddress
 	m.focusForStep()
 
-	if view := m.View(); !strings.Contains(view, "street 1") || !strings.Contains(view, "123 Main St") || !strings.Contains(view, "street 2 optional") {
+	if view := m.View(); !strings.Contains(view, "street 1") || !strings.Contains(view, "123 Main St") || !strings.Contains(view, "street 2 opt") {
 		t.Fatalf("recipient address form should show compact structured placeholders: %q", view)
 	}
 	updateForTest(t, m, runeKey('4'))
@@ -990,7 +990,7 @@ func TestWriteSenderPromotesMissingReturnAddressProfile(t *testing.T) {
 	if !strings.Contains(view, "write / sender") || strings.Contains(view, "write / sender / recipient") {
 		t.Fatalf("sender breadcrumb should show only current step: %q", view)
 	}
-	if !strings.Contains(view, "tab return address") || !strings.Contains(view, "return address not") || !strings.Contains(view, "Sender profile: saved sender; US return address.") || !strings.Contains(view, "street 1") || !strings.Contains(view, "street 2 optional") || !strings.Contains(view, "receipt email") {
+	if !strings.Contains(view, "tab return address") || !strings.Contains(view, "return address not") || !strings.Contains(view, "Sender profile: saved sender; US return address.") || !strings.Contains(view, "street 1") || !strings.Contains(view, "street 2 opt") || !strings.Contains(view, "receipt email") {
 		t.Fatalf("missing return address should be promoted in sender: %q", view)
 	}
 
@@ -1000,6 +1000,7 @@ func TestWriteSenderPromotesMissingReturnAddressProfile(t *testing.T) {
 		t.Fatalf("tab from sender name should focus return address, got %d", m.senderField)
 	}
 	m.setReturnAddressString("1 Return Way\nNew York, NY 10001")
+	m.focusSenderReceipt()
 	m.receiptEmail.SetValue("ada@example.test")
 
 	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyCtrlS))))
@@ -1017,11 +1018,9 @@ func TestWriteSenderPromotesMissingReturnAddressProfile(t *testing.T) {
 		t.Fatalf("saved sender profile should preserve structured address, got %#v", saved.StructuredAddress)
 	}
 
-	updateForTest(t, m, controlKey(tea.KeyTab))
-	if m.senderField != senderFieldReturnStreet2 {
-		t.Fatalf("tab from street 1 should focus optional street 2, got %d", m.senderField)
+	if status := m.statusText(); !strings.Contains(status, "ctrl+s save profile") {
+		t.Fatalf("receipt field should still expose save profile action: %q", status)
 	}
-	m.focusSenderReceipt()
 	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyTab))))
 	if provider.calls != 1 {
 		t.Fatalf("continuing sender profile should call provider once, calls=%d", provider.calls)
@@ -1041,6 +1040,92 @@ func TestWriteSenderPromotesMissingReturnAddressProfile(t *testing.T) {
 	}
 	if approved.ReceiptEmail != "ada@example.test" {
 		t.Fatalf("approval should preserve receipt email, got %q", approved.ReceiptEmail)
+	}
+}
+
+func TestLaunchPathTabsThroughStructuredAddressesWithDeliverableFixtures(t *testing.T) {
+	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	addressValidation := app.NewAddressValidationService(store, provider)
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithAddressValidationService(addressValidation),
+		WithReturnAddressService(app.NewReturnAddressService(store, addressValidation)),
+	)
+	updateForTest(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+
+	m.next()
+	m.fromName.SetValue("Ada Lovelace")
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.senderField != senderFieldReturnAddress {
+		t.Fatalf("sender name tab should focus street 1, got %d", m.senderField)
+	}
+	m.returnStreet1.SetValue("1 Return Way")
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.senderField != senderFieldReturnStreet2 {
+		t.Fatalf("sender street 1 tab should focus optional street 2, got %d", m.senderField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.senderField != senderFieldReturnCity {
+		t.Fatalf("sender street 2 tab should focus city, got %d", m.senderField)
+	}
+	m.returnCity.SetValue("New York")
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	m.returnState.SetValue("NY")
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	m.returnZip.SetValue("10001")
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.senderField != senderFieldReceipt {
+		t.Fatalf("sender ZIP tab should focus receipt email, got %d", m.senderField)
+	}
+	m.receiptEmail.SetValue("first-send@example.test")
+	cmd := updateForTest(t, m, controlKey(tea.KeyTab))
+	updateForTest(t, m, runCmdForTest(t, cmd))
+	if provider.calls != 1 {
+		t.Fatalf("sender return-address fixture calls = %d, want 1", provider.calls)
+	}
+	if m.step != stepTo || !m.returnAddressView.Ready {
+		t.Fatalf("deliverable sender fixture should continue to recipient, step=%v ready=%v", m.step, m.returnAddressView.Ready)
+	}
+	saved, err := store.GetReturnAddress(context.Background(), user.ID)
+	if err != nil {
+		t.Fatalf("get saved return address: %v", err)
+	}
+	if saved.ReceiptEmail != "first-send@example.test" {
+		t.Fatalf("visible sender receipt was not saved, got %q", saved.ReceiptEmail)
+	}
+
+	m.toName.SetValue("Grace Hopper")
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.recipientField != recipientFieldAddress {
+		t.Fatalf("recipient name tab should focus street 1, got %d", m.recipientField)
+	}
+	m.recipientStreet1.SetValue("123 Deliverable St")
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.recipientField != recipientFieldStreet2 {
+		t.Fatalf("recipient street 1 tab should focus optional street 2, got %d", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	m.recipientCity.SetValue("Arlington")
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	m.recipientState.SetValue("VA")
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	m.recipientZip.SetValue("22201")
+	cmd = updateForTest(t, m, controlKey(tea.KeyTab))
+	updateForTest(t, m, runCmdForTest(t, cmd))
+	if provider.calls != 2 {
+		t.Fatalf("recipient fixture calls = %d, want 2", provider.calls)
+	}
+	if m.step != stepBody || !m.recipientAddressValidationReady() {
+		t.Fatalf("deliverable recipient fixture should continue to body, step=%v ready=%v", m.step, m.recipientAddressValidationReady())
+	}
+	if view := m.View(); strings.Contains(view, "use suggested") || strings.Contains(view, "check address") {
+		t.Fatalf("deliverable launch path should not expose extra address actions: %q", view)
 	}
 }
 
@@ -1148,9 +1233,27 @@ func TestSenderReturnAddressVisibleAtDefaultTerminalSize(t *testing.T) {
 	m.next()
 
 	view := m.View()
-	for _, want := range []string{"write / sender", "return address", "street 1", "1 Return Way", "street 2 optional", "receipt email", "tab return address"} {
+	for _, want := range []string{"write / sender", "return address", "street 1", "1 Return Way", "street 2 opt", "receipt email", "tab return address"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("default-size sender view missing %q: %q", want, view)
+		}
+	}
+	m.focusSenderReceipt()
+	if view := m.View(); !strings.Contains(view, "› receipt email") {
+		t.Fatalf("default-size sender view should show focused receipt email: %q", view)
+	}
+}
+
+func TestRecipientAddressVisibleAtDefaultTerminalSize(t *testing.T) {
+	m := newTestModel()
+	updateForTest(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	m.step = stepTo
+	m.focusRecipientName()
+
+	view := m.View()
+	for _, want := range []string{"write / recipient", "mailing address", "street 1", "123 Main St", "street 2 opt", "city", "state", "ZIP"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("default-size recipient view missing %q: %q", want, view)
 		}
 	}
 }
