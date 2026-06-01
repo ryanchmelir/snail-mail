@@ -805,6 +805,27 @@ Slice A17: durable minimal-keystroke address decision contract.
   provider calls. No TUI behavior, autocomplete, provider switch, live sends, or
   fulfillment gate relaxation was included.
 
+Slice A18: Lob US Verification test-mode contract correction.
+
+- Re-read Lob's official US Verifications Test Env docs on 2026-06-01 and
+  documented the provider contract in
+  `docs/lob-us-verification-test-mode-contract.md`.
+- Documented Lob fixture inputs now send the fixture value through
+  `primary_line` with a five-digit `zip_code` and omit normal city/state
+  components for the fixture request shape. Single-line fixture entries also
+  use `primary_line` plus `zip_code=11111`.
+- Added exact outgoing request-body tests for `deliverable`, `missing unit`,
+  `incorrect unit`, `undeliverable block match`, and one arbitrary
+  real-looking address.
+- Arbitrary real-looking addresses under a Lob `test_...` key remain
+  `provider_unavailable` with reason `lob_test_fixture_required`; they are not
+  represented as real undeliverability or deliverability proof.
+- Live keys keep strict evidence classification and do not use the
+  test-fixture decision shortcut.
+- Added `snailmail-admin address validations lob-test-fixtures
+  --confirm-lob-test-mode` so staging can produce redacted, durable
+  provider-visible proof after Platform deploys the fix.
+
 Slice F-live-readiness-audit: recipient canonicalization review.
 
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against

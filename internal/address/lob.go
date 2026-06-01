@@ -121,6 +121,11 @@ func lobUSVerificationPayload(request ValidationRequest) (map[string]string, err
 	}
 
 	payload := map[string]string{"recipient": name}
+	if fixture, zipCode, ok := lobUSVerificationTestFixtureInput(lines); ok {
+		payload["primary_line"] = fixture
+		payload["zip_code"] = zipCode
+		return payload, nil
+	}
 	if parsed, ok := parseLobUSAddress(lines); ok {
 		payload["primary_line"] = parsed.PrimaryLine
 		if parsed.SecondaryLine != "" {
@@ -134,6 +139,27 @@ func lobUSVerificationPayload(request ValidationRequest) (map[string]string, err
 
 	payload["address"] = strings.Join(lines, ", ")
 	return payload, nil
+}
+
+func lobUSVerificationTestFixtureInput(lines []string) (string, string, bool) {
+	if len(lines) == 0 {
+		return "", "", false
+	}
+	fixture := normalizedLobTestFixture(lines[0])
+	if !lobDocumentedUSVerificationTestFixture(fixture) {
+		if len(lines) == 1 {
+			fixture = normalizedLobTestFixture(strings.Join(lines, ", "))
+		}
+		if !lobDocumentedUSVerificationTestFixture(fixture) {
+			return "", "", false
+		}
+	}
+
+	zipCode := "11111"
+	if parsed, ok := parseLobUSAddress(lines); ok && validFiveDigitZIPCode(parsed.ZIPCode) {
+		zipCode = parsed.ZIPCode[:5]
+	}
+	return fixture, zipCode, true
 }
 
 type lobUSAddress struct {
@@ -362,7 +388,15 @@ func lobTestFixturePayload(payload map[string]string) bool {
 	if strings.TrimSpace(candidate) == "" {
 		candidate = payload["address"]
 	}
-	switch normalizedLobTestFixture(candidate) {
+	return lobDocumentedUSVerificationTestFixture(normalizedLobTestFixture(candidate))
+}
+
+func normalizedLobTestFixture(value string) string {
+	return strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(value))), " ")
+}
+
+func lobDocumentedUSVerificationTestFixture(value string) bool {
+	switch normalizedLobTestFixture(value) {
 	case "commercial highrise",
 		"residential highrise",
 		"residential house",
@@ -383,8 +417,13 @@ func lobTestFixturePayload(payload map[string]string) bool {
 	}
 }
 
-func normalizedLobTestFixture(value string) string {
-	return strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(value))), " ")
+func validFiveDigitZIPCode(value string) bool {
+	return len(value) >= 5 &&
+		value[0] >= '0' && value[0] <= '9' &&
+		value[1] >= '0' && value[1] <= '9' &&
+		value[2] >= '0' && value[2] <= '9' &&
+		value[3] >= '0' && value[3] <= '9' &&
+		value[4] >= '0' && value[4] <= '9'
 }
 
 func evidenceStateFromBool(value *bool) EvidenceState {
