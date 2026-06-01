@@ -160,6 +160,15 @@ func TestLobProviderMapsStructuredComparisonEvidence(t *testing.T) {
 			wantReason:    "street_name_changed",
 		},
 		{
+			name:          "street suffix changed needs user choice",
+			primaryLine:   "123 MAIN AVE",
+			lastLine:      "ARLINGTON VA 22201-1000",
+			primaryNumber: "123",
+			streetName:    "MAIN",
+			wantOutcome:   ValidationDecisionNeedsUserChoice,
+			wantReason:    "street_suffix_changed",
+		},
+		{
 			name:          "city changed needs user choice",
 			primaryLine:   "123 MAIN ST",
 			lastLine:      "ALEXANDRIA VA 22201-1000",

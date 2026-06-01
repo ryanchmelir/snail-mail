@@ -118,6 +118,16 @@ func TestClassifyValidationEvidence(t *testing.T) {
 			reason:     "street_name_changed",
 		},
 		{
+			name: "street suffix changed needs user choice",
+			mutate: func(e *AddressValidationEvidence) {
+				e.Components.StreetSuffixChanged = EvidenceYes
+			},
+			outcome:    ValidationDecisionNeedsUserChoice,
+			class:      ValidationCorrectionMaterialCorrection,
+			correction: domain.AddressCorrectionUnknown,
+			reason:     "street_suffix_changed",
+		},
+		{
 			name: "city changed needs user choice",
 			mutate: func(e *AddressValidationEvidence) {
 				e.Components.CityChanged = EvidenceYes

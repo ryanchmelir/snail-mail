@@ -224,9 +224,11 @@ canonical address; it should not decide materiality from raw text differences.
 
 Component comparison is only a conservative guardrail after Lob/DPV evidence
 has been mapped. If Lob returns full deliverability evidence but the normalized
-structured output changes the primary number, street name, city, state,
-five-digit ZIP, or country without a provider status/DPV signal already making
-the implication clear, the classifier fails closed into `needs_user_choice`.
+structured output changes the primary number, street name, street suffix, city,
+state, five-digit ZIP, or country without a provider status/DPV signal already
+making the implication clear, the classifier fails closed into
+`needs_user_choice`. USPS suffix abbreviation such as `STREET` to `ST` remains
+safe standardization; a suffix meaning change such as `ST` to `AVE` does not.
 ZIP+4 addition with the same five-digit ZIP remains safe standardization when
 DPV confirms the delivery point.
 

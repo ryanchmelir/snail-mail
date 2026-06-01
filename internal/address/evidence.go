@@ -75,6 +75,7 @@ type AddressValidationComponentEvidence struct {
 	PrimaryNumberPresent   EvidenceState `json:"primary_number_present"`
 	PrimaryNumberChanged   EvidenceState `json:"primary_number_changed"`
 	StreetNameChanged      EvidenceState `json:"street_name_changed"`
+	StreetSuffixChanged    EvidenceState `json:"street_suffix_changed"`
 	CityChanged            EvidenceState `json:"city_changed"`
 	StateChanged           EvidenceState `json:"state_changed"`
 	FiveDigitZIPChanged    EvidenceState `json:"five_digit_zip_changed"`
@@ -249,6 +250,7 @@ func normalizeComponentEvidence(components AddressValidationComponentEvidence) A
 	components.PrimaryNumberPresent = normalizedEvidenceState(components.PrimaryNumberPresent)
 	components.PrimaryNumberChanged = normalizedEvidenceState(components.PrimaryNumberChanged)
 	components.StreetNameChanged = normalizedEvidenceState(components.StreetNameChanged)
+	components.StreetSuffixChanged = normalizedEvidenceState(components.StreetSuffixChanged)
 	components.CityChanged = normalizedEvidenceState(components.CityChanged)
 	components.StateChanged = normalizedEvidenceState(components.StateChanged)
 	components.FiveDigitZIPChanged = normalizedEvidenceState(components.FiveDigitZIPChanged)
@@ -400,6 +402,9 @@ func materialCorrectionReason(deliverability string, evidence AddressValidationE
 	}
 	if evidence.Components.StreetNameChanged == EvidenceYes {
 		return "street_name_changed"
+	}
+	if evidence.Components.StreetSuffixChanged == EvidenceYes {
+		return "street_suffix_changed"
 	}
 	if evidence.Components.CityChanged == EvidenceYes {
 		return "city_changed"

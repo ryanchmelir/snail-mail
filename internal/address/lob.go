@@ -547,6 +547,7 @@ func enrichLobEvidenceFromStructuredInput(evidence *AddressValidationEvidence, r
 		return
 	}
 	normalized = normalized.Normalize()
+	evidence.Components.StreetSuffixChanged = changedState(streetSuffix(input.Street1), streetSuffix(normalized.Street1))
 	evidence.Components.CityChanged = changedState(input.City, normalized.City)
 	evidence.Components.StateChanged = changedState(input.State, normalized.State)
 	evidence.Components.FiveDigitZIPChanged = changedState(firstFiveZIP(input.PostalCode), firstFiveZIP(normalized.PostalCode))
@@ -600,12 +601,22 @@ func streetNameCore(line string) string {
 		if canonical, ok := streetDirectionAliases[field]; ok {
 			field = canonical
 		}
-		if _, ok := streetSuffixTokens[field]; ok {
+		if _, ok := streetSuffixAliases[field]; ok {
 			continue
 		}
 		out = append(out, field)
 	}
 	return strings.Join(out, " ")
+}
+
+func streetSuffix(line string) string {
+	fields := strings.Fields(comparableAddressComponent(line))
+	for i := len(fields) - 1; i >= 0; i-- {
+		if canonical, ok := streetSuffixAliases[fields[i]]; ok {
+			return canonical
+		}
+	}
+	return ""
 }
 
 func maybePrimaryNumber(value string) bool {
@@ -657,37 +668,37 @@ var streetDirectionAliases = map[string]string{
 	"SOUTHWEST": "SOUTHWEST",
 }
 
-var streetSuffixTokens = map[string]struct{}{
-	"ALLEY":     {},
-	"ALY":       {},
-	"AV":        {},
-	"AVE":       {},
-	"AVENUE":    {},
-	"BLVD":      {},
-	"BOULEVARD": {},
-	"CIR":       {},
-	"CIRCLE":    {},
-	"CT":        {},
-	"COURT":     {},
-	"DR":        {},
-	"DRIVE":     {},
-	"HWY":       {},
-	"HIGHWAY":   {},
-	"LN":        {},
-	"LANE":      {},
-	"PKWY":      {},
-	"PARKWAY":   {},
-	"PL":        {},
-	"PLACE":     {},
-	"RD":        {},
-	"ROAD":      {},
-	"ST":        {},
-	"STREET":    {},
-	"TER":       {},
-	"TERRACE":   {},
-	"TRL":       {},
-	"TRAIL":     {},
-	"WAY":       {},
+var streetSuffixAliases = map[string]string{
+	"ALLEY":     "ALY",
+	"ALY":       "ALY",
+	"AV":        "AVE",
+	"AVE":       "AVE",
+	"AVENUE":    "AVE",
+	"BLVD":      "BLVD",
+	"BOULEVARD": "BLVD",
+	"CIR":       "CIR",
+	"CIRCLE":    "CIR",
+	"CT":        "CT",
+	"COURT":     "CT",
+	"DR":        "DR",
+	"DRIVE":     "DR",
+	"HWY":       "HWY",
+	"HIGHWAY":   "HWY",
+	"LN":        "LN",
+	"LANE":      "LN",
+	"PKWY":      "PKWY",
+	"PARKWAY":   "PKWY",
+	"PL":        "PL",
+	"PLACE":     "PL",
+	"RD":        "RD",
+	"ROAD":      "RD",
+	"ST":        "ST",
+	"STREET":    "ST",
+	"TER":       "TER",
+	"TERRACE":   "TER",
+	"TRL":       "TRL",
+	"TRAIL":     "TRL",
+	"WAY":       "WAY",
 }
 
 func normalizedLobRecipient(inputName, recipient string) string {
