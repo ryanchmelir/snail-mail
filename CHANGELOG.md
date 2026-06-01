@@ -41,6 +41,13 @@
   duplicate-worker lease behavior, retry scheduling, Lob queue idempotency,
   `submission_unknown` provider reconciliation, and production Lob
   webhook/inspection posture to executable tests and preflight gates.
+- Added
+  `docs/fulfillment-live-send-preflight-f706dc8-v25-2026-06-01.md`,
+  preserving the exact-release staging safety/admin preflight for integrated
+  commit `f706dc8` on Fly release `v25`: live-send safety hardening was present,
+  exact-commit checks passed, Lob test-mode verification passed, routed alert
+  smoke delivered, admin list/detail/inspect-provider checks ran, and live
+  sends remained disabled.
 
 ### Changed
 
@@ -52,6 +59,10 @@
   worker safety gates as satisfied while leaving the first live-send one-shot
   pilot, production Lob review, exact-release preflight, and approval gates
   blocked.
+- Updated the fulfillment live-send readiness checklist to mark the `f706dc8`
+  staging exact-release preflight evidence satisfied while leaving production
+  Lob review, central log retention, principal/product approval, and the
+  one-shot live-send pilot blocked.
 - Updated Lob address-verification test-mode handling so documented Lob test
   fixtures are sent using Lob's documented `primary_line` plus five-digit
   `zip_code` shape, can exercise deliverable/correction/undeliverable paths,

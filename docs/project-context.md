@@ -1630,6 +1630,14 @@ false promises:
   multiple active Lob submissions, `submission_unknown` remains
   provider-reconciliation-first, and production Lob webhook/inspection posture
   is defined while live sends remain disabled.
+- Exact-release fulfillment safety/admin preflight for integrated commit
+  `f706dc8` on Fly staging release `v25` is recorded in
+  `docs/fulfillment-live-send-preflight-f706dc8-v25-2026-06-01.md`: the target
+  release contains the safety hardening, exact-commit checks passed, Lob
+  test-mode verification passed, routed alert smoke delivered, admin
+  list/detail/inspect-provider checks ran against staging, no attention-state
+  fulfillment rows existed, the existing Lob test-mode row was inspectable, and
+  live sends/worker loop remained disabled.
 - Lob verification: `cmd/snailmail-admin fulfillment lob verify-test-submit`
   can create a synthetic Lob test-mode letter with a `test_...` key while
   rejecting live keys and avoiding storage/worker queues.
