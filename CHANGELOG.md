@@ -4,6 +4,14 @@
 
 ### Added
 
+- Added `domain.StructuredAddress` and
+  `docs/address-structured-contract.md` so USPS/Lob address validation can use
+  structured street/city/state/postal/country fields as the primary app/domain
+  contract while preserving line-oriented mailing addresses for rendering,
+  fingerprints, audit, and legacy records.
+- Added migration `0022_structured_address_fields.sql` to persist structured
+  address fields for contacts and account return addresses alongside the
+  existing line JSON.
 - Added `docs/lob-us-verification-test-mode-contract.md` and the explicit
   `snailmail-admin address validations lob-test-fixtures` staging QA command to
   verify Lob US Verification test-mode fixtures without printing address lines.
@@ -28,6 +36,10 @@
   `zip_code` shape, can exercise deliverable/correction/undeliverable paths,
   and arbitrary real-looking addresses checked with a `test_...` key are
   treated as test-mode-unverifiable instead of real deliverability evidence.
+- Updated the Lob US Verification adapter to send structured addresses directly
+  as `primary_line`, optional `secondary_line`, `city`, `state`, and `zip_code`
+  when structured input is present, leaving line parsing as a legacy/free-text
+  fallback.
 
 ## 2026-05-31
 

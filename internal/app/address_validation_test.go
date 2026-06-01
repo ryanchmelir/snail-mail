@@ -569,6 +569,65 @@ func TestSavedRecipientReviewUsesApprovalWithoutProviderCall(t *testing.T) {
 	}
 }
 
+func TestStructuredSavedRecipientAndReturnAddressReuseWithoutDuplicateProviderCalls(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	provider := &countingContinueAddressProvider{delegate: validationprovider.NewFakeProvider()}
+	validationService := NewAddressValidationService(store, provider)
+	contacts := NewContactService(store)
+	returnAddresses := NewReturnAddressService(store, validationService)
+
+	recipientAddress := domain.NewStructuredAddress("123 Deliverable St", "", "Arlington", "VA", "22201", "US")
+	recipientReview, err := validationService.ContinueStructuredRecipientAddress(ctx, user.ID, "Grace Hopper", recipientAddress)
+	if err != nil {
+		t.Fatalf("continue structured recipient: %v", err)
+	}
+	contact, err := contacts.SaveContact(ctx, user.ID, "", ContactInput{
+		Name:                recipientReview.CanonicalName,
+		StructuredAddress:   recipientAddress,
+		AddressValidationID: recipientReview.ValidationID,
+	})
+	if err != nil {
+		t.Fatalf("save structured checked contact: %v", err)
+	}
+	beforeRecipientReview := provider.Count()
+	savedReview, err := validationService.ReviewSavedRecipientValidation(ctx, contact)
+	if err != nil {
+		t.Fatalf("review structured saved recipient: %v", err)
+	}
+	if !savedReview.CanUseForMail || savedReview.ApprovalID == "" || provider.Count() != beforeRecipientReview {
+		t.Fatalf("saved structured recipient review = %#v calls=%d, want reuse from %d", savedReview, provider.Count(), beforeRecipientReview)
+	}
+
+	returnAddress := domain.NewStructuredAddress("2 Return Way", "", "New York", "NY", "10001", "US")
+	if _, err := returnAddresses.SaveReturnAddress(ctx, user.ID, ReturnAddressInput{
+		Name:              "Ada Lovelace",
+		StructuredAddress: returnAddress,
+		Country:           "US",
+	}); err != nil {
+		t.Fatalf("save structured return address: %v", err)
+	}
+	returnReview, err := validationService.ContinueStructuredReturnAddress(ctx, user.ID, "Ada Lovelace", returnAddress)
+	if err != nil {
+		t.Fatalf("continue structured return address: %v", err)
+	}
+	if _, err := returnAddresses.ApproveReturnAddressValidationForReview(ctx, user.ID, returnReview.ValidationID); err != nil {
+		t.Fatalf("approve structured return address: %v", err)
+	}
+	beforeReturnReview := provider.Count()
+	reviewedReturn, err := returnAddresses.ReviewReturnAddress(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("review structured return address: %v", err)
+	}
+	if !reviewedReturn.Ready || provider.Count() != beforeReturnReview {
+		t.Fatalf("structured return review = %#v calls=%d, want reuse from %d", reviewedReturn, provider.Count(), beforeReturnReview)
+	}
+}
+
 func TestSavedRecipientReviewUpgradesLegacyValidationMetadataWithoutProviderCall(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()

@@ -12,6 +12,7 @@ type ReturnAddress struct {
 	UserID                       UserID
 	Name                         string
 	Address                      Address
+	StructuredAddress            StructuredAddress
 	Country                      string
 	ReceiptEmail                 string
 	AddressValidationApprovalID  AddressValidationApprovalID
@@ -34,16 +35,44 @@ func NewReturnAddress(userID UserID, name string, address Address, country strin
 	}
 }
 
+func NewStructuredReturnAddress(userID UserID, name string, address StructuredAddress) ReturnAddress {
+	address = address.Normalize()
+	return ReturnAddress{
+		UserID:            userID,
+		Name:              strings.TrimSpace(name),
+		Address:           address.MailingAddress(),
+		StructuredAddress: address,
+		Country:           address.Country,
+	}
+}
+
 func (a ReturnAddress) Valid() bool {
+	address := a.Address
+	if !a.StructuredAddress.Empty() && !a.StructuredAddress.ValidUS() {
+		return false
+	}
+	if a.StructuredAddress.ValidUS() {
+		address = a.StructuredAddress.MailingAddress()
+	}
 	return a.UserID != "" &&
 		strings.TrimSpace(a.Name) != "" &&
-		!a.Address.Empty() &&
+		!address.Empty() &&
 		strings.TrimSpace(a.Country) != "" &&
 		a.addressValidationMetadataValid()
 }
 
 func (a ReturnAddress) ReturnAddressValidationFingerprint() string {
-	return AddressValidationFingerprint(a.UserID, AddressValidationPurposeReturn, a.Name, a.Address, a.Country)
+	return AddressValidationFingerprint(a.UserID, AddressValidationPurposeReturn, a.Name, a.MailingAddress(), a.Country)
+}
+
+func (a ReturnAddress) MailingAddress() Address {
+	if a.StructuredAddress.ValidUS() {
+		rendered := a.StructuredAddress.MailingAddress()
+		if a.Address.Empty() || a.Address.String() == rendered.String() {
+			return rendered
+		}
+	}
+	return a.Address
 }
 
 func (a ReturnAddress) HasReusableReturnAddressValidation() bool {

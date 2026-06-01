@@ -16,11 +16,12 @@ import (
 )
 
 type AddressValidationInput struct {
-	UserID  domain.UserID
-	Purpose domain.AddressValidationPurpose
-	Name    string
-	Address domain.Address
-	Country string
+	UserID            domain.UserID
+	Purpose           domain.AddressValidationPurpose
+	Name              string
+	Address           domain.Address
+	StructuredAddress domain.StructuredAddress
+	Country           string
 }
 
 type AddressValidationGateReason string
@@ -167,6 +168,15 @@ func (s *AddressValidationService) ValidateRecipientAddress(ctx context.Context,
 	})
 }
 
+func (s *AddressValidationService) ValidateStructuredRecipientAddress(ctx context.Context, userID domain.UserID, name string, address domain.StructuredAddress) (domain.AddressValidation, error) {
+	return s.ValidateAddress(ctx, AddressValidationInput{
+		UserID:            userID,
+		Purpose:           domain.AddressValidationPurposeRecipient,
+		Name:              name,
+		StructuredAddress: address,
+	})
+}
+
 func (s *AddressValidationService) ValidateReturnAddress(ctx context.Context, userID domain.UserID, name string, address domain.Address, country string) (domain.AddressValidation, error) {
 	return s.ValidateAddress(ctx, AddressValidationInput{
 		UserID:  userID,
@@ -174,6 +184,15 @@ func (s *AddressValidationService) ValidateReturnAddress(ctx context.Context, us
 		Name:    name,
 		Address: address,
 		Country: country,
+	})
+}
+
+func (s *AddressValidationService) ValidateStructuredReturnAddress(ctx context.Context, userID domain.UserID, name string, address domain.StructuredAddress) (domain.AddressValidation, error) {
+	return s.ValidateAddress(ctx, AddressValidationInput{
+		UserID:            userID,
+		Purpose:           domain.AddressValidationPurposeReturn,
+		Name:              name,
+		StructuredAddress: address,
 	})
 }
 
@@ -187,6 +206,15 @@ func (s *AddressValidationService) ContinueRecipientAddress(ctx context.Context,
 	})
 }
 
+func (s *AddressValidationService) ContinueStructuredRecipientAddress(ctx context.Context, userID domain.UserID, name string, address domain.StructuredAddress) (AddressValidationReview, error) {
+	return s.ContinueAddress(ctx, AddressValidationInput{
+		UserID:            userID,
+		Purpose:           domain.AddressValidationPurposeRecipient,
+		Name:              name,
+		StructuredAddress: address,
+	})
+}
+
 func (s *AddressValidationService) ContinueReturnAddress(ctx context.Context, userID domain.UserID, name string, address domain.Address, country string) (AddressValidationReview, error) {
 	return s.ContinueAddress(ctx, AddressValidationInput{
 		UserID:  userID,
@@ -197,8 +225,18 @@ func (s *AddressValidationService) ContinueReturnAddress(ctx context.Context, us
 	})
 }
 
+func (s *AddressValidationService) ContinueStructuredReturnAddress(ctx context.Context, userID domain.UserID, name string, address domain.StructuredAddress) (AddressValidationReview, error) {
+	return s.ContinueAddress(ctx, AddressValidationInput{
+		UserID:            userID,
+		Purpose:           domain.AddressValidationPurposeReturn,
+		Name:              name,
+		StructuredAddress: address,
+	})
+}
+
 func (s *AddressValidationService) ContinueAddress(ctx context.Context, input AddressValidationInput) (AddressValidationReview, error) {
-	if s.store == nil || s.provider == nil || input.UserID == "" || !input.Purpose.Valid() || strings.TrimSpace(input.Name) == "" || input.Address.Empty() {
+	input = normalizeAddressValidationInput(input)
+	if s.store == nil || s.provider == nil || !addressValidationInputValid(input) {
 		return AddressValidationReview{}, storage.ErrInvalidArgument
 	}
 	if review, done, err := s.reuseAddressValidationDecision(ctx, input); done || err != nil {
@@ -233,7 +271,8 @@ func (s *AddressValidationService) ContinueAddress(ctx context.Context, input Ad
 }
 
 func (s *AddressValidationService) ValidateAddress(ctx context.Context, input AddressValidationInput) (domain.AddressValidation, error) {
-	if s.store == nil || s.provider == nil || input.UserID == "" || !input.Purpose.Valid() || strings.TrimSpace(input.Name) == "" || input.Address.Empty() {
+	input = normalizeAddressValidationInput(input)
+	if s.store == nil || s.provider == nil || !addressValidationInputValid(input) {
 		return domain.AddressValidation{}, storage.ErrInvalidArgument
 	}
 	if err := ctx.Err(); err != nil {
@@ -241,11 +280,12 @@ func (s *AddressValidationService) ValidateAddress(ctx context.Context, input Ad
 	}
 
 	request := validationprovider.ValidationRequest{
-		UserID:  input.UserID,
-		Purpose: input.Purpose,
-		Name:    strings.TrimSpace(input.Name),
-		Address: input.Address,
-		Country: input.Country,
+		UserID:            input.UserID,
+		Purpose:           input.Purpose,
+		Name:              strings.TrimSpace(input.Name),
+		Address:           input.Address,
+		StructuredAddress: input.StructuredAddress,
+		Country:           input.Country,
 	}
 	result, err := s.provider.ValidateAddress(ctx, request)
 	if err != nil && ctx.Err() != nil {
@@ -293,6 +333,7 @@ func (s *AddressValidationService) ApproveAddressValidation(ctx context.Context,
 }
 
 func (s *AddressValidationService) ReviewAddressValidation(ctx context.Context, input AddressValidationInput) (AddressValidationReview, error) {
+	input = normalizeAddressValidationInput(input)
 	view, err := s.CheckApprovedAddress(ctx, input)
 	if err != nil {
 		return AddressValidationReview{}, err
@@ -301,6 +342,7 @@ func (s *AddressValidationService) ReviewAddressValidation(ctx context.Context, 
 }
 
 func (s *AddressValidationService) ValidateAddressForReview(ctx context.Context, input AddressValidationInput) (AddressValidationReview, error) {
+	input = normalizeAddressValidationInput(input)
 	validation, err := s.ValidateAddress(ctx, input)
 	if err != nil {
 		return AddressValidationReview{}, err
@@ -328,15 +370,16 @@ func (s *AddressValidationService) ApproveAddressValidationForReview(ctx context
 }
 
 func (s *AddressValidationService) ReviewSavedRecipientValidation(ctx context.Context, contact domain.Contact) (AddressValidationReview, error) {
-	if s == nil || s.store == nil || contact.UserID == "" || strings.TrimSpace(contact.Name) == "" || contact.Address.Empty() {
+	if s == nil || s.store == nil || contact.UserID == "" || strings.TrimSpace(contact.Name) == "" || contact.MailingAddress().Empty() {
 		return AddressValidationReview{}, storage.ErrInvalidArgument
 	}
 	input := AddressValidationInput{
-		UserID:  contact.UserID,
-		Purpose: domain.AddressValidationPurposeRecipient,
-		Name:    contact.Name,
-		Address: contact.Address,
-		Country: "US",
+		UserID:            contact.UserID,
+		Purpose:           domain.AddressValidationPurposeRecipient,
+		Name:              contact.Name,
+		Address:           contact.MailingAddress(),
+		StructuredAddress: contact.StructuredAddress,
+		Country:           contact.Country(),
 	}
 	if contact.AddressValidationID == "" {
 		return addressValidationReviewFromGateView(newAddressValidationGateView(input)), nil
@@ -348,7 +391,8 @@ func (s *AddressValidationService) ReviewSavedRecipientValidation(ctx context.Co
 		}
 		if ok {
 			input.Name = upgraded.Name
-			input.Address = upgraded.Address
+			input.Address = upgraded.MailingAddress()
+			input.StructuredAddress = upgraded.StructuredAddress
 			view, err := s.CheckApprovedAddressValidation(ctx, input, upgraded.AddressValidationID)
 			if err != nil {
 				return AddressValidationReview{}, err
@@ -395,11 +439,12 @@ func (s *AddressValidationService) upgradeSavedRecipientAddressValidationApprova
 		return domain.Contact{}, false, err
 	}
 	input := AddressValidationInput{
-		UserID:  contact.UserID,
-		Purpose: domain.AddressValidationPurposeRecipient,
-		Name:    contact.Name,
-		Address: contact.Address,
-		Country: approval.SelectedCountry,
+		UserID:            contact.UserID,
+		Purpose:           domain.AddressValidationPurposeRecipient,
+		Name:              contact.Name,
+		Address:           contact.MailingAddress(),
+		StructuredAddress: contact.StructuredAddress,
+		Country:           approval.SelectedCountry,
 	}
 	if !addressValidationApprovalMatchesInput(approval, input) {
 		return domain.Contact{}, false, nil
@@ -418,8 +463,9 @@ func (s *AddressValidationService) upgradeSavedRecipientAddressValidationApprova
 }
 
 func (s *AddressValidationService) CheckApprovedAddress(ctx context.Context, input AddressValidationInput) (AddressValidationGateView, error) {
+	input = normalizeAddressValidationInput(input)
 	view := newAddressValidationGateView(input)
-	if s.store == nil || input.UserID == "" || !input.Purpose.Valid() || strings.TrimSpace(input.Name) == "" || input.Address.Empty() {
+	if s.store == nil || !addressValidationInputValid(input) {
 		return view, storage.ErrInvalidArgument
 	}
 	if approvals, err := s.store.ListAddressValidationApprovals(ctx, input.UserID, input.Purpose, 100); err == nil {
@@ -509,8 +555,9 @@ func (s *AddressValidationService) CheckAndRequireApprovedAddressValidation(ctx 
 }
 
 func (s *AddressValidationService) CheckApprovedAddressValidation(ctx context.Context, input AddressValidationInput, id domain.AddressValidationID) (AddressValidationGateView, error) {
+	input = normalizeAddressValidationInput(input)
 	view := newAddressValidationGateView(input)
-	if s.store == nil || id == "" || input.UserID == "" || !input.Purpose.Valid() || strings.TrimSpace(input.Name) == "" || input.Address.Empty() {
+	if s.store == nil || id == "" || !addressValidationInputValid(input) {
 		return view, storage.ErrInvalidArgument
 	}
 	validation, err := s.store.GetAddressValidation(ctx, id)
@@ -631,7 +678,29 @@ func normalizeValidationCountry(country string) string {
 	return country
 }
 
+func normalizeAddressValidationInput(input AddressValidationInput) AddressValidationInput {
+	input.Name = strings.TrimSpace(input.Name)
+	input.Country = normalizeValidationCountry(input.Country)
+	input.StructuredAddress = input.StructuredAddress.Normalize()
+	if input.StructuredAddress.ValidUS() {
+		input.Address = input.StructuredAddress.MailingAddress()
+		input.Country = input.StructuredAddress.Country
+	}
+	return input
+}
+
+func addressValidationInputValid(input AddressValidationInput) bool {
+	if input.UserID == "" || !input.Purpose.Valid() || strings.TrimSpace(input.Name) == "" || input.Address.Empty() {
+		return false
+	}
+	if !input.StructuredAddress.Empty() && !input.StructuredAddress.ValidUS() {
+		return false
+	}
+	return true
+}
+
 func newAddressValidationGateView(input AddressValidationInput) AddressValidationGateView {
+	input = normalizeAddressValidationInput(input)
 	return AddressValidationGateView{
 		Purpose:         input.Purpose,
 		RequiredName:    strings.TrimSpace(input.Name),
@@ -1027,6 +1096,7 @@ func validationCorrectionClass(validation domain.AddressValidation) domain.Addre
 }
 
 func addressValidationApprovalMatchesInput(approval domain.AddressValidationApproval, input AddressValidationInput) bool {
+	input = normalizeAddressValidationInput(input)
 	if approval.UserID != input.UserID || approval.Purpose != input.Purpose {
 		return false
 	}
@@ -1034,10 +1104,12 @@ func addressValidationApprovalMatchesInput(approval domain.AddressValidationAppr
 }
 
 func addressValidationInputFingerprint(input AddressValidationInput) string {
+	input = normalizeAddressValidationInput(input)
 	return domain.AddressValidationFingerprint(input.UserID, input.Purpose, input.Name, input.Address, normalizeValidationCountry(input.Country))
 }
 
 func addressValidationMatchesInput(validation domain.AddressValidation, input AddressValidationInput) bool {
+	input = normalizeAddressValidationInput(input)
 	if validation.UserID != input.UserID || validation.Purpose != input.Purpose {
 		return false
 	}
@@ -1048,6 +1120,7 @@ func addressValidationMatchesInput(validation domain.AddressValidation, input Ad
 }
 
 func addressValidationMatchesEnteredInput(validation domain.AddressValidation, input AddressValidationInput) bool {
+	input = normalizeAddressValidationInput(input)
 	if strings.TrimSpace(validation.InputName) != strings.TrimSpace(input.Name) {
 		return false
 	}
@@ -1058,6 +1131,7 @@ func addressValidationMatchesEnteredInput(validation domain.AddressValidation, i
 }
 
 func addressValidationMatchesCanonicalInput(validation domain.AddressValidation, input AddressValidationInput) bool {
+	input = normalizeAddressValidationInput(input)
 	canonical, ok := ApprovedCanonicalAddress(validation)
 	if !ok {
 		return false

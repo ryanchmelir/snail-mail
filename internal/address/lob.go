@@ -62,14 +62,11 @@ func (p *LobProvider) ValidateAddress(ctx context.Context, request ValidationReq
 	if strings.TrimSpace(p.APIKey) == "" || p.HTTPClient == nil {
 		return ValidationResult{}, ErrLobConfigInvalid
 	}
-	if request.UserID == "" || !request.Purpose.Valid() || strings.TrimSpace(request.Name) == "" || request.Address.Empty() {
+	request = normalizeValidationRequest(request)
+	if !validationRequestValid(request) {
 		return ValidationResult{}, errors.New("invalid address validation request")
 	}
-	country := strings.ToUpper(strings.TrimSpace(request.Country))
-	if country == "" {
-		country = "US"
-	}
-	if country != "US" {
+	if request.Country != "US" {
 		return ValidationResult{}, ErrProviderUnavailable
 	}
 
@@ -114,6 +111,7 @@ func (p *LobProvider) ValidateAddress(ctx context.Context, request ValidationReq
 }
 
 func lobUSVerificationPayload(request ValidationRequest) (map[string]string, error) {
+	request = normalizeValidationRequest(request)
 	name := strings.TrimSpace(request.Name)
 	lines := request.Address.Lines()
 	if name == "" || len(lines) == 0 {
@@ -121,6 +119,22 @@ func lobUSVerificationPayload(request ValidationRequest) (map[string]string, err
 	}
 
 	payload := map[string]string{"recipient": name}
+	if request.StructuredAddress.ValidUS() {
+		if fixture, zipCode, ok := lobUSVerificationTestFixtureStructuredInput(request.StructuredAddress); ok {
+			payload["primary_line"] = fixture
+			payload["zip_code"] = zipCode
+			return payload, nil
+		}
+		payload["primary_line"] = request.StructuredAddress.Street1
+		if request.StructuredAddress.Street2 != "" {
+			payload["secondary_line"] = request.StructuredAddress.Street2
+		}
+		payload["city"] = request.StructuredAddress.City
+		payload["state"] = request.StructuredAddress.State
+		payload["zip_code"] = request.StructuredAddress.PostalCode
+		return payload, nil
+	}
+
 	if fixture, zipCode, ok := lobUSVerificationTestFixtureInput(lines); ok {
 		payload["primary_line"] = fixture
 		payload["zip_code"] = zipCode
@@ -139,6 +153,19 @@ func lobUSVerificationPayload(request ValidationRequest) (map[string]string, err
 
 	payload["address"] = strings.Join(lines, ", ")
 	return payload, nil
+}
+
+func lobUSVerificationTestFixtureStructuredInput(address domain.StructuredAddress) (string, string, bool) {
+	address = address.Normalize()
+	fixture := normalizedLobTestFixture(address.Street1)
+	if !lobDocumentedUSVerificationTestFixture(fixture) {
+		return "", "", false
+	}
+	zipCode := "11111"
+	if validFiveDigitZIPCode(address.PostalCode) {
+		zipCode = address.PostalCode[:5]
+	}
+	return fixture, zipCode, true
 }
 
 func lobUSVerificationTestFixtureInput(lines []string) (string, string, bool) {

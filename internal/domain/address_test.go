@@ -32,3 +32,37 @@ func TestAddressEmpty(t *testing.T) {
 		t.Fatal("non-blank address should not be empty")
 	}
 }
+
+func TestStructuredAddressRendersUSPSMailingLines(t *testing.T) {
+	address := NewStructuredAddress(" 123 Main St ", " Apt 4 ", " Arlington ", " va ", "22201-1000", "")
+
+	if !address.ValidUS() {
+		t.Fatalf("structured address should be valid: %#v", address)
+	}
+	if got := address.MailingAddress().String(); got != "123 Main St\nApt 4\nArlington, VA 22201-1000" {
+		t.Fatalf("mailing lines = %q", got)
+	}
+}
+
+func TestStructuredAddressFromLegacyLines(t *testing.T) {
+	tests := []struct {
+		name string
+		raw  string
+	}{
+		{name: "comma last line", raw: "123 Main St\nArlington, VA 22201"},
+		{name: "space last line", raw: "123 Main St\nArlington VA 22201"},
+		{name: "secondary line", raw: "123 Main St\nApt 4\nArlington, VA 22201"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			structured, ok := StructuredAddressFromLegacyLines(NewAddress(tt.raw), "US")
+			if !ok {
+				t.Fatalf("legacy parse failed for %q", tt.raw)
+			}
+			if structured.Street1 != "123 Main St" || structured.City != "Arlington" || structured.State != "VA" || structured.PostalCode != "22201" {
+				t.Fatalf("structured = %#v", structured)
+			}
+		})
+	}
+}
