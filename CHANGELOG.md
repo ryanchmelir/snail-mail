@@ -5,6 +5,13 @@
 ### Added
 
 - Added
+  `docs/fulfillment-lob-test-rendered-letter-proof-v35-one-page-blocked-2026-06-02.md`
+  to preserve the staging v35 follow-up for the explicit Web Checkout order
+  `order_3cf3bf67da3e39d3383e579d5c93ad96`: paid/validation evidence was
+  present and queue dry-run had zero issues, but Fulfillment stopped before
+  queue apply because the rendered artifact was one page and could not prove
+  page 2+ Lob margin behavior.
+- Added
   `docs/fulfillment-lob-test-rendered-letter-proof-v35-blocked-2026-06-02.md`
   to preserve the staging v35 Lob rendered-letter proof attempt: the explicit
   Web Checkout order remained unqueued, queue dry-run refused with
