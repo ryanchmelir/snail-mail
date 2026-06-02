@@ -8,6 +8,10 @@
   and return-address state, plus `payments orders detail` output using safe
   labels, provider name/mode, and evidence category without printing entered or
   normalized address lines.
+- Added
+  `docs/address-validation-support-summary-staging-proof-2026-06-02.md`,
+  recording Fly staging release `v29` proof that redacted order detail summaries
+  show safe recipient/return-address labels without full address lines.
 - Added `domain.StructuredAddress` and
   `docs/address-structured-contract.md` so USPS/Lob address validation can use
   structured street/city/state/postal/country fields as the primary app/domain
