@@ -1558,6 +1558,31 @@ Slice P23: staging deploy/update for main commit 7893090.
   worker loop was started, no support cancel `--apply` was run, no
   `submit-lob-test` command was run, and no backfill `--apply` was run.
 
+Slice P24: staging deploy/update for main commit 0bbb91c.
+
+- Preserved `docs/staging-main-0bbb91c-deploy-2026-06-02.md`.
+- Deployed integrated `main` commit `0bbb91c` (`Merge TUI PDF preview plan and
+  arrow QA`) to `snailmail-staging`, including the first-party PDF preview
+  route at `/pay/{token}/preview`, TUI display of the exact PDF preview URL
+  beside the first-party payment link, and the TUI exact PDF preview plan docs.
+- Recorded Fly release version `31`, release ID
+  `JLxbo4k22JZxnTvvOPDxo7BY2`, and image
+  `registry.fly.io/snailmail-staging:deployment-01KT4TGDG3MAK9FY0W496HVQHY`.
+- Verified API health `ok`, public pages `200`, Fly machine checks for `api`
+  and `sshd`, public SSH TCP `23234` reaching the Go/Wish auth boundary before
+  expected publickey rejection, `payment_read_model=order_attempt`,
+  `address_provider=lob`, `LOB_API_KEY_MODE=test`, `STRIPE_SECRET_KEY_MODE=test`,
+  and fulfillment guardrails disabled.
+- Verified `/pay/<redacted-invalid-token>/preview` on staging returns `410`
+  with `Cache-Control: no-store`, no-index/no-referrer/nosniff headers, and no
+  checkout token or PDF bytes recorded in docs.
+- No production resources were created, no DNS was changed, no production
+  secrets or payment settings were changed, no provider secrets were changed,
+  no fulfillment enablement was changed, no live Lob sends were enabled, no
+  worker loop was started, no PDF bytes were fetched or recorded, no checkout
+  token was recorded, no support cancel `--apply` was run, no
+  `submit-lob-test` command was run, and no backfill `--apply` was run.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
