@@ -196,15 +196,18 @@ contacts persist across reconnects.
 4. Expect the app to reuse an existing checked saved-recipient address without a
    provider call, or run one address check if no reusable metadata exists.
 5. If a suggested address appears, expect to stay on `write / recipient` with
-   `enter use suggested` and `e edit`; press `enter` only when the suggested
-   address is the intended mailing address.
+   `enter use suggested` and editable fields; press `enter` only when the
+   suggested address is the intended mailing address. To edit instead, type
+   directly in the focused field.
 6. If the address is undeliverable or unavailable, expect to stay on
    `write / recipient` with the relevant structured address field still
    editable. Type a correction immediately; do not expect to press `e` first.
    If retry is available, expect `ctrl+r retry` because printable `r` must
    still type into the address.
-7. Expect the checked address to continue to the letter body, then Preview
-   should show `Address check: address checked`.
+7. Expect the resolved address to continue to the letter body, then Preview
+   should show only final state such as `Address check: address checked`,
+   `Address check: address standardized for mailing`, or
+   `Address check: address updated for this letter`.
 8. Return to Account or the saved-recipient picker.
 9. Expect the saved recipient metadata to show `address check: checked` when the
    approved address still matches the recipient; do not expect a second inline
@@ -325,7 +328,8 @@ contract yet. The required backend contract is:
 9. Press `tab` to move to receipt email, then `tab` again.
 10. Expect Write to check or reuse the return address before leaving Sender.
     A safe result continues to Recipient. A suggested return address stays on
-    `write / sender` with `enter use suggested` and `e edit`.
+    `write / sender` with `enter use suggested` and editable fields. To edit
+    instead, type directly in the focused field.
 11. If the return address is blocked or unavailable, expect to stay on
     `write / sender` with the return-address field still editable. Type a
     correction immediately; do not expect to press `e` first. If retry is

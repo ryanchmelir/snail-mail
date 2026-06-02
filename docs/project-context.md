@@ -1604,12 +1604,15 @@ false promises:
   follows the minimal-keystroke Write flow documented in
   `docs/tui-address-validation-minimal-keystroke-plan.md`: `tab` from Sender
   and Recipient checks or reuses validation and continues when safe, material
-  corrections stay in-place with `enter use suggested`/`e edit`, and Preview
-  shows final selected address state instead of becoming the ordinary validation
-  work screen. Blocked or provider-unavailable Sender/Recipient checks leave the
-  address field focused and editable; retry, when available, uses `ctrl+r` so
-  printable keys keep typing into the field. `o keep original` remains hidden
-  until the app layer exposes an explicit keep-original decision.
+  corrections stay in-place with `enter use suggested` while ordinary typing
+  edits the focused field immediately, and Preview shows final selected address
+  state instead of becoming the ordinary validation work screen. Blocked or
+  provider-unavailable Sender/Recipient checks leave the address field focused
+  and editable; retry, when available, uses `ctrl+r` so printable keys keep
+  typing into the field. TUI reflects app-owned saved-recipient enrichment or
+  safe standardization through `ContactService.AttachApprovedAddressValidation`
+  and does not fall back to mutating saved recipients itself. `o keep original`
+  remains hidden until the app layer exposes an explicit keep-original decision.
 - Checkout/payment navigation: Checkout is not a true top-level tab. Payment is
   contextual to a completed draft, active payment attempt, or relevant Account
   order. Ambient `c checkout` behavior has been removed from the TUI nav and
