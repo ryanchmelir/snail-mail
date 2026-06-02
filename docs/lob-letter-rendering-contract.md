@@ -1,6 +1,7 @@
 # Lob Letter Rendering Contract
 
-Status: launch blocker until implemented and visually accepted.
+Status: code implementation complete; launch blocker until Lob test-mode visual
+proof and owner-controlled physical proof are accepted.
 
 This document defines the production mailpiece contract for stamps.sh letters.
 The goal is a reliable, professional, boring-in-the-best-way letter layout that
@@ -41,6 +42,13 @@ Sources:
 The current app does not submit a Lob Dashboard template for the production
 letter body. It renders a deterministic PDF artifact in `internal/render` and
 Fulfillment submits that artifact as `file=letter.pdf` to `/v1/letters`.
+
+Implementation note: the launch path is deterministic app-generated PDF. The
+renderer keeps the PDF body to user letter content only, reserves a 3.5-inch
+top band on the first page for Lob's address/window/barcode area, and
+fulfillment sends `address_placement=top_first_page` explicitly. The Lob
+test-mode visual proof record for this implementation is
+`docs/lob-letter-rendered-proof-2026-06-02.md`.
 
 Therefore, experimenting in the Lob Dashboard can help us understand Lob's
 preview behavior, but it cannot be accepted as the production launch path unless

@@ -4,6 +4,10 @@
 
 ### Added
 
+- Added `docs/lob-letter-rendered-proof-2026-06-02.md` with the production
+  mailpiece rendering implementation evidence, exact Lob test-mode proof
+  command, visual acceptance checklist, and the local credential blocker for
+  running the real Lob proof from this worktree.
 - Added `snailmail-admin payments orders support-lookup` and
   `docs/support-mail-reference-lookup.md` so support can start from a
   customer-visible `mail_...` reference, optional receipt email, and
@@ -94,6 +98,17 @@
 
 ### Changed
 
+- Changed the production mailpiece renderer to submit a body-only deterministic
+  PDF: the first page reserves a 3.5-inch top band for Lob's address/window and
+  barcode area, subsequent pages use normal margins, unsupported control
+  characters are normalized, long content wraps/paginates deterministically,
+  and recipient/return addresses are no longer duplicated in the PDF body.
+- Changed Lob letter submission requests to send
+  `address_placement=top_first_page` explicitly and added safe admin output
+  fields for the deterministic app PDF renderer and address placement proof.
+- Changed the Lob test verification request to supply both sender name and
+  sender address from the fulfillment request, leaving configured return
+  address as fallback rather than the normal launch path.
 - Hardened the address validation decision contract so `auto_continue` selects
   the provider-normalized canonical mailing address, Lob/DPV evidence drives
   safe-standardization versus user-choice decisions, conservative structured

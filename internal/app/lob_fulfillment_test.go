@@ -37,8 +37,14 @@ func TestLobFulfillmentProviderSubmitsLetterWithIdempotencyAndAuth(t *testing.T)
 		if got := r.FormValue("to[address_city]"); got != "Arlington" {
 			t.Fatalf("to city = %q", got)
 		}
+		if got := r.FormValue("from[name]"); got != "Ada Lovelace" {
+			t.Fatalf("from name = %q", got)
+		}
 		if got := r.FormValue("from[address_zip]"); got != "10009" {
 			t.Fatalf("from zip = %q", got)
+		}
+		if got := r.FormValue("address_placement"); got != "top_first_page" {
+			t.Fatalf("address placement = %q", got)
 		}
 		if got := r.FormValue("metadata[rendered_artifact_id]"); got != "artifact_1" {
 			t.Fatalf("artifact metadata = %q", got)
@@ -161,6 +167,12 @@ func TestVerifyLobTestSubmissionUsesTestKeyAndSyntheticLetter(t *testing.T) {
 		if got := r.FormValue("to[address_city]"); got != "San Francisco" {
 			t.Fatalf("to city = %q", got)
 		}
+		if got := r.FormValue("from[name]"); got != "Snail Mail Verification" {
+			t.Fatalf("from name = %q", got)
+		}
+		if got := r.FormValue("address_placement"); got != "top_first_page" {
+			t.Fatalf("address placement = %q", got)
+		}
 		if got := r.FormValue("metadata[user_id]"); got != "user_lob_verify" {
 			t.Fatalf("metadata user id = %q", got)
 		}
@@ -199,6 +211,8 @@ func TestVerifyLobTestSubmissionUsesTestKeyAndSyntheticLetter(t *testing.T) {
 		result.RawStatus != "rendered" ||
 		result.Status != domain.FulfillmentStatusAccepted ||
 		!result.RawStatusValidated ||
+		result.MailpieceRenderer != "deterministic_app_pdf" ||
+		result.AddressPlacement != "top_first_page" ||
 		result.KeyMode != "test" ||
 		result.LiveSendsAllowed {
 		t.Fatalf("result = %#v", result)
