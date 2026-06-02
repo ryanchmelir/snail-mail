@@ -13,6 +13,12 @@
   missing-reference, ambiguous-reference, receipt-filter disambiguation, and
   no-result cases, including assertions that letter bodies, full addresses,
   checkout URLs, and raw provider IDs are not printed.
+- Added `docs/staging-support-mail-reference-lookup-proof-2026-06-02.md` with
+  Fly staging release `v29` evidence for
+  `snailmail-admin payments orders support-lookup`: found lookup by
+  customer-visible `mail_...`, approximate-time filtering, receipt-filtered
+  no-result behavior, plain no-result behavior, payment/latest-attempt state,
+  fulfillment state, address support summaries, and next-action flags.
 
 ## 2026-06-01
 
