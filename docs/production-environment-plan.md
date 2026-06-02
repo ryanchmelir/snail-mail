@@ -385,8 +385,8 @@ Launch Operations / Trust checklist. The production proof must not skip these
 operational gates:
 
 - A support inbox exists and an owner/operator is assigned for the proof window.
-- `support@stamps.sh` receipt and owner access are verified by external test
-  email and reply, not just DNS/MX records.
+- `support@stamps.sh` receipt/reply plus owner and backup-owner access are
+  verified by external test email and reply, not just DNS/MX records.
 - Public support/FAQ/privacy/terms copy has been checked for production launch
   truth, support readiness, and legal/policy fit.
 - If fulfillment is fake, disabled, or live mail is not approved for a private

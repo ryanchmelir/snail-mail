@@ -1338,7 +1338,8 @@ environment without recording secrets or raw customer/provider identifiers.
 Support inbox:
 
 - Domain-level mail routing: pass. `stamps.sh` MX resolves to Porkbun
-  forwarding hosts and SPF includes Porkbun.
+  forwarding hosts and SPF includes Porkbun. Public DNS also points
+  `stamps.sh` nameservers at Porkbun.
 - `support@stamps.sh` mailbox/forwarding rule: not verified. Requires owner
   confirmation from the mail provider or support tool.
 - Receipt proof: not verified. Requires an external test email to
@@ -1351,28 +1352,34 @@ Support inbox:
 Dashboard/access proof:
 
 - Fly: partial pass. Local `flyctl` auth can see the `stamps-sh` org and
-  staging resources. Production Fly app and production Managed Postgres are not
-  visible in the org as of this check, so production Fly app/MPG dashboard
-  access is not complete.
+  staging resources. Production Fly app, production Managed Postgres, and a Fly
+  Log Shipper app are not visible in the org as of this check, so production
+  Fly app/MPG/log dashboard access is not complete.
 - Stripe: partial pass. Stripe CLI can retrieve the account object with raw
-  account identifier redacted from evidence. Owner/backup-owner dashboard access
-  and live/test Payments, Checkout Sessions, webhooks, refunds, disputes,
-  branding, and payment-method settings are not fully verified.
+  account identifier redacted from evidence; the account object reports payments
+  and payouts enabled, details submitted, United States country, and USD default
+  currency. The CLI can also list Checkout Sessions, webhook endpoints, refunds,
+  and disputes in aggregate without recording raw object IDs. Owner/backup-owner
+  dashboard access, live/test mode separation, branding, and payment-method
+  settings are not fully verified.
 - Lob: not verified. Live/test Letters, Address Verification logs, webhooks,
   billing, postage/account settings, and provider status access require owner
-  dashboard/API access.
+  dashboard/API access. No local Lob CLI was available in this proof run.
 - DNS registrar: not verified. Public DNS can be queried, but registrar access
   for `stamps.sh` records, TTLs, mail routing, and rollback controls requires
   owner dashboard access.
 - GitHub: partial local evidence only. The local repo remote points at the
-  expected GitHub repository, but owner dashboard access, security settings,
-  release evidence, and rollback permissions were not verified.
-- Central logs: not verified. Production log sink, retention, search, redaction
-  sampling, and owner access remain unproven.
+  expected GitHub repository and `origin/main` is reachable, but owner dashboard
+  access, backup-owner access, security settings, release evidence, and rollback
+  permissions were not verified.
+- Better Stack Logs: not verified. Production log sink, Fly Log Shipper
+  provisioning, 30-day retention, search, redaction sampling, and owner/
+  backup-owner access remain unproven. No local Better Stack or Logtail CLI was
+  available in this proof run.
 - Uptime checks: not verified. No owner monitor dashboard/access proof exists.
-  Ad hoc HTTPS `/healthz` failed during this run; HTTP `/healthz` returned a
-  redirect. This remains a public-launch blocker until production HTTPS and
-  monitoring are green.
+  Ad hoc HTTPS checks for `/healthz` and `/` failed during this run with a TLS
+  handshake error. This remains a public-launch blocker until production HTTPS
+  and Better Stack monitoring are green.
 - Support inbox/tool: not verified beyond public DNS mail routing.
 - Incident channel: not verified. Named responders and owner-accessible
   incident channel/paging target remain unproven.
@@ -1397,12 +1404,16 @@ Readiness result:
 
 - Private production proof: no-go. Required blockers are support inbox
   receipt/reply proof, support backup-owner access, named proof-window owners,
-  production dashboard subset access, finalized monitor/log setup proof, and
-  production/release-candidate `mail_...` lookup proof.
+  owner and backup-owner access for Fly, Stripe, Lob, DNS, GitHub, Better Stack
+  Logs, Better Stack Uptime, support tooling, and incident channel, provisioned
+  Fly Log Shipper/Better Stack Logs with initial 30-day retention, provisioned
+  Better Stack Uptime monitors, and production/release-candidate `mail_...`
+  lookup proof.
 - Public launch: no-go. Required blockers are production Fly/MPG creation and
-  access, live Stripe/Lob dashboard access, central logs, uptime monitoring,
-  incident channel, support inbox proof, final legal review of public terms and
-  privacy, and support/admin surfaces or owner-accepted manual-risk exceptions.
+  access, live Stripe/Lob dashboard access, Better Stack Logs, Better Stack
+  Uptime monitoring, incident channel, support inbox proof, final legal review
+  of public terms and privacy, and support/admin surfaces or owner-accepted
+  manual-risk exceptions.
 
 #### Missing Support/Admin Surfaces
 
