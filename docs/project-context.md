@@ -1617,6 +1617,14 @@ false promises:
   URLs, card/bank data, database URLs, or secrets. It is an admin read model
   only: no `/pay` runtime behavior, payment read-model setting, apply path,
   fulfillment enablement, or mail submission changed.
+- Staging acceptance for the support lookup was captured in
+  `docs/staging-support-mail-reference-lookup-proof-2026-06-02.md` on Fly
+  release `v29`. The proof used existing staging reference `mail_1C40B` and
+  showed found lookup, approximate-time filtering, receipt-filtered no-result,
+  plain no-result, payment/latest-attempt state, submitted fulfillment state,
+  address support summaries, and next-action flags. Existing staging data did
+  not expose an ambiguous `mail_...` through read-only operator surfaces, so
+  ambiguous behavior remains covered by the committed admin command test.
 - The first Lob test-mode paid-order preflight record is
   `docs/fulfillment-lob-test-paid-order-preflight-record-2026-05-31.md`:
   queueing one explicit paid order succeeded, but explicit Lob submit returned
