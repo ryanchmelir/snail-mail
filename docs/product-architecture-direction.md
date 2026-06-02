@@ -1421,6 +1421,47 @@ checkout URLs, invite codes, and raw provider URLs.
 | Support tooling owner/backup-owner access | No support inbox/tool dashboard proof, receive/reply audit trail, tagging, or escalation workflow was available beyond public DNS mail routing. | Blocker: support tooling access is not verified. |
 | Incident channel owner/backup-owner access | No incident channel, paging route, named responder list, or backup-owner access proof was available in this run. | Blocker: incident channel access is not verified. |
 
+Closure attempt from `codex/launch-ops-private-proof-gates`:
+
+- Available local tools were limited to `flyctl`, `stripe`, `curl`, `jq`, `nc`,
+  and `openssl`. No non-interactive environment variable names were present for
+  Better Stack, Logtail, Lob, Porkbun/DNS, support mailbox SMTP/IMAP, GitHub
+  dashboard, support tooling, or incident-channel provisioning.
+- Fly proof remained partial: local auth can see the `stamps-sh` org, but only
+  staging resources and a builder app were visible. No production app,
+  production Managed Postgres, or Fly Log Shipper app was visible.
+- Stripe proof remained partial: CLI reads the account object in redacted form
+  and lists aggregate Checkout Session, webhook endpoint, refund, and dispute
+  collections, but this does not prove owner/backup-owner dashboard access,
+  branding, live/test mode review, or payment-method settings.
+- Live endpoint probes remained red: HTTPS `/healthz` and `/` failed during TLS
+  handshake, and TCP `stamps.sh:23234` timed out.
+- Better Stack Logs was not provisioned from this environment because no Better
+  Stack source token, ingest host, owner dashboard access, or production Fly app
+  scope was available. Creating an unconfigured Fly Log Shipper app would not
+  satisfy the private-proof gate.
+- Better Stack Uptime monitors were not provisioned from this environment
+  because no Better Stack API/dashboard access or incident-channel target was
+  available, and the live endpoints are not green.
+
+Green evidence required before private proof:
+
+- Support inbox: redacted external test timestamp, receipt in the support tool,
+  reply from the approved support identity, owner access check, and backup-owner
+  access check.
+- Owner/backup-owner dashboards: redacted role/access checks for Fly, Stripe,
+  Lob, DNS registrar, GitHub, Better Stack Logs, Better Stack Uptime, support
+  tooling, and incident channel. Notes must not include raw account IDs,
+  provider object IDs, invite codes, secrets, or customer data.
+- Better Stack Logs: deployed Fly Log Shipper scoped to production app logs,
+  Better Stack source retention set to 30 days or an owner-approved exception,
+  searchable API/SSHD/future-worker log evidence by time/status/reference, and a
+  redaction sample showing no secrets, checkout URLs/tokens, provider IDs/URLs,
+  database URLs, full addresses, letter bodies, invite codes, or PDF bytes.
+- Better Stack Uptime: green monitors for `https://stamps.sh/healthz`,
+  `https://stamps.sh/`, and TCP `stamps.sh:23234`, with alert routing to the
+  owner-approved incident channel and backup-owner access verified.
+
 Private proof decision: no-go. The proof cannot start until the blocker rows
 above have real owner/backup-owner evidence and the support receipt/reply,
 Better Stack Logs, and Better Stack Uptime gates are verified with redacted
