@@ -47,12 +47,14 @@ type paymentOrderSupportCandidate struct {
 	CheckoutLink  domain.CheckoutLink
 	Submission    domain.FulfillmentSubmission
 
-	RecipientValidation      domain.AddressValidation
-	RecipientValidationFound bool
-	ReturnAddress            domain.ReturnAddress
-	ReturnAddressFound       bool
-	ReturnValidation         domain.AddressValidation
-	ReturnValidationFound    bool
+	RecipientValidation        domain.AddressValidation
+	RecipientValidationFound   bool
+	RecipientValidationSummary app.AddressValidationSupportSummary
+	ReturnAddress              domain.ReturnAddress
+	ReturnAddressFound         bool
+	ReturnValidation           domain.AddressValidation
+	ReturnValidationFound      bool
+	ReturnValidationSummary    app.AddressValidationSupportSummary
 
 	Issues []string
 }
@@ -250,6 +252,9 @@ func loadPaymentOrderSupportCandidate(ctx context.Context, store storage.Store, 
 	} else if !errors.Is(err, storage.ErrNotFound) {
 		return paymentOrderSupportCandidate{}, err
 	}
+	if err := loadPaymentOrderSupportAddressSummaries(ctx, store, &candidate); err != nil {
+		return paymentOrderSupportCandidate{}, err
+	}
 	candidate.Issues = append(candidate.Issues, supportDataIssues(candidate)...)
 	return candidate, nil
 }
@@ -318,9 +323,11 @@ func writePaymentOrderSupportDetail(w io.Writer, candidate paymentOrderSupportCa
 	fmt.Fprintf(w, "%srecipient_validation_status: %s\n", prefix, emptyDash(string(candidate.RecipientValidation.Status)))
 	fmt.Fprintf(w, "%srecipient_validation_approved: %t\n", prefix, candidate.RecipientValidationFound && candidate.RecipientValidation.Approved)
 	fmt.Fprintf(w, "%srecipient_validation_provider: %s\n", prefix, emptyDash(candidate.RecipientValidation.Provider))
+	writePaymentOrderAddressValidationSummary(w, prefix+"recipient", candidate.RecipientValidationSummary)
 	fmt.Fprintf(w, "%sreturn_validation_status: %s\n", prefix, emptyDash(string(candidate.ReturnValidation.Status)))
 	fmt.Fprintf(w, "%sreturn_validation_approved: %t\n", prefix, candidate.ReturnValidationFound && candidate.ReturnValidation.Approved)
 	fmt.Fprintf(w, "%sreturn_validation_provider: %s\n", prefix, emptyDash(candidate.ReturnValidation.Provider))
+	writePaymentOrderAddressValidationSummary(w, prefix+"return", candidate.ReturnValidationSummary)
 	fmt.Fprintf(w, "%sfulfillment_submission_id: %s\n", prefix, emptyDash(string(candidate.Submission.ID)))
 	fmt.Fprintf(w, "%sfulfillment_submission_status: %s\n", prefix, supportFulfillmentState(candidate))
 	fmt.Fprintf(w, "%sfulfillment_submission_provider: %s\n", prefix, emptyDash(candidate.Submission.Provider))
@@ -433,8 +440,14 @@ func supportDataIssues(candidate paymentOrderSupportCandidate) []string {
 	if candidate.Order.RecipientAddressValidationID != "" && !candidate.RecipientValidationFound {
 		issues = append(issues, "recipient_validation_not_found")
 	}
+	if issue := supportAddressSummaryIssue("recipient", candidate.RecipientValidationSummary); issue != "" {
+		issues = append(issues, issue)
+	}
 	if candidate.ReturnAddressFound && candidate.ReturnAddress.AddressValidationID != "" && !candidate.ReturnValidationFound {
 		issues = append(issues, "return_validation_not_found")
+	}
+	if issue := supportAddressSummaryIssue("return", candidate.ReturnValidationSummary); issue != "" {
+		issues = append(issues, issue)
 	}
 	if candidate.Submission.ID != "" &&
 		(candidate.Submission.UserID != candidate.Order.UserID ||
@@ -443,6 +456,66 @@ func supportDataIssues(candidate paymentOrderSupportCandidate) []string {
 		issues = append(issues, "fulfillment_submission_order_mismatch")
 	}
 	return issues
+}
+
+func supportAddressSummaryIssue(prefix string, summary app.AddressValidationSupportSummary) string {
+	switch summary.State {
+	case "", app.AddressValidationSupportChecked, app.AddressValidationSupportStandardizedForMail, app.AddressValidationSupportUpdatedForThisLetter:
+		return ""
+	case app.AddressValidationSupportStaleMismatch:
+		return prefix + "_address_validation_stale_mismatch"
+	case app.AddressValidationSupportMissing:
+		return prefix + "_address_validation_missing"
+	case app.AddressValidationSupportNeedsUserChoice:
+		return prefix + "_address_validation_needs_user_choice"
+	case app.AddressValidationSupportUndeliverable:
+		return prefix + "_address_validation_undeliverable"
+	case app.AddressValidationSupportProviderUnavailable:
+		return prefix + "_address_validation_provider_unavailable"
+	default:
+		return prefix + "_address_validation_unresolved"
+	}
+}
+
+func loadPaymentOrderSupportAddressSummaries(ctx context.Context, store storage.Store, candidate *paymentOrderSupportCandidate) error {
+	if candidate == nil {
+		return nil
+	}
+	validationService := app.NewAddressValidationService(store, nil)
+	recipientSummary, err := validationService.SupportSummaryForValidation(ctx, app.AddressValidationInput{
+		UserID:  candidate.Order.UserID,
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    candidate.Letter.ToName,
+		Address: candidate.Letter.ToAddress,
+		Country: "US",
+	}, candidate.Order.RecipientAddressValidationID)
+	if err != nil {
+		if !errors.Is(err, storage.ErrNotFound) {
+			return err
+		}
+		recipientSummary = app.MissingAddressValidationSupportSummary(domain.AddressValidationPurposeRecipient)
+	}
+	candidate.RecipientValidationSummary = recipientSummary
+
+	if !candidate.ReturnAddressFound {
+		candidate.ReturnValidationSummary = app.MissingAddressValidationSupportSummary(domain.AddressValidationPurposeReturn)
+		return nil
+	}
+	returnSummary, err := validationService.SupportSummaryForValidation(ctx, app.AddressValidationInput{
+		UserID:  candidate.Order.UserID,
+		Purpose: domain.AddressValidationPurposeReturn,
+		Name:    candidate.ReturnAddress.Name,
+		Address: candidate.ReturnAddress.MailingAddress(),
+		Country: candidate.ReturnAddress.Country,
+	}, candidate.ReturnAddress.AddressValidationID)
+	if err != nil {
+		if !errors.Is(err, storage.ErrNotFound) {
+			return err
+		}
+		returnSummary = app.MissingAddressValidationSupportSummary(domain.AddressValidationPurposeReturn)
+	}
+	candidate.ReturnValidationSummary = returnSummary
+	return nil
 }
 
 func supportPaymentState(candidate paymentOrderSupportCandidate) string {

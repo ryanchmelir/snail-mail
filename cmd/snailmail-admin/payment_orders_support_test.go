@@ -77,7 +77,13 @@ func TestAdminPaymentsOrdersSupportLookupPaid(t *testing.T) {
 		"price: $2.99",
 		"page_count: 2",
 		"recipient_validation_approved: true",
+		"recipient_address_summary_state: checked",
+		"recipient_address_summary_evidence_category: exact_deliverable",
+		"recipient_address_summary_provider: fake",
 		"return_validation_approved: true",
+		"return_address_summary_state: checked",
+		"return_address_summary_evidence_category: exact_deliverable",
+		"return_address_summary_provider: fake",
 		"fulfillment_submission_status: missing",
 		"support_next_action_investigate_fulfillment: true",
 	} {
@@ -385,16 +391,18 @@ func createSupportLookupFixture(t *testing.T, store storage.Store, opts supportL
 	if err != nil {
 		t.Fatalf("create user: %v", err)
 	}
-	recipientValidation := createAdminAddressUsageSnapshot(t, store, user.ID, "fake", domain.AddressValidationPurposeRecipient, domain.AddressValidationDeliverable, "deliverable", domain.AddressCorrectionNone, "deliverable", true)
-	returnValidation := createAdminAddressUsageSnapshot(t, store, user.ID, "fake", domain.AddressValidationPurposeReturn, domain.AddressValidationDeliverable, "deliverable", domain.AddressCorrectionNone, "deliverable", true)
-	returnAddress := domain.NewReturnAddress(user.ID, "Sensitive Sender", domain.NewAddress("456 Return Road\nArlington, VA 22201"), "US")
+	recipientAddress := domain.NewAddress("123 Private Lane\nArlington, VA 22201")
+	returnAddressLines := domain.NewAddress("456 Return Road\nArlington, VA 22201")
+	recipientValidation := createSupportLookupAddressValidation(t, store, user.ID, domain.AddressValidationPurposeRecipient, "Sensitive Recipient", recipientAddress)
+	returnValidation := createSupportLookupAddressValidation(t, store, user.ID, domain.AddressValidationPurposeReturn, "Sensitive Sender", returnAddressLines)
+	returnAddress := domain.NewReturnAddress(user.ID, "Sensitive Sender", returnAddressLines, "US")
 	returnAddress.AddressValidationID = returnValidation.ID
 	returnAddress.ReceiptEmail = opts.receiptEmail
 	if _, err := store.SaveReturnAddress(ctx, returnAddress); err != nil {
 		t.Fatalf("save return address: %v", err)
 	}
 
-	letter := domain.NewLetterDraft("Sensitive Sender", "Sensitive Recipient", domain.NewAddress("123 Private Lane\nArlington, VA 22201"), "Secret body that must not appear in support output.")
+	letter := domain.NewLetterDraft("Sensitive Sender", "Sensitive Recipient", recipientAddress, "Secret body that must not appear in support output.")
 	letter.UserID = user.ID
 	letter.State = opts.letterState
 	letter.RecipientAddressValidationID = recipientValidation.ID
@@ -503,6 +511,29 @@ func createSupportLookupFixture(t *testing.T, store storage.Store, opts supportL
 		attempt:       attempt,
 		submission:    submission,
 	}
+}
+
+func createSupportLookupAddressValidation(t *testing.T, store storage.Store, userID domain.UserID, purpose domain.AddressValidationPurpose, name string, addr domain.Address) domain.AddressValidation {
+	t.Helper()
+	validation := domain.NewAddressValidation(userID, purpose, name, addr)
+	validation.NormalizedName = name
+	validation.NormalizedAddress = addr
+	validation.Country = "US"
+	validation.Provider = "fake"
+	validation.Status = domain.AddressValidationDeliverable
+	validation.Deliverability = "deliverable"
+	validation.CorrectionRequired = domain.AddressCorrectionNone
+	validation.DecisionOutcome = domain.AddressValidationDecisionAutoContinue
+	validation.CorrectionClass = domain.AddressValidationCorrectionClassSafeStandardization
+	created, err := store.CreateAddressValidation(context.Background(), validation)
+	if err != nil {
+		t.Fatalf("create support lookup address validation: %v", err)
+	}
+	created, err = app.NewAddressValidationService(store, nil).ApproveAddressValidation(context.Background(), userID, created.ID)
+	if err != nil {
+		t.Fatalf("approve support lookup address validation: %v", err)
+	}
+	return created
 }
 
 func assertSupportLookupRedacted(t *testing.T, text string) {

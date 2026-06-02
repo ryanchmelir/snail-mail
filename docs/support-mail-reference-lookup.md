@@ -33,7 +33,10 @@ The support view includes:
   session state, and paid timestamp when available;
 - page count, currency, amount, rendered-artifact IDs, byte counts, and whether
   an artifact hash is present;
-- recipient and return address-validation status, approval flag, and provider;
+- recipient and return address-validation status, approval flag, provider, and
+  redacted support-summary labels such as `checked`, `standardized_for_mailing`,
+  `needs_user_choice`, `undeliverable`, `provider_unavailable`, `stale_mismatch`,
+  and `missing`;
 - fulfillment submission state, provider presence, attempt count, and lifecycle
   timestamps;
 - support next-action flags for collect-more-info, payment completion, retry,
