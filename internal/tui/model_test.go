@@ -598,6 +598,25 @@ func TestSenderStructuredFieldsUseArrowNavigation(t *testing.T) {
 	}
 }
 
+func TestControlRunesDispatchAsNavigationNotText(t *testing.T) {
+	m := newModel(lipgloss.DefaultRenderer())
+
+	m.step = stepTo
+	m.focusRecipientName()
+	m.toName.SetValue("Grace Hopper")
+	updateForTest(t, m, tea.KeyMsg(tea.Key{Type: tea.KeyRunes, Runes: []rune{'\t'}}))
+	if m.step != stepTo || m.recipientField != recipientFieldAddress {
+		t.Fatalf("literal tab rune from recipient name = step %v field %d, want recipient street 1", m.step, m.recipientField)
+	}
+
+	m.step = stepBody
+	m.body.Focus()
+	updateForTest(t, m, tea.KeyMsg(tea.Key{Type: tea.KeyRunes, Runes: []rune{'\t'}}))
+	if m.step != stepPreview {
+		t.Fatalf("literal tab rune from body = step %v, want preview", m.step)
+	}
+}
+
 func TestAccountSenderProfileFieldsUseArrowNavigation(t *testing.T) {
 	store := memory.NewStore()
 	user, err := store.CreateUser(context.Background())

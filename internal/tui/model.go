@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/textinput"
@@ -523,7 +524,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.clampPreviewScroll()
 		return m, nil
 	case tea.KeyMsg:
-		key := msg.String()
+		key := normalizedKeyString(msg)
 		if m.showSplash {
 			if key == "ctrl+c" {
 				return m, tea.Quit
@@ -667,7 +668,27 @@ func (m *Model) fieldEditing() bool {
 }
 
 func printableKey(msg tea.KeyMsg) bool {
-	return msg.Type == tea.KeyRunes && len(msg.Runes) > 0
+	if msg.Type != tea.KeyRunes || len(msg.Runes) == 0 {
+		return false
+	}
+	for _, r := range msg.Runes {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
+
+func normalizedKeyString(msg tea.KeyMsg) string {
+	if msg.Type == tea.KeyRunes && len(msg.Runes) == 1 {
+		switch msg.Runes[0] {
+		case '\t':
+			return "tab"
+		case '\r', '\n':
+			return "enter"
+		}
+	}
+	return msg.String()
 }
 
 func action(label string, keys []string, run func(*Model, string) tea.Cmd) tuiAction {
