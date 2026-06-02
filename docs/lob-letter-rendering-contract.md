@@ -200,6 +200,11 @@ Physical proof before public live send:
   typography, page count, folding, and overall quality.
 - Record pass/fail without storing full addresses or letter content in shared
   docs.
+- Use
+  `docs/fulfillment-owner-controlled-physical-proof-runbook-2026-06-02.md`
+  for the prepared operator path. Do not execute it until preview-route staging
+  proof, production Lob posture, central logs, and explicit principal/product
+  approval are complete.
 
 ## Ownership
 

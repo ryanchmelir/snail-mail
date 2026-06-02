@@ -4,6 +4,13 @@
 
 ### Added
 
+- Added
+  `docs/fulfillment-owner-controlled-physical-proof-runbook-2026-06-02.md`
+  for the future one-letter owner-controlled physical proof using the accepted
+  deterministic PDF renderer and `address_placement=top_first_page`. The
+  runbook is prepared only; live execution remains sealed behind preview-route
+  staging proof, production Lob/webhook/secret posture, central log retention,
+  and explicit principal/product approval.
 - Recorded the Lob test-mode rendered proof for the repo-owned deterministic
   PDF mailpiece in `docs/lob-letter-rendered-proof-2026-06-02.md`: staging
   used a Lob `test_...` key, `address_placement=top_first_page`, request-path

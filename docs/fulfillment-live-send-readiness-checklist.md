@@ -76,6 +76,10 @@ Known blockers:
   production webhook smoke, central log retention posture, owner-controlled
   physical proof, and explicit principal/product approval for real physical
   mail.
+- The owner-controlled physical proof runbook is prepared in
+  `docs/fulfillment-owner-controlled-physical-proof-runbook-2026-06-02.md`,
+  but it must not be executed until the current preview route is proven in
+  staging and explicit approval authorizes one real physical letter.
 - Principal/product approval for live mail has not been granted.
 
 ## Non-Negotiable Gates
@@ -236,6 +240,9 @@ product.
   have automated render tests.
 - [x] Lob test-mode rendered proof is visually inspected and accepted. Evidence
   is recorded in `docs/lob-letter-rendered-proof-2026-06-02.md`.
+- [x] Owner-controlled physical proof runbook is prepared, with live execution
+  sealed behind preview-route proof, production Lob posture, central logs, and
+  explicit approval.
 - [ ] One owner-approved physical live proof is received and inspected before
   public live send.
 
