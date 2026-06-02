@@ -491,6 +491,8 @@ func writeCheckoutPage(w http.ResponseWriter, status int, title string, message 
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#050505">
   <title>` + escapedTitle + ` - stamps.sh</title>
   <style>
     :root {

@@ -180,6 +180,8 @@ func TestStripePaymentReturnPages(t *testing.T) {
 		for _, want := range []string{
 			"$ ssh stamps.sh",
 			"checkout return",
+			`<meta name="color-scheme" content="dark">`,
+			`<meta name="theme-color" content="#050505">`,
 			"--accent: #e5483e",
 			"color-scheme: dark",
 			`class="cursor"`,

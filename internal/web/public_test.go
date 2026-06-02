@@ -54,6 +54,14 @@ func TestPublicPagesRender(t *testing.T) {
 			t.Fatalf("%s cache control = %q, want %q", tc.path, got, PublicCacheControl)
 		}
 		body := rec.Body.String()
+		for _, want := range []string{
+			`<meta name="color-scheme" content="light">`,
+			`<meta name="theme-color" content="#ffffff">`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("%s body missing meta tag %q", tc.path, want)
+			}
+		}
 		for _, want := range tc.want {
 			if !strings.Contains(body, want) {
 				t.Fatalf("%s body missing %q", tc.path, want)
@@ -84,11 +92,21 @@ func TestPublicPagesDoNotExposePrivateOperationalData(t *testing.T) {
 			"provider_submission_id",
 			"raw Stripe URLs",
 			"123 Main St",
+			"staging",
+			"proof",
+			"pre-launch",
+			"proof-mode",
+			"sandbox",
+			"fake",
 			"Launch pricing is still pending",
+			"launch product",
+			"pending",
 			"service margin",
 			"USPS-compatible fulfillment",
 			"Draft terms",
+			"owner",
 			"legal review",
+			"provider",
 		} {
 			if strings.Contains(body, forbidden) {
 				t.Fatalf("%s body exposed forbidden value %q", path, forbidden)
@@ -145,6 +163,7 @@ func TestHomepageCommandIsCopyButton(t *testing.T) {
 		`--accent: #e5483e`,
 		`--accent-dark: #b7352d`,
 		`width: 0.64ch`,
+		`line-height: 1.25`,
 		`@media (prefers-reduced-motion: reduce)`,
 	} {
 		if !strings.Contains(body, want) {
@@ -162,6 +181,43 @@ func TestHomepageCommandIsCopyButton(t *testing.T) {
 		if strings.Contains(body, removed) {
 			t.Fatalf("homepage still contains static command markup %q", removed)
 		}
+	}
+}
+
+func TestHomepageHasMobileTerminalNav(t *testing.T) {
+	mux := http.NewServeMux()
+	RegisterPublicRoutes(mux)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	mux.ServeHTTP(rec, req)
+
+	body := rec.Body.String()
+	for _, want := range []string{
+		`<body class="home-page">`,
+		`<nav class="site-nav" aria-label="Main navigation">`,
+		`<nav class="home-mobile-nav" aria-label="Main navigation">`,
+		`.home-page .site-nav`,
+		`.home-mobile-nav`,
+		`content: "> ";`,
+		`text-transform: lowercase;`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("homepage terminal nav missing %q", want)
+		}
+	}
+	hintIndex := strings.Index(body, `<p class="mail-hint">`)
+	navIndex := strings.Index(body, `<nav class="home-mobile-nav"`)
+	if hintIndex == -1 || navIndex == -1 || navIndex < hintIndex {
+		t.Fatalf("homepage mobile nav should render after the mail hint")
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/pricing", nil)
+	mux.ServeHTTP(rec, req)
+
+	if body := rec.Body.String(); !strings.Contains(body, `<body class="content-page">`) {
+		t.Fatalf("secondary page missing content-page body class")
 	}
 }
 

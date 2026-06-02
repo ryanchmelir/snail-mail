@@ -109,7 +109,7 @@ var publicPages = map[string]page{
 					},
 					{
 						Question: "Can I send a batch of letters?",
-						Answer:   "No. The launch product is for careful one-off letters, not campaigns or mail operations.",
+						Answer:   "No. stamps.sh is for careful one-off letters, not campaigns.",
 					},
 					{
 						Question: "Where do card details go?",
@@ -182,7 +182,7 @@ var publicPages = map[string]page{
 			{
 				Heading: "Logs",
 				Paragraphs: []string{
-					"Logs may include timestamps, status names, page visits, and short mail references. Logs should not include letter bodies, full postal addresses, payment links, or card details.",
+					"Logs may include timestamps, page visits, short mail references, and basic status updates. Logs should not include letter bodies, full postal addresses, payment links, or card details.",
 				},
 			},
 			{
@@ -245,6 +245,8 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="{{.Description}}">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#ffffff">
   <title>{{.HTMLTitle}}</title>
   <style>
     :root {
@@ -381,7 +383,7 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
       display: inline-block;
       font-size: 0.36em;
       font-weight: 700;
-      line-height: 1;
+      line-height: 1.25;
       margin-left: 0;
       max-width: 0;
       opacity: 0;
@@ -446,6 +448,10 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
       color: var(--muted);
       margin-top: 2.6rem;
       font-size: 0.92rem;
+    }
+
+    .home-mobile-nav {
+      display: none;
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -514,6 +520,44 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
         margin-top: 0.85rem;
       }
 
+      .home-page .site-header {
+        padding-bottom: 2rem;
+      }
+
+      .home-page .site-nav {
+        display: none;
+      }
+
+      .home-mobile-nav {
+        display: grid;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+        gap: 0.2rem;
+        justify-content: start;
+        margin-top: 3rem;
+      }
+
+      .home-mobile-nav a {
+        color: var(--muted);
+        text-decoration: none;
+        text-transform: lowercase;
+        width: max-content;
+      }
+
+      .home-mobile-nav a::before {
+        color: var(--muted);
+        content: "> ";
+      }
+
+      .home-mobile-nav a:hover,
+      .home-mobile-nav a:focus-visible {
+        color: var(--fg);
+        text-decoration: none;
+      }
+
+      .home-page .home {
+        padding-top: clamp(1.75rem, 6vh, 3rem);
+      }
+
       .command-copy {
         font-size: 1.72rem;
       }
@@ -525,11 +569,11 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
     }
   </style>
 </head>
-<body>
+<body class="{{if .Home.Command}}home-page{{else}}content-page{{end}}">
   <div class="wrap">
     <header class="site-header">
       <a class="wordmark" href="/">stamps.sh</a>
-      <nav aria-label="Main navigation">
+      <nav class="site-nav" aria-label="Main navigation">
         {{$current := .Path}}{{range .Nav}}
           <a href="{{.Path}}"{{if eq .Path $current}} aria-current="page"{{end}}>{{.Label}}</a>
         {{end}}
@@ -545,6 +589,11 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
           <span id="copy-status" class="sr-only" role="status" aria-live="polite"></span>
           <h1>{{.Home.Tagline}}</h1>
           <p class="mail-hint">{{.Home.Hint}}</p>
+          <nav class="home-mobile-nav" aria-label="Main navigation">
+            {{$current := .Path}}{{range .Nav}}
+              <a href="{{.Path}}"{{if eq .Path $current}} aria-current="page"{{end}}>{{.Label}}</a>
+            {{end}}
+          </nav>
         </div>
       {{else}}
         <h1 class="page-title">{{.Title}}</h1>
