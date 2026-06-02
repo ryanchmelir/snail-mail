@@ -1635,6 +1635,31 @@ Slice P26: staging deploy/update for main commit 5291e87.
   token was recorded, no support cancel `--apply` was run, no
   `submit-lob-test` command was run, and no backfill `--apply` was run.
 
+Slice P27: staging deploy/update for main commit d3d0513.
+
+- Preserved `docs/staging-main-d3d0513-deploy-2026-06-02.md`.
+- Deployed integrated `main` commit `d3d0513` (`Move checkout preview link into
+  Stripe`) to `snailmail-staging`, keeping the first-party preview route while
+  moving the customer-facing exact PDF preview link into hosted Stripe Checkout
+  copy.
+- Recorded Fly release version `36`, release ID
+  `OPOl42Nkk3GOmHnJwzlvPngLv`, and image
+  `registry.fly.io/snailmail-staging:deployment-01KT53D6ZSVYB71BHR8FQS60JA`.
+- Verified API health `ok`, public pages `200`, Fly machine checks for `api`
+  and `sshd`, public SSH TCP `23234` reaching the Go/Wish auth boundary before
+  expected publickey rejection, `payment_read_model=order_attempt`,
+  `address_provider=lob`, `LOB_API_KEY_MODE=test`, `STRIPE_SECRET_KEY_MODE=test`,
+  and fulfillment guardrails disabled.
+- Verified `/pay/not-a-real-token/preview` returns `410` with
+  `Cache-Control: no-store`, no-index/no-referrer/nosniff headers, and
+  unavailable/expired copy.
+- No production resources were created, no DNS was changed, no production
+  secrets or payment settings were changed, no provider secrets were changed,
+  no fulfillment enablement was changed, no live Lob sends were enabled, no
+  worker loop was started, no PDF bytes were fetched or recorded, no checkout
+  token was recorded, no support cancel `--apply` was run, no
+  `submit-lob-test` command was run, and no backfill `--apply` was run.
+
 Slice Address-v34-canonical-normalization-proof: staging evidence for the
 canonical address normalization fix.
 
