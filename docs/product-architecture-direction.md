@@ -1400,6 +1400,32 @@ Finalized ops tooling choices:
   Slack, PagerDuty, or email incident routing, Better Stack alerts may target
   that channel instead, but owner and backup-owner access must be recorded.
 
+#### Private Production Proof Gate Record - 2026-06-02
+
+Scope: private production proof blockers only. Evidence below comes from the
+local/operator environment and public DNS/network checks. It intentionally omits
+secrets, raw provider/customer identifiers, full addresses, letter contents,
+checkout URLs, invite codes, and raw provider URLs.
+
+| Gate | Redacted evidence attempted | Private-proof status |
+| --- | --- | --- |
+| `support@stamps.sh` receipt and reply | Public DNS mail routing passes: MX resolves to Porkbun forwarding hosts, SPF includes Porkbun, and nameservers are Porkbun. No support-inbox login, received test message, or reply-from-support proof was available in this run. | Blocker: receipt/reply is not verified. |
+| Backup-owner support inbox access | No backup-owner support inbox/tool login or role check was available in this run. | Blocker: backup-owner access is not verified. |
+| Fly owner/backup-owner access | Local `flyctl` can see the `stamps-sh` org, staging app resources, and staging Managed Postgres. No production Fly app, production Managed Postgres, or Fly Log Shipper app was visible. Backup-owner access was not checked. | Blocker: production Fly and backup-owner access are not verified. |
+| Stripe owner/backup-owner access | Stripe CLI can read the account object in redacted form and can list aggregate Checkout Session, webhook endpoint, refund, and dispute collections without recording raw object IDs. Dashboard owner access, backup-owner access, live/test mode review, branding, and payment-method settings were not verified. | Blocker: operational dashboard and backup-owner access are not verified. |
+| Lob owner/backup-owner access | No local Lob CLI or dashboard/API proof was available in this run. | Blocker: Lob owner/backup-owner access is not verified. |
+| DNS owner/backup-owner access | Public DNS is queryable and points `stamps.sh` nameservers at Porkbun. Registrar login, backup-owner access, TTL controls, mail routing controls, and rollback controls were not verified. | Blocker: DNS registrar owner/backup-owner access is not verified. |
+| GitHub owner/backup-owner access | Local git remote points at the expected repository and `origin/main` is reachable with commit SHA redacted. GitHub dashboard owner access, backup-owner access, security settings, release evidence, and rollback permissions were not verified. | Blocker: GitHub launch access is not verified. |
+| Better Stack Logs retention/search/redaction proof | No Better Stack or Logtail CLI was available. No Better Stack dashboard proof, Fly Log Shipper app, 30-day retention setting, log search, or redaction sample was available. | Blocker: log sink retention/search/redaction proof is not verified. |
+| Better Stack Uptime monitors | No Better Stack Uptime dashboard proof was available. Ad hoc HTTPS checks for `https://stamps.sh/healthz` and `https://stamps.sh/` failed with TLS handshake errors. A bounded TCP check for `stamps.sh:23234` timed out. | Blocker: `/healthz`, `/`, and TCP `23234` monitors are not verified and the live endpoints are not green from this environment. |
+| Support tooling owner/backup-owner access | No support inbox/tool dashboard proof, receive/reply audit trail, tagging, or escalation workflow was available beyond public DNS mail routing. | Blocker: support tooling access is not verified. |
+| Incident channel owner/backup-owner access | No incident channel, paging route, named responder list, or backup-owner access proof was available in this run. | Blocker: incident channel access is not verified. |
+
+Private proof decision: no-go. The proof cannot start until the blocker rows
+above have real owner/backup-owner evidence and the support receipt/reply,
+Better Stack Logs, and Better Stack Uptime gates are verified with redacted
+evidence.
+
 Readiness result:
 
 - Private production proof: no-go. Required blockers are support inbox
