@@ -2408,7 +2408,7 @@ func (m *Model) recipientSidePanel() string {
 		lipgloss.Left,
 		m.kv("country", "US"),
 		m.kv("letter", "real mail"),
-		m.kv("address", "checked before checkout"),
+		m.kv("address", "checked before payment"),
 	))
 }
 
@@ -2478,7 +2478,7 @@ func (m *Model) letterView() string {
 	return lipgloss.JoinVertical(
 		lipgloss.Left,
 		m.r.NewStyle().Bold(true).Render("letter"),
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("plain text rendered to an immutable print preview"),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Plain text becomes a print-ready letter."),
 		"",
 		editor,
 	)
