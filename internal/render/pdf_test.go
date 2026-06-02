@@ -70,8 +70,33 @@ func TestRenderPDFLetterReservesFirstPageLobAddressBand(t *testing.T) {
 	if !strings.Contains(content, "72 540 Td") {
 		t.Fatalf("PDF first-page text origin missing body-safe coordinate: %q", content)
 	}
+	if strings.Count(content, "72 540 Td") != 1 {
+		t.Fatalf("first-page body-safe coordinate count = %d, want 1", strings.Count(content, "72 540 Td"))
+	}
 	if len(artifact.Pages[0].Lines) > pdfLinesThatFit(pdfFirstPageBodyTopPoints) {
 		t.Fatalf("first page lines = %d, exceeds first-page body capacity", len(artifact.Pages[0].Lines))
+	}
+}
+
+func TestRenderPDFLetterIncludesQuietBrandMarkOutsideBodyFlow(t *testing.T) {
+	lines := make([]string, pdfLinesThatFit(pdfFirstPageBodyTopPoints)+1)
+	for i := range lines {
+		lines[i] = "line " + strconv.Itoa(i+1)
+	}
+	artifact := RenderPDFLetter(
+		domain.NewLetterDraft("Ada", "Grace", domain.NewAddress("123 Main St\nArlington, VA 22201"), strings.Join(lines, "\n")),
+		PDFOptions{},
+	)
+	content := string(artifact.Content)
+
+	if artifact.PageCount != 2 {
+		t.Fatalf("page count = %d, want 2", artifact.PageCount)
+	}
+	if got := strings.Count(content, "("+pdfBrandText+") Tj"); got != artifact.PageCount {
+		t.Fatalf("brand mark count = %d, want %d", got, artifact.PageCount)
+	}
+	if !strings.Contains(content, "496 36 Td\n("+pdfBrandText+") Tj") {
+		t.Fatalf("brand mark missing footer coordinate: %q", content)
 	}
 }
 
@@ -157,6 +182,13 @@ func TestRenderPDFLetterPaginatesLongLettersDeterministically(t *testing.T) {
 	}
 	if len(artifact.Pages[1].Lines) != 5 {
 		t.Fatalf("second page line count = %d, want 5", len(artifact.Pages[1].Lines))
+	}
+	content := string(artifact.Content)
+	if strings.Count(content, "72 540 Td") != 1 {
+		t.Fatalf("first-page reserved body origin count = %d, want 1", strings.Count(content, "72 540 Td"))
+	}
+	if !strings.Contains(content, "72 720 Td") {
+		t.Fatalf("second-page body origin missing normal top margin coordinate: %q", content)
 	}
 	if !strings.Contains(string(artifact.Content), "/Count 2") {
 		t.Fatalf("PDF pages tree does not contain page count 2")

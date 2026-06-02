@@ -4025,6 +4025,7 @@ func (m *Model) sentText() string {
 		if previewURL := m.checkoutPreviewURL(); previewURL != "" {
 			lines = append(lines, "", "Exact PDF preview:")
 			lines = append(lines, m.checkoutLinkLine(previewURL))
+			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("top gap = mailing window"))
 		}
 	} else if m.rawCheckoutURL() != "" {
 		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Payment link unavailable. Press R for backup link."))

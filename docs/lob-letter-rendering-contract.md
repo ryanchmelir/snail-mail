@@ -91,6 +91,9 @@ Preview decisions:
 - The exact visual preview should be a first-party, short-lived,
   `Cache-Control: no-store` PDF route that serves the same artifact bytes that
   checkout/payment and fulfillment will use.
+- The payment/TUI surface may explain the visible first-page whitespace with a
+  compact line such as `top gap = mailing window`. Do not print explanatory
+  copy inside the reserved band itself.
 - `/pay` may also show or link the same exact PDF preview before sending the
   user to hosted Stripe Checkout.
 - Terminal image/PDF protocols such as Kitty graphics, iTerm images, or Sixel
@@ -126,8 +129,8 @@ First page:
 
 Subsequent pages:
 
-- Use normal content margins. A 0.75" to 1" margin is acceptable; choose one
-  value and lock it in tests.
+- Use normal content margins. The first-page address reserve must not carry
+  forward to page 2+.
 - Page breaks must be deterministic.
 - No orphaned line should be produced by renderer bugs; long words and long
   lines must wrap safely.
@@ -145,12 +148,14 @@ Typography:
 Branding:
 
 - Keep branding extremely small.
+- Launch branding is a small `stamps.sh` footer mark outside the body flow and
+  outside Lob's first-page address/window/barcode reserve.
 - If a mark is placed in the first-page reserved band, it must not overlap Lob's
   red address/barcode area or the visible envelope-window areas. This requires a
   Lob-rendered proof before acceptance.
-- It is acceptable to have no brand mark on the printed page for launch. The
-  main product magic is the sender using SSH; the received letter should feel
-  calm, legible, and intentional.
+- Top-right branding in the first-page reserved band remains a future proofed
+  variant, not the default launch path. The main product magic is the sender
+  using SSH; the received letter should feel calm, legible, and intentional.
 
 ## Render Contract
 
@@ -177,7 +182,10 @@ Automated tests:
 - Golden PDF/text metadata for a normal one-page letter.
 - Golden proof for a letter long enough to paginate.
 - First-page body baseline starts below the reserved address band.
+- Page 2+ body baselines use normal margins, not the first-page address
+  reserve.
 - No body text is emitted inside the first-page address/barcode reserve.
+- The small brand mark is present outside the body flow.
 - Recipient address is not duplicated in the PDF body.
 - Special characters are escaped without corrupting the PDF.
 - Long unbroken words wrap safely.

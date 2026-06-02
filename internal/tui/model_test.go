@@ -1923,7 +1923,7 @@ func TestAccountContinuePaymentResumesOpenHostedPayment(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("resume should request a payment status refresh")
 	}
-	if view := m.View(); !strings.Contains(view, "Waiting for payment") || !strings.Contains(view, "Open the payment link, then press r to refresh status.") || !strings.Contains(view, "Esc returns to Account.") || !strings.Contains(view, "Editing this letter from Write creates a fresh") || !strings.Contains(view, "payment link.") || !strings.Contains(view, "Exact PDF preview:") || !strings.Contains(view, created.Presentation.ShortCheckoutURL) || !strings.Contains(view, created.Presentation.ShortCheckoutURL+"/preview") || strings.Contains(view, "https://checkout.stripe.test/pay/cs_test_resume") {
+	if view := m.View(); !strings.Contains(view, "Waiting for payment") || !strings.Contains(view, "Open the payment link, then press r to refresh status.") || !strings.Contains(view, "Esc returns to Account.") || !strings.Contains(view, "Editing this letter from Write creates a fresh") || !strings.Contains(view, "payment link.") || !strings.Contains(view, "Exact PDF preview:") || !strings.Contains(view, "top gap = mailing window") || !strings.Contains(view, created.Presentation.ShortCheckoutURL) || !strings.Contains(view, created.Presentation.ShortCheckoutURL+"/preview") || strings.Contains(view, "https://checkout.stripe.test/pay/cs_test_resume") {
 		t.Fatalf("resumed payment view missing payment details: %q", view)
 	}
 	if view := m.View(); !strings.Contains(view, "esc account") || strings.Contains(view, "esc review") {

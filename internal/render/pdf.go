@@ -16,6 +16,10 @@ const (
 	pdfFontSizePoints         = 11
 	pdfLineHeightPoints       = 16
 	pdfDefaultLineWidth       = 70
+	pdfBrandFontSizePoints    = 8
+	pdfBrandXPoints           = 496
+	pdfBrandYPoints           = 36
+	pdfBrandText              = "stamps.sh"
 )
 
 type PDFOptions struct {
@@ -157,6 +161,7 @@ func pdfPageStream(page Page) string {
 	if page.Number == 1 {
 		topY = pdfFirstPageBodyTopPoints
 	}
+	fmt.Fprintf(&out, "0.55 g\nBT\n/F1 %d Tf\n%d %d Td\n(%s) Tj\nET\n0 g\n", pdfBrandFontSizePoints, pdfBrandXPoints, pdfBrandYPoints, escapePDFString(pdfBrandText))
 	fmt.Fprintf(&out, "BT\n/F1 %d Tf\n%d TL\n%d %d Td\n", pdfFontSizePoints, pdfLineHeightPoints, pdfMarginPoints, topY)
 	for i, line := range page.Lines {
 		if i > 0 {
