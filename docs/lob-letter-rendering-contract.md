@@ -73,6 +73,34 @@ Default launch recommendation: deterministic app-generated PDF. It gives us the
 most control, avoids remote HTML/font asset failures, keeps the approved artifact
 stable, and matches the current fulfillment boundary.
 
+## Preview Product Decision
+
+The launch preview source of truth is the generated PDF artifact, not a terminal
+approximation and not the Lob Dashboard.
+
+Preview decisions:
+
+- Keep `address_placement=top_first_page` as the default launch layout.
+- Treat `address_placement=insert_blank_page` as an explicit proof/fallback
+  variant only. It may make our supplied PDF pages more visually isolated, but
+  Lob charges for the extra page and the recipient receives an extra address
+  page before the actual letter.
+- The terminal preview remains a confirmation surface: selected recipient,
+  sender, address-check state, page count, price, mail reference, and a readable
+  text preview of the generated artifact.
+- The exact visual preview should be a first-party, short-lived,
+  `Cache-Control: no-store` PDF route that serves the same artifact bytes that
+  checkout/payment and fulfillment will use.
+- `/pay` may also show or link the same exact PDF preview before sending the
+  user to hosted Stripe Checkout.
+- Terminal image/PDF protocols such as Kitty graphics, iTerm images, or Sixel
+  are optional experiments only. They are not the launch source of truth because
+  support is inconsistent across terminals and SSH clients.
+
+Acceptance rule: a paid user must have a reasonable way to inspect the exact PDF
+artifact before payment, and the artifact inspected must be the artifact tied to
+the payment and fulfillment boundary.
+
 ## Layout Contract
 
 Letter format:
