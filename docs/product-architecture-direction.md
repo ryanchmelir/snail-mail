@@ -1123,6 +1123,18 @@ Support inbox confirmation:
 - Reply from approved support identity: not confirmed from this repo run.
 - Owner backup access to support inbox/tool: not confirmed from this repo run.
 
+Redacted drill evidence used:
+
+| Case | Allowed evidence for the drill | Operator result | Remaining gap |
+| --- | --- | --- | --- |
+| Paid not queued | Synthetic `mail_...` reference, approximate paid time, terminal status `paid / waiting for queue`, redacted payment state `succeeded`, fulfillment state `not queued`. | Send paid-not-queued first response, verify no provider submission exists, check pause/kill-switch state, and hold for owner review if it cannot be queued safely. | Support-safe search beyond exact `mail_...`, successful cancel/hold apply proof, and local support/refund outcome recording. |
+| Submitted/accepted | Synthetic `mail_...` reference, approximate send time, terminal status `submitted`, local state `submitted/accepted`, high-level provider state `accepted`. | Send queued/submitted/accepted first response with only high-level mailing state. Do not expose provider object IDs, URLs, full addresses, or raw webhook payloads. | Owner Lob dashboard/API access and production support lookup proof. |
+| Rejected/unknown | Synthetic `mail_...` reference, approximate send time, terminal status `needs review`, local state `submission_unknown` or `rejected`, high-level provider state `unknown/rejected`. | Send rejected/unknown first response, inspect provider state before retry, and apply failed/blocked-mail policy after reconciliation. | Provider cancellation/reconciliation note path and owner Lob access. |
+| Cancel/refund | Synthetic `mail_...` reference, approximate paid/send time, terminal status `cancel requested`, redacted payment state `succeeded`, high-level fulfillment state `not submitted` or `submitted`. | Before submission: attempt approved hold/cancel path and apply refund policy. After submission: attempt provider cancellation only if available and explain best-effort cancellation. | Cancel-before-submission apply proof, provider cancellation attempt record, and local refund outcome recording. |
+| Address block | Synthetic `mail_...` reference when paid, approximate time, terminal status `address blocked`, category-level validation reason only. | Send address-blocked first response, explain the category and next terminal action, and avoid full-address collection or manual override. | Production proof across all address-validation summary states. |
+| Data request | Synthetic `mail_...` reference or support-safe account clue, request type `delete/export`, no letter body or full addresses. | Send deletion/data request first response and route to owner/legal-approved retention/deletion workflow. | Operator-safe export/delete/redact workflow and legal-approved retention exceptions. |
+| Abuse report | Synthetic `mail_...` reference when available, redacted report category, active-state hint `unpaid / paid not submitted / submitted`, no private letter content. | Send abuse/report first response, preserve only redacted report facts, hold active unsubmitted mail when tooling exists, and escalate credible threats, illegal content, harassment, fraud, or provider/legal requests. | Abuse/manual-review hold tooling and named owner/legal escalation path. |
+
 Template walkthrough:
 
 - Paid not queued: template is usable. Operator can give a high-level
@@ -1177,10 +1189,11 @@ Cases that still require missing or partially proven admin surfaces:
 
 Dry-run go/no-go note:
 
-- Private production proof: no-go until `support@stamps.sh` receipt/reply and
-  owner backup access are verified, owners are named for support/payment/
-  fulfillment/platform/policy, and production/release-candidate support lookup
-  is verified against the proof environment.
+- Private production proof: no-go until `support@stamps.sh` receipt/reply,
+  support owner and backup-owner access, owner and backup-owner access to the
+  launch-day dashboards/tools above, named support/payment/fulfillment/platform/
+  policy owners, and production/release-candidate support lookup are verified
+  against the proof environment.
 - Public launch: no-go until the private-proof blockers are resolved, owner
   dashboard access is verified for live Stripe/Lob/log/uptime/support surfaces,
   refund/cancel/deletion/abuse policies are approved, and the missing support
@@ -1341,9 +1354,10 @@ Dashboard/access proof:
   staging resources. Production Fly app and production Managed Postgres are not
   visible in the org as of this check, so production Fly app/MPG dashboard
   access is not complete.
-- Stripe: not verified. Stripe CLI is installed locally, but account/dashboard
-  access, live/test Payments, Checkout Sessions, webhooks, refunds, disputes,
-  branding, and payment-method settings were not verified.
+- Stripe: partial pass. Stripe CLI can retrieve the account object with raw
+  account identifier redacted from evidence. Owner/backup-owner dashboard access
+  and live/test Payments, Checkout Sessions, webhooks, refunds, disputes,
+  branding, and payment-method settings are not fully verified.
 - Lob: not verified. Live/test Letters, Address Verification logs, webhooks,
   billing, postage/account settings, and provider status access require owner
   dashboard/API access.
@@ -1356,18 +1370,35 @@ Dashboard/access proof:
 - Central logs: not verified. Production log sink, retention, search, redaction
   sampling, and owner access remain unproven.
 - Uptime checks: not verified. No owner monitor dashboard/access proof exists.
-  Ad hoc HTTPS `/healthz` check did not pass during this run, so this remains a
-  public-launch blocker until production HTTPS and monitoring are green.
+  Ad hoc HTTPS `/healthz` failed during this run; HTTP `/healthz` returned a
+  redirect. This remains a public-launch blocker until production HTTPS and
+  monitoring are green.
 - Support inbox/tool: not verified beyond public DNS mail routing.
 - Incident channel: not verified. Named responders and owner-accessible
   incident channel/paging target remain unproven.
+
+Finalized ops tooling choices:
+
+- Central log sink: Better Stack Logs through Fly Log Shipper, scoped to
+  production app logs with subject filter `logs.snailmail-production.>`.
+  Initial retention target remains 30 days unless owner/legal approves a
+  different data posture. Verification requires live-tail/search proof for API,
+  SSHD, and future worker logs without copying sensitive values into notes.
+- Uptime monitor: Better Stack Uptime. Required monitors are HTTPS
+  `https://stamps.sh/healthz`, public web `https://stamps.sh/`, and TCP
+  `stamps.sh:23234` for SSH. Alerts route to the owner-approved incident
+  channel.
+- Incident channel: Better Stack incident/on-call routing is the preferred
+  default if the owner has no existing incident tool. If the owner already has
+  Slack, PagerDuty, or email incident routing, Better Stack alerts may target
+  that channel instead, but owner and backup-owner access must be recorded.
 
 Readiness result:
 
 - Private production proof: no-go. Required blockers are support inbox
   receipt/reply proof, support backup-owner access, named proof-window owners,
-  production dashboard subset access, and production/release-candidate
-  `mail_...` lookup proof.
+  production dashboard subset access, finalized monitor/log setup proof, and
+  production/release-candidate `mail_...` lookup proof.
 - Public launch: no-go. Required blockers are production Fly/MPG creation and
   access, live Stripe/Lob dashboard access, central logs, uptime monitoring,
   incident channel, support inbox proof, final legal review of public terms and
@@ -1448,11 +1479,15 @@ policy fit only; it should not add staging or private-proof disclaimers.
 
 Private production proof go/no-go:
 
-- [ ] `support@stamps.sh` mailbox receipt and owner access are verified by an
-  external test email and reply.
-- [ ] Owner access is verified for Fly production app, Fly Managed Postgres
-  backups, Stripe test/live dashboard as needed for the proof, DNS, GitHub,
-  support inbox, and incident channel.
+- [ ] `support@stamps.sh` mailbox receipt/reply plus owner and backup-owner
+  access are verified by an external test email and reply.
+- [ ] Owner and backup-owner access is verified for Fly production app,
+  Machines, releases, logs, and Fly Managed Postgres backups; Stripe live/test
+  payments, Checkout Sessions, webhooks, refunds, disputes, branding, and
+  payment methods; Lob live/test letters, Address Verification logs, webhooks,
+  billing, and postage/account settings; DNS registrar; GitHub release evidence;
+  Better Stack Logs; Better Stack Uptime; support inbox/tool; and incident
+  channel.
 - [ ] The proof invitation and runbook disclose any proof-mode limits to the
   invited tester without changing public product copy.
 - [x] Support-safe `mail_...` lookup exists and has staging acceptance evidence
@@ -1479,10 +1514,11 @@ Public launch go/no-go:
   disputes, branding, and payment method settings are owner-accessible.
 - [ ] Lob live-mode letters, Address Verification logs, webhooks, billing,
   postage/account settings, and provider status are owner-accessible.
-- [ ] Production logs are centrally retained, sampled for redaction, and
-  searchable by time/status/reference without copying sensitive data.
-- [ ] HTTPS `/healthz`, public web, and SSH TCP `23234` uptime checks alert the
-  owner/operator.
+- [ ] Production logs are shipped through Better Stack Logs via Fly Log Shipper,
+  sampled for redaction, and searchable by time/status/reference without copying
+  sensitive data.
+- [ ] Better Stack Uptime checks for HTTPS `/healthz`, public web, and SSH TCP
+  `23234` alert the owner/operator.
 - [ ] Provider submission pause/kill switch, refund path,
   cancel-before-submission path, and `submission_unknown` recovery path are
   available or explicitly accepted as manual owner-risk.
@@ -1505,8 +1541,9 @@ Public launch go/no-go:
   refused without refund, or escalated.
 - Confirm final pricing/tax/fee posture and Stripe Checkout payment-method
   settings.
-- Approve central log sink, retention period, uptime monitor, and owner
-  dashboard access before public launch.
+- Provision Better Stack Logs/Uptime, verify owner and backup-owner access,
+  record 30-day retention or approved exception, and route alerts to the
+  incident channel before public launch.
 - Decide whether missing support/admin surfaces must be implemented before
   launch or explicitly accepted as manual owner-risk exceptions.
 

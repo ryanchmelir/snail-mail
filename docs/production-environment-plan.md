@@ -398,9 +398,14 @@ operational gates:
 - Support can inspect redacted order/payment/artifact/fulfillment state without
   recording letter bodies, full addresses, checkout tokens, invite codes, raw
   provider IDs, or raw provider URLs in shared notes.
+- Better Stack Logs via Fly Log Shipper and Better Stack Uptime monitors are
+  provisioned, or an owner-approved equivalent is recorded before launch.
 - Owner dashboard access is verified for Fly, Stripe, Lob, DNS, GitHub, central
   logs, uptime checks, support inbox/tool, and incident channel before public
-  launch. Proof mode may verify only the subset it actually uses.
+  launch.
+- Private production proof is also no-go until owner and backup-owner access for
+  the listed launch-day surfaces is verified, even if the proof run exercises
+  only a subset.
 
 ## Cost Estimate
 
