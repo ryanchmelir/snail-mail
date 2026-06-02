@@ -1,0 +1,15 @@
+app = "snailmail-production-log-shipper"
+primary_region = "iad"
+
+[build]
+  image = "ghcr.io/superfly/fly-log-shipper:latest"
+
+[env]
+  ORG = "stamps-sh"
+  SUBJECT = "logs.snailmail-production.>"
+  QUEUE = "snailmail-production-log-shipper"
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory = "256mb"
