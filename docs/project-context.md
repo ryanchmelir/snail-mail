@@ -1583,6 +1583,32 @@ Slice P24: staging deploy/update for main commit 0bbb91c.
   token was recorded, no support cancel `--apply` was run, no
   `submit-lob-test` command was run, and no backfill `--apply` was run.
 
+Slice P25: staging deploy/update for main commit 859e09d.
+
+- Preserved `docs/staging-main-859e09d-deploy-2026-06-02.md`.
+- Deployed integrated `main` commit `859e09d` (`Record staging deploy for main
+  0bbb91c`) to `snailmail-staging`, including the TUI control-rune Tab
+  dispatch fix, pending checkout-link reservation fix, checkout after Lob
+  canonical address normalization fix, clearer address-gate recovery in the
+  TUI, and v31 preview-route deploy evidence.
+- Recorded Fly release version `34`, release ID
+  `Knyl6AYppR5yqCoKP175RXZv`, and image
+  `registry.fly.io/snailmail-staging:deployment-01KT4ZB7DZ653NPQ33R4WZYH02`.
+- Verified API health `ok`, public pages `200`, Fly machine checks for `api`
+  and `sshd`, public SSH TCP `23234` reaching the Go/Wish auth boundary before
+  expected publickey rejection, `payment_read_model=order_attempt`,
+  `address_provider=lob`, `LOB_API_KEY_MODE=test`, `STRIPE_SECRET_KEY_MODE=test`,
+  and fulfillment guardrails disabled.
+- Verified `/pay/not-a-real-token/preview` returns `410` with
+  `Cache-Control: no-store`, no-index/no-referrer/nosniff headers, and
+  unavailable/expired copy.
+- No production resources were created, no DNS was changed, no production
+  secrets or payment settings were changed, no provider secrets were changed,
+  no fulfillment enablement was changed, no live Lob sends were enabled, no
+  worker loop was started, no PDF bytes were fetched or recorded, no checkout
+  token was recorded, no support cancel `--apply` was run, no
+  `submit-lob-test` command was run, and no backfill `--apply` was run.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
