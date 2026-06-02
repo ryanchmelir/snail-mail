@@ -180,4 +180,3 @@ Supporting owners:
 If the current team cannot implement a professional deterministic renderer, hire
 or assign a short specialist slice for document rendering / print production.
 This is not decorative polish. A bad received letter breaks the product.
-
