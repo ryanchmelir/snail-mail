@@ -1531,6 +1531,33 @@ Slice P22: staging deploy/update for main commit 4d23fda.
   worker loop was started, no support cancel `--apply` was run, and no backfill
   `--apply` was run.
 
+Slice P23: staging deploy/update for main commit 7893090.
+
+- Preserved `docs/staging-main-7893090-deploy-2026-06-02.md`.
+- Deployed integrated `main` commit `7893090` (`Record PDF preview product
+  decision`) to `snailmail-staging`, including the Account sender-profile arrow
+  navigation fix, repo-owned deterministic Lob PDF rendering,
+  `address_placement=top_first_page`, body-only PDF artifacts with a first-page
+  Lob reserve, and the PDF preview product decision in
+  `docs/lob-letter-rendering-contract.md`.
+- Recorded Fly release version `30`, release ID
+  `xabBGzjKK3Ob0TaKx6kRQ0RgM`, and image
+  `registry.fly.io/snailmail-staging:deployment-01KT4NQ16J0GVMT8AX193QXYPT`.
+- Verified API health `ok`, public pages `200`, Fly machine checks for `api`
+  and `sshd`, public SSH TCP `23234` reaching the Go/Wish auth boundary before
+  expected publickey rejection, `payment_read_model=order_attempt`,
+  `address_provider=lob`, `LOB_API_KEY_MODE=test`, `STRIPE_SECRET_KEY_MODE=test`,
+  and fulfillment guardrails disabled.
+- Verified the deployed `snailmail-admin` binary still exposes
+  `fulfillment submissions submit-lob-test --submission-id ID
+  --confirm-lob-test-mode`; Platform did not run the diagnostic submit command
+  in this deploy slice.
+- No production resources were created, no DNS was changed, no production
+  secrets or payment settings were changed, no provider secrets were changed,
+  no fulfillment enablement was changed, no live Lob sends were enabled, no
+  worker loop was started, no support cancel `--apply` was run, no
+  `submit-lob-test` command was run, and no backfill `--apply` was run.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
