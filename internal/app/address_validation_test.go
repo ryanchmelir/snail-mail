@@ -801,6 +801,228 @@ func TestAddressValidationContinueRejectsSelectedAddressMismatchWithoutProviderR
 	}
 }
 
+func TestAddressValidationSupportSummaryLabels(t *testing.T) {
+	tests := []struct {
+		name           string
+		result         supportSummaryProviderResult
+		approve        bool
+		inputAddress   domain.Address
+		summaryAddress domain.Address
+		wantState      AddressValidationSupportState
+		wantCategory   AddressValidationEvidenceCategory
+	}{
+		{
+			name: "exact deliverable",
+			result: supportSummaryProviderResult{
+				status:            domain.AddressValidationDeliverable,
+				correction:        domain.AddressCorrectionNone,
+				decisionOutcome:   domain.AddressValidationDecisionAutoContinue,
+				correctionClass:   domain.AddressValidationCorrectionClassSafeStandardization,
+				approvalKind:      domain.AddressValidationApprovalAutoStandardized,
+				selectedSource:    domain.AddressValidationSelectedAddressProviderNormalized,
+				normalizedAddress: domain.NewAddress("123 Main St\nArlington, VA 22201"),
+			},
+			approve:        true,
+			inputAddress:   domain.NewAddress("123 Main St\nArlington, VA 22201"),
+			summaryAddress: domain.NewAddress("123 Main St\nArlington, VA 22201"),
+			wantState:      AddressValidationSupportChecked,
+			wantCategory:   AddressValidationEvidenceCategoryExactDeliverable,
+		},
+		{
+			name: "safe standardization",
+			result: supportSummaryProviderResult{
+				status:            domain.AddressValidationDeliverable,
+				correction:        domain.AddressCorrectionNone,
+				decisionOutcome:   domain.AddressValidationDecisionAutoContinue,
+				correctionClass:   domain.AddressValidationCorrectionClassSafeStandardization,
+				approvalKind:      domain.AddressValidationApprovalAutoStandardized,
+				selectedSource:    domain.AddressValidationSelectedAddressProviderNormalized,
+				normalizedAddress: domain.NewAddress("123 MAIN ST\nARLINGTON, VA 22201-1000"),
+			},
+			approve:        true,
+			inputAddress:   domain.NewAddress("123 Main St\nArlington, VA 22201"),
+			summaryAddress: domain.NewAddress("123 MAIN ST\nARLINGTON, VA 22201-1000"),
+			wantState:      AddressValidationSupportStandardizedForMail,
+			wantCategory:   AddressValidationEvidenceCategorySafeStandardization,
+		},
+		{
+			name: "material correction",
+			result: supportSummaryProviderResult{
+				status:            domain.AddressValidationNeedsCorrection,
+				correction:        domain.AddressCorrectionMissingUnit,
+				decisionOutcome:   domain.AddressValidationDecisionNeedsUserChoice,
+				correctionClass:   domain.AddressValidationCorrectionClassMaterialCorrection,
+				approvalKind:      domain.AddressValidationApprovalUserSelected,
+				selectedSource:    domain.AddressValidationSelectedAddressProviderNormalized,
+				normalizedAddress: domain.NewAddress("123 MAIN ST\nAPT 4\nARLINGTON, VA 22201"),
+			},
+			inputAddress:   domain.NewAddress("123 Main St\nArlington, VA 22201"),
+			summaryAddress: domain.NewAddress("123 Main St\nArlington, VA 22201"),
+			wantState:      AddressValidationSupportNeedsUserChoice,
+			wantCategory:   AddressValidationEvidenceCategoryMaterialCorrection,
+		},
+		{
+			name: "undeliverable",
+			result: supportSummaryProviderResult{
+				status:            domain.AddressValidationUndeliverable,
+				correction:        domain.AddressCorrectionUnknown,
+				decisionOutcome:   domain.AddressValidationDecisionBlockUndeliverable,
+				correctionClass:   domain.AddressValidationCorrectionClassUndeliverable,
+				approvalKind:      domain.AddressValidationApprovalBlocked,
+				normalizedAddress: domain.NewAddress("123 Main St\nArlington, VA 22201"),
+			},
+			inputAddress:   domain.NewAddress("123 Main St\nArlington, VA 22201"),
+			summaryAddress: domain.NewAddress("123 Main St\nArlington, VA 22201"),
+			wantState:      AddressValidationSupportUndeliverable,
+			wantCategory:   AddressValidationEvidenceCategoryUndeliverable,
+		},
+		{
+			name: "provider unavailable",
+			result: supportSummaryProviderResult{
+				status:            domain.AddressValidationProviderUnavailable,
+				correction:        domain.AddressCorrectionUnknown,
+				decisionOutcome:   domain.AddressValidationDecisionBlockProviderUnavailable,
+				correctionClass:   domain.AddressValidationCorrectionClassProviderUnavailable,
+				approvalKind:      domain.AddressValidationApprovalBlocked,
+				normalizedAddress: domain.NewAddress("123 Main St\nArlington, VA 22201"),
+			},
+			inputAddress:   domain.NewAddress("123 Main St\nArlington, VA 22201"),
+			summaryAddress: domain.NewAddress("123 Main St\nArlington, VA 22201"),
+			wantState:      AddressValidationSupportProviderUnavailable,
+			wantCategory:   AddressValidationEvidenceCategoryProviderUnavailable,
+		},
+		{
+			name: "stale fingerprint",
+			result: supportSummaryProviderResult{
+				status:            domain.AddressValidationDeliverable,
+				correction:        domain.AddressCorrectionNone,
+				decisionOutcome:   domain.AddressValidationDecisionAutoContinue,
+				correctionClass:   domain.AddressValidationCorrectionClassSafeStandardization,
+				approvalKind:      domain.AddressValidationApprovalAutoStandardized,
+				selectedSource:    domain.AddressValidationSelectedAddressProviderNormalized,
+				normalizedAddress: domain.NewAddress("123 Main St\nArlington, VA 22201"),
+			},
+			approve:        true,
+			inputAddress:   domain.NewAddress("123 Main St\nArlington, VA 22201"),
+			summaryAddress: domain.NewAddress("999 Changed St\nArlington, VA 22201"),
+			wantState:      AddressValidationSupportStaleMismatch,
+			wantCategory:   AddressValidationEvidenceCategoryStaleMismatch,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			store := memory.NewStore()
+			user, err := store.CreateUser(ctx)
+			if err != nil {
+				t.Fatalf("create user: %v", err)
+			}
+			service := NewAddressValidationService(store, supportSummaryProvider{result: tt.result})
+			input := AddressValidationInput{
+				UserID:  user.ID,
+				Purpose: domain.AddressValidationPurposeRecipient,
+				Name:    "Grace Hopper",
+				Address: tt.inputAddress,
+				Country: "US",
+			}
+			validation, err := service.ValidateAddress(ctx, input)
+			if err != nil {
+				t.Fatalf("validate address: %v", err)
+			}
+			if tt.approve {
+				if _, err := service.ApproveAddressValidation(ctx, user.ID, validation.ID); err != nil {
+					t.Fatalf("approve address: %v", err)
+				}
+			}
+			summary, err := service.SupportSummaryForValidation(ctx, AddressValidationInput{
+				UserID:  user.ID,
+				Purpose: domain.AddressValidationPurposeRecipient,
+				Name:    "Grace Hopper",
+				Address: tt.summaryAddress,
+				Country: "US",
+			}, validation.ID)
+			if err != nil {
+				t.Fatalf("support summary: %v", err)
+			}
+			if summary.State != tt.wantState || summary.EvidenceCategory != tt.wantCategory {
+				t.Fatalf("summary = %#v, want state=%s category=%s", summary, tt.wantState, tt.wantCategory)
+			}
+			if summary.Provider != validationprovider.ProviderLob || summary.ProviderMode != "test" {
+				t.Fatalf("provider summary = %q/%q, want lob/test", summary.Provider, summary.ProviderMode)
+			}
+		})
+	}
+}
+
+func TestAddressValidationSupportSummaryUpdatedForThisLetter(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	canonical := domain.NewAddress("123 MAIN ST\nAPT 4\nARLINGTON, VA 22201")
+	service := NewAddressValidationService(store, supportSummaryProvider{result: supportSummaryProviderResult{
+		status:            domain.AddressValidationNeedsCorrection,
+		correction:        domain.AddressCorrectionMissingUnit,
+		decisionOutcome:   domain.AddressValidationDecisionNeedsUserChoice,
+		correctionClass:   domain.AddressValidationCorrectionClassMaterialCorrection,
+		approvalKind:      domain.AddressValidationApprovalUserSelected,
+		selectedSource:    domain.AddressValidationSelectedAddressProviderNormalized,
+		normalizedAddress: canonical,
+	}})
+	validation, err := service.ValidateAddress(ctx, AddressValidationInput{
+		UserID:  user.ID,
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    "Grace Hopper",
+		Address: domain.NewAddress("123 Main St\nArlington, VA 22201"),
+		Country: "US",
+	})
+	if err != nil {
+		t.Fatalf("validate address: %v", err)
+	}
+	if _, err := service.ApproveAddressValidation(ctx, user.ID, validation.ID); err != nil {
+		t.Fatalf("approve address: %v", err)
+	}
+	summary, err := service.SupportSummaryForValidation(ctx, AddressValidationInput{
+		UserID:  user.ID,
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    "Grace Hopper",
+		Address: canonical,
+		Country: "US",
+	}, validation.ID)
+	if err != nil {
+		t.Fatalf("support summary: %v", err)
+	}
+	if summary.State != AddressValidationSupportUpdatedForThisLetter || summary.EvidenceCategory != AddressValidationEvidenceCategoryMaterialCorrection {
+		t.Fatalf("summary = %#v, want updated_for_this_letter/material_correction", summary)
+	}
+}
+
+func TestAddressValidationSupportSummaryMissing(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	service := NewAddressValidationService(store, supportSummaryProvider{})
+	summary, err := service.SupportSummary(ctx, AddressValidationInput{
+		UserID:  user.ID,
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    "Grace Hopper",
+		Address: domain.NewAddress("123 Main St\nArlington, VA 22201"),
+		Country: "US",
+	})
+	if err != nil {
+		t.Fatalf("support summary: %v", err)
+	}
+	if summary.State != AddressValidationSupportMissing || summary.EvidenceCategory != AddressValidationEvidenceCategoryMissing || summary.Provider != "" {
+		t.Fatalf("summary = %#v, want missing without provider metadata", summary)
+	}
+}
+
 func TestAddressValidationUsageReportSummarizesSnapshots(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
@@ -881,6 +1103,82 @@ func assertAddressGateError(t *testing.T, err error, reason AddressValidationGat
 }
 
 type failingDeliverableAddressProvider struct{}
+
+type supportSummaryProviderResult struct {
+	status            domain.AddressValidationStatus
+	correction        domain.AddressValidationCorrection
+	decisionOutcome   domain.AddressValidationDecisionOutcome
+	correctionClass   domain.AddressValidationCorrectionClass
+	approvalKind      domain.AddressValidationApprovalKind
+	selectedSource    domain.AddressValidationSelectedAddressSource
+	normalizedAddress domain.Address
+}
+
+type supportSummaryProvider struct {
+	result supportSummaryProviderResult
+}
+
+func (p supportSummaryProvider) ProviderName() string {
+	return validationprovider.ProviderLob
+}
+
+func (p supportSummaryProvider) ValidateAddress(_ context.Context, request validationprovider.ValidationRequest) (validationprovider.ValidationResult, error) {
+	normalized := p.result.normalizedAddress
+	if normalized.Empty() {
+		normalized = request.Address
+	}
+	status := p.result.status
+	if status == "" {
+		status = domain.AddressValidationProviderUnavailable
+	}
+	correction := p.result.correction
+	if correction == "" {
+		correction = domain.AddressCorrectionUnknown
+	}
+	decisionOutcome := p.result.decisionOutcome
+	if decisionOutcome == "" {
+		decisionOutcome = domain.AddressValidationDecisionBlockProviderUnavailable
+	}
+	correctionClass := p.result.correctionClass
+	if correctionClass == "" {
+		correctionClass = domain.AddressValidationCorrectionClassProviderUnavailable
+	}
+	approvalKind := p.result.approvalKind
+	if approvalKind == "" {
+		approvalKind = domain.AddressValidationApprovalBlocked
+	}
+	selectedSource := p.result.selectedSource
+	if selectedSource == "" && status == domain.AddressValidationDeliverable {
+		selectedSource = domain.AddressValidationSelectedAddressProviderNormalized
+	}
+	return validationprovider.ValidationResult{
+		NormalizedName:     request.Name,
+		NormalizedAddress:  normalized,
+		Country:            request.Country,
+		Status:             status,
+		Deliverability:     string(status),
+		CorrectionRequired: correction,
+		Provider:           validationprovider.ProviderLob,
+		ProviderRawStatus:  string(status),
+		Evidence: validationprovider.AddressValidationEvidence{
+			Provider:          validationprovider.ProviderLob,
+			ProviderMode:      "test",
+			Country:           request.Country,
+			Deliverability:    string(status),
+			ValidAddress:      validationprovider.EvidenceYes,
+			NormalizedName:    request.Name,
+			NormalizedAddress: normalized,
+		},
+		Decision: validationprovider.ValidationDecision{
+			Outcome:               validationprovider.ValidationDecisionOutcome(decisionOutcome),
+			CorrectionClass:       validationprovider.ValidationCorrectionClass(correctionClass),
+			ApprovalKind:          validationprovider.ValidationApprovalKind(approvalKind),
+			SelectedAddressSource: validationprovider.ValidationSelectedAddressSource(selectedSource),
+			Reasons:               []string{"support_summary_test"},
+			EvidenceVersion:       validationprovider.AddressValidationEvidenceVersion,
+		},
+	}, nil
+}
 
 func (failingDeliverableAddressProvider) ProviderName() string {
 	return "fake"
