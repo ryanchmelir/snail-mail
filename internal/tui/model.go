@@ -832,7 +832,11 @@ func (m *Model) enterReviewAction() tuiAction {
 func (m *Model) senderActions() []tuiAction {
 	actions := []tuiAction{}
 	if senderReturnAddressField(m.senderField) && m.returnAddressDecisionActive() {
-		return compactActions(m.returnAddressDecisionActions())
+		actions = append(actions, m.returnAddressDecisionActions()...)
+		if nav, ok := m.senderFieldNavigationAction(); ok {
+			actions = append(actions, nav)
+		}
+		return compactActions(actions)
 	}
 	if m.senderField == senderFieldReceipt {
 		actions = append(actions,
@@ -1016,7 +1020,14 @@ func (m *Model) senderFieldNavigationAction() (tuiAction, bool) {
 		return tuiAction{}, false
 	}
 	if senderReturnAddressField(m.senderField) && (m.returnAddressDecisionActive() || m.returnAddressBlocked()) {
-		return tuiAction{}, false
+		return action("up/down fields", []string{"up", "down"}, func(m *Model, key string) tea.Cmd {
+			if key == "down" && m.senderField < senderFieldReturnZip {
+				m.focusSenderReturnAddressField(m.senderField + 1)
+			} else if key == "up" && m.senderField > senderFieldReturnAddress {
+				m.focusSenderReturnAddressField(m.senderField - 1)
+			}
+			return nil
+		}), true
 	}
 	return action("up/down fields", []string{"up", "down"}, func(m *Model, key string) tea.Cmd {
 		if key == "down" {
@@ -1058,7 +1069,14 @@ func (m *Model) recipientFieldNavigationAction() (tuiAction, bool) {
 		return tuiAction{}, false
 	}
 	if recipientAddressField(m.recipientField) && (m.recipientAddressDecisionActive() || m.recipientAddressBlocked()) {
-		return tuiAction{}, false
+		return action("up/down fields", []string{"up", "down"}, func(m *Model, key string) tea.Cmd {
+			if key == "down" && m.recipientField < recipientFieldZip {
+				m.focusRecipientAddressField(m.recipientField + 1)
+			} else if key == "up" && m.recipientField > recipientFieldAddress {
+				m.focusRecipientAddressField(m.recipientField - 1)
+			}
+			return nil
+		}), true
 	}
 	return action("up/down fields", []string{"up", "down"}, func(m *Model, key string) tea.Cmd {
 		if key == "down" {

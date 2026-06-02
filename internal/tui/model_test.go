@@ -767,6 +767,14 @@ func TestRecipientTabShowsMaterialCorrectionInPlace(t *testing.T) {
 	if !strings.Contains(view, "Address needs a choice.") || !strings.Contains(view, "Suggested address: 123 NEEDS-") || !strings.Contains(view, "CORRECTION ST / ARLINGTON, VA 22201") || !strings.Contains(view, "enter use suggested") || strings.Contains(view, "e edit") || strings.Contains(view, "y use address") || strings.Contains(view, "v check address") {
 		t.Fatalf("corrected address view missing in-place decision: %q", view)
 	}
+	updateForTest(t, m, controlKey(tea.KeyUp))
+	if m.recipientField != recipientFieldState {
+		t.Fatalf("up during material decision = field %d, want state", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.recipientField != recipientFieldZip || !m.recipientAddressDecisionActive() {
+		t.Fatalf("down during material decision = field %d active=%v, want ZIP with decision", m.recipientField, m.recipientAddressDecisionActive())
+	}
 	updateForTest(t, m, runeKey('e'))
 	if !strings.Contains(m.recipientZip.Value(), "e") {
 		t.Fatalf("typing e during material decision should edit focused field, ZIP=%q", m.recipientZip.Value())
@@ -1354,6 +1362,14 @@ func TestSenderTabShowsMaterialReturnAddressDecisionInPlace(t *testing.T) {
 	if !strings.Contains(view, "Return address needs a choice.") || !strings.Contains(view, "Suggested address: 1 NEEDS-CORRECTION WAY /") || !strings.Contains(view, "enter use suggested") || strings.Contains(view, "ctrl+y use address") || strings.Contains(view, "ctrl+v check address") {
 		t.Fatalf("sender correction should use in-place decision copy: %q", view)
 	}
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.senderField != senderFieldReturnStreet2 {
+		t.Fatalf("down during return-address decision = field %d, want street 2", m.senderField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyUp))
+	if m.senderField != senderFieldReturnAddress || !m.returnAddressDecisionActive() {
+		t.Fatalf("up during return-address decision = field %d active=%v, want street 1 with decision", m.senderField, m.returnAddressDecisionActive())
+	}
 
 	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyEnter))))
 	if m.step != stepTo || !m.returnAddressView.Ready {
@@ -1392,6 +1408,14 @@ func TestSenderProviderUnavailableKeepsReturnAddressEditable(t *testing.T) {
 	view := m.View()
 	if !strings.Contains(view, "Address check: return address check") || !strings.Contains(view, "unavailable; keep editing or retry") || !strings.Contains(view, "ctrl+r retry") || !strings.Contains(view, "edit field, then tab") || strings.Contains(view, "e edit") {
 		t.Fatalf("sender provider-unavailable view should keep retry visible without modal edit trap: %q", view)
+	}
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.senderField != senderFieldReturnStreet2 || provider.calls != 1 {
+		t.Fatalf("down during blocked return address = field %d calls=%d, want street 2 without retry", m.senderField, provider.calls)
+	}
+	updateForTest(t, m, controlKey(tea.KeyUp))
+	if m.senderField != senderFieldReturnAddress {
+		t.Fatalf("up during blocked return address = field %d, want street 1", m.senderField)
 	}
 
 	cmd = updateForTest(t, m, controlKey(tea.KeyCtrlR))
@@ -1693,6 +1717,14 @@ func TestRecipientProviderUnavailableBlocksWithRetryAndEdit(t *testing.T) {
 	view := m.View()
 	if m.step != stepTo || !strings.Contains(view, "Address check: address check") || !strings.Contains(view, "unavailable; keep editing or retry") || !strings.Contains(view, "ctrl+r retry") || !strings.Contains(view, "edit field, then tab") || strings.Contains(view, "e edit") || strings.Contains(view, "tab review") || strings.Contains(view, "use suggested") {
 		t.Fatalf("provider-unavailable address should block with retry/edit: %q", view)
+	}
+	updateForTest(t, m, controlKey(tea.KeyUp))
+	if m.recipientField != recipientFieldState || provider.calls != 1 {
+		t.Fatalf("up during blocked recipient address = field %d calls=%d, want state without retry", m.recipientField, provider.calls)
+	}
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.recipientField != recipientFieldZip {
+		t.Fatalf("down during blocked recipient address = field %d, want ZIP", m.recipientField)
 	}
 
 	cmd = updateForTest(t, m, controlKey(tea.KeyCtrlR))
