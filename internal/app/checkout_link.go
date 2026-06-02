@@ -300,7 +300,7 @@ func (s *CheckoutLinkService) createOrReuseForIntent(ctx context.Context, intent
 		return CheckoutLinkView{}, err
 	}
 	providerCheckoutSessionID := strings.TrimSpace(intent.ProviderCheckoutSessionID)
-	if providerCheckoutSessionID == "" && !strings.HasPrefix(strings.TrimSpace(intent.ProviderIntentID), "pending_checkout_") {
+	if providerCheckoutSessionID == "" {
 		providerCheckoutSessionID = strings.TrimSpace(intent.ProviderIntentID)
 	}
 	if expiresAt.IsZero() {

@@ -1964,10 +1964,11 @@ func (s *Store) UpdateCheckoutLinkProviderSession(ctx context.Context, id domain
 	if !ok {
 		return domain.CheckoutLink{}, storage.ErrNotFound
 	}
-	if link.ProviderCheckoutSessionID != "" && link.ProviderCheckoutSessionID != providerCheckoutSessionID {
+	replaceable := link.ProviderCheckoutSessionID == "" || strings.HasPrefix(link.ProviderCheckoutSessionID, "pending_checkout_")
+	if !replaceable && link.ProviderCheckoutSessionID != providerCheckoutSessionID {
 		return domain.CheckoutLink{}, storage.ErrConflict
 	}
-	if link.ProviderCheckoutSessionID == "" {
+	if replaceable {
 		for _, existing := range s.checkoutLinks {
 			if existing.ID != link.ID && existing.Provider == link.Provider && existing.ProviderCheckoutSessionID == providerCheckoutSessionID {
 				return domain.CheckoutLink{}, storage.ErrConflict

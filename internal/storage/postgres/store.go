@@ -2452,12 +2452,12 @@ func (s *Store) UpdateCheckoutLinkProviderSession(ctx context.Context, id domain
 	}
 	result, err := s.db.ExecContext(ctx, `
 		UPDATE checkout_links
-		SET provider_checkout_session_id = CASE WHEN provider_checkout_session_id = '' THEN $2 ELSE provider_checkout_session_id END,
-			expires_at = CASE WHEN $3::timestamptz IS NOT NULL THEN $3 ELSE expires_at END,
-			updated_at = $4
-		WHERE id = $1
-		  AND (provider_checkout_session_id = '' OR provider_checkout_session_id = $2)
-	`, id, providerCheckoutSessionID, nullableTime(expiresAt), s.now())
+			SET provider_checkout_session_id = CASE WHEN provider_checkout_session_id = '' OR provider_checkout_session_id LIKE 'pending_checkout_%' THEN $2 ELSE provider_checkout_session_id END,
+				expires_at = CASE WHEN $3::timestamptz IS NOT NULL THEN $3 ELSE expires_at END,
+				updated_at = $4
+			WHERE id = $1
+			  AND (provider_checkout_session_id = '' OR provider_checkout_session_id LIKE 'pending_checkout_%' OR provider_checkout_session_id = $2)
+		`, id, providerCheckoutSessionID, nullableTime(expiresAt), s.now())
 	if err != nil {
 		if isConstraintError(err) {
 			return domain.CheckoutLink{}, storage.ErrConflict

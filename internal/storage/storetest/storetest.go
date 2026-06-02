@@ -960,7 +960,7 @@ func Run(t *testing.T, factory Factory) {
 			user.ID,
 			reserved.ID,
 			reserved.Provider,
-			"",
+			reserved.ProviderIntentID,
 			"hash_reserved_contract",
 			"nonce_reserved_contract",
 			time.Now().UTC().Add(time.Hour),

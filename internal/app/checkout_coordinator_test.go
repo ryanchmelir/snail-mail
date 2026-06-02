@@ -45,6 +45,13 @@ func TestCheckoutCoordinatorCreatesTokenBeforeProviderSession(t *testing.T) {
 			if resolution.Payment.CheckoutURL != "" {
 				t.Fatalf("payment checkout url should not be filled before provider create: %q", resolution.Payment.CheckoutURL)
 			}
+			link, err := store.GetCheckoutLinkByPaymentIntent(ctx, resolution.Payment.ID)
+			if err != nil {
+				t.Fatalf("get reserved checkout link before provider create: %v", err)
+			}
+			if !strings.HasPrefix(link.ProviderCheckoutSessionID, "pending_checkout_") {
+				t.Fatalf("reserved checkout link provider session = %q, want pending checkout placeholder", link.ProviderCheckoutSessionID)
+			}
 			orders, err := store.ListMailOrders(ctx, user.ID)
 			if err != nil {
 				t.Fatalf("list mail orders before provider create: %v", err)
