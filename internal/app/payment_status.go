@@ -244,7 +244,7 @@ func (s *PaymentStatusService) attachCheckoutPresentation(ctx context.Context, v
 	}
 	if view.Refreshable {
 		if link, err := s.store.GetCheckoutLinkByPaymentIntent(ctx, view.PaymentIntent.ID); err == nil {
-			if link.Status == domain.CheckoutLinkExpired || !time.Now().UTC().Before(link.ExpiresAt) {
+			if checkoutLinkExpired(link, time.Now().UTC()) {
 				if link.Status != domain.CheckoutLinkExpired && s.updateExpiredCheckoutLink {
 					if updated, updateErr := s.store.UpdateCheckoutLinkStatus(ctx, link.ID, domain.CheckoutLinkExpired); updateErr == nil {
 						link = updated
@@ -417,6 +417,14 @@ func (s *PaymentStatusService) checkoutAttemptView(ctx context.Context, intent d
 		attempt.CheckoutLinkStatus = link.Status
 		attempt.ExpiresAt = link.ExpiresAt
 	}
+	if linkFound && attempt.State == CheckoutAttemptCanceled && checkoutLinkExpired(link, time.Now().UTC()) {
+		attempt.State = CheckoutAttemptExpired
+		attempt.PaymentStatus = PaymentStatusExpired
+		attempt.CanRefresh = false
+		attempt.CanRetry = true
+		attempt.RawProviderURL = ""
+		return attempt
+	}
 	if linkFound && link.Status == domain.CheckoutLinkRevoked && attempt.CanRefresh {
 		attempt.State = CheckoutAttemptExpired
 		attempt.PaymentStatus = PaymentStatusExpired
@@ -425,7 +433,7 @@ func (s *PaymentStatusService) checkoutAttemptView(ctx context.Context, intent d
 		attempt.RawProviderURL = ""
 		return attempt
 	}
-	if linkFound && (link.Status == domain.CheckoutLinkExpired || !time.Now().UTC().Before(link.ExpiresAt)) && attempt.CanRefresh {
+	if linkFound && checkoutLinkExpired(link, time.Now().UTC()) && attempt.CanRefresh {
 		if link.Status != domain.CheckoutLinkExpired && s.updateExpiredCheckoutLink {
 			if updated, updateErr := s.store.UpdateCheckoutLinkStatus(ctx, link.ID, domain.CheckoutLinkExpired); updateErr == nil {
 				link = updated
@@ -686,7 +694,7 @@ func (s *PaymentStatusService) checkoutAttemptViewFromOrderAttempt(ctx context.C
 		view.RawProviderURL = ""
 		return view
 	}
-	if linkFound && (link.Status == domain.CheckoutLinkExpired || !time.Now().UTC().Before(link.ExpiresAt)) && view.CanRefresh {
+	if linkFound && checkoutLinkExpired(link, time.Now().UTC()) && view.CanRefresh {
 		if link.Status != domain.CheckoutLinkExpired && s.updateExpiredCheckoutLink {
 			if updated, updateErr := s.store.UpdateCheckoutLinkStatus(ctx, link.ID, domain.CheckoutLinkExpired); updateErr == nil {
 				link = updated
@@ -769,6 +777,13 @@ func applyAttemptToPaymentStatus(view *PaymentStatusView, attempt CheckoutAttemp
 	view.Presentation.ExpiresAt = attempt.ExpiresAt
 	view.Presentation.CanRefresh = attempt.CanRefresh
 	view.Presentation.CanRetry = attempt.CanRetry
+	if attempt.PaymentStatus == PaymentStatusExpired {
+		view.PaymentIntent.Status = domain.PaymentIntentRequiresAction
+	}
+}
+
+func checkoutLinkExpired(link domain.CheckoutLink, now time.Time) bool {
+	return link.Status == domain.CheckoutLinkExpired || (!link.ExpiresAt.IsZero() && !now.Before(link.ExpiresAt))
 }
 
 func (s *PaymentStatusService) activeReadModel() PaymentReadModel {

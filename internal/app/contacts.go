@@ -11,6 +11,7 @@ import (
 type ContactInput struct {
 	Name                string
 	Address             string
+	StructuredAddress   domain.StructuredAddress
 	AddressValidationID domain.AddressValidationID
 }
 
@@ -26,7 +27,7 @@ func (s *ContactService) SaveContact(ctx context.Context, userID domain.UserID, 
 	if s == nil || s.store == nil || userID == "" {
 		return domain.Contact{}, storage.ErrInvalidArgument
 	}
-	contact := domain.NewContact(userID, input.Name, domain.NewAddress(input.Address))
+	contact := contactFromInput(userID, input)
 	contact.ID = contactID
 	if input.AddressValidationID != "" {
 		if err := s.applyApprovedContactAddressValidation(ctx, &contact, input.AddressValidationID); err != nil {
@@ -37,9 +38,12 @@ func (s *ContactService) SaveContact(ctx context.Context, userID domain.UserID, 
 }
 
 func (s *ContactService) SaveFromDraft(ctx context.Context, userID domain.UserID, input DraftInput) (domain.Contact, error) {
+	address := domain.NewAddress(input.Address)
+	structured, _ := domain.StructuredAddressFromLegacyLines(address, "US")
 	return s.SaveContact(ctx, userID, "", ContactInput{
-		Name:    input.ToName,
-		Address: strings.TrimSpace(input.Address),
+		Name:              input.ToName,
+		Address:           strings.TrimSpace(input.Address),
+		StructuredAddress: structured,
 	})
 }
 
@@ -78,27 +82,35 @@ func (s *ContactService) applyApprovedContactAddressValidation(ctx context.Conte
 	if validation.Purpose != domain.AddressValidationPurposeRecipient {
 		return storage.ErrConflict
 	}
-	validation, approval, err := ensureStoredAddressValidationApproval(ctx, s.store, validation, addressValidationApprovalSelectionManual)
+	validation, approval, err := ensureStoredAddressValidationApproval(ctx, s.store, validation, addressValidationApprovalSelectionForValidation(validation))
 	if err != nil {
 		return err
 	}
 	input := AddressValidationInput{
-		UserID:  contact.UserID,
-		Purpose: domain.AddressValidationPurposeRecipient,
-		Name:    contact.Name,
-		Address: contact.Address,
-		Country: approval.SelectedCountry,
+		UserID:            contact.UserID,
+		Purpose:           domain.AddressValidationPurposeRecipient,
+		Name:              contact.Name,
+		Address:           contact.MailingAddress(),
+		StructuredAddress: contact.StructuredAddress,
+		Country:           approval.SelectedCountry,
 	}
-	if !addressValidationApprovalMatchesInput(approval, input) {
+	if !addressValidationApprovalMatchesInput(approval, input) &&
+		!addressValidationApprovalCanSilentlyUpdateSavedRecord(validation, approval, input) {
 		return storage.ErrConflict
 	}
 
-	contact.Name = approval.SelectedName
-	contact.Address = approval.SelectedAddress
-	checkedAt := validation.UpdatedAt
-	if validation.ApprovedAt != nil {
-		checkedAt = *validation.ApprovedAt
-	}
-	contact.ApplyRecipientAddressValidationApproval(approval.ID, validation.ID, checkedAt)
+	applyAddressValidationApprovalToContact(contact, validation, approval)
 	return nil
+}
+
+func contactFromInput(userID domain.UserID, input ContactInput) domain.Contact {
+	structured := input.StructuredAddress.Normalize()
+	if structured.ValidUS() {
+		return domain.NewStructuredContact(userID, input.Name, structured)
+	}
+	contact := domain.NewContact(userID, input.Name, domain.NewAddress(input.Address))
+	if !structured.Empty() {
+		contact.StructuredAddress = structured
+	}
+	return contact
 }

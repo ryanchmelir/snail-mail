@@ -12,6 +12,7 @@ type Contact struct {
 	UserID                       UserID
 	Name                         string
 	Address                      Address
+	StructuredAddress            StructuredAddress
 	AddressValidationApprovalID  AddressValidationApprovalID
 	AddressValidationID          AddressValidationID
 	AddressValidationCheckedAt   *time.Time
@@ -28,15 +29,50 @@ func NewContact(userID UserID, name string, address Address) Contact {
 	}
 }
 
+func NewStructuredContact(userID UserID, name string, address StructuredAddress) Contact {
+	address = address.Normalize()
+	return Contact{
+		UserID:            userID,
+		Name:              strings.TrimSpace(name),
+		Address:           address.MailingAddress(),
+		StructuredAddress: address,
+	}
+}
+
 func (c Contact) Valid() bool {
+	address := c.Address
+	if !c.StructuredAddress.Empty() && !c.StructuredAddress.ValidUS() {
+		return false
+	}
+	if c.StructuredAddress.ValidUS() {
+		address = c.StructuredAddress.MailingAddress()
+	}
 	return c.UserID != "" &&
 		strings.TrimSpace(c.Name) != "" &&
-		!c.Address.Empty() &&
+		!address.Empty() &&
 		c.addressValidationMetadataValid()
 }
 
 func (c Contact) RecipientAddressValidationFingerprint() string {
-	return AddressValidationFingerprint(c.UserID, AddressValidationPurposeRecipient, c.Name, c.Address, "US")
+	return AddressValidationFingerprint(c.UserID, AddressValidationPurposeRecipient, c.Name, c.MailingAddress(), c.Country())
+}
+
+func (c Contact) MailingAddress() Address {
+	if c.StructuredAddress.ValidUS() {
+		rendered := c.StructuredAddress.MailingAddress()
+		if c.Address.Empty() || c.Address.String() == rendered.String() {
+			return rendered
+		}
+	}
+	return c.Address
+}
+
+func (c Contact) Country() string {
+	country := strings.ToUpper(strings.TrimSpace(c.StructuredAddress.Country))
+	if country == "" {
+		return "US"
+	}
+	return country
 }
 
 func (c Contact) HasReusableRecipientAddressValidation() bool {

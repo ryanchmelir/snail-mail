@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -24,7 +25,7 @@ func TestLobProviderVerifiesUSAddressWithAuthAndComponents(t *testing.T) {
 			t.Fatalf("case query = %q, want upper", got)
 		}
 		username, password, ok := r.BasicAuth()
-		if !ok || username != "test_lob_key" || password != "" {
+		if !ok || username != "live_lob_key" || password != "" {
 			t.Fatalf("basic auth = %q/%q/%v", username, password, ok)
 		}
 		if got := r.Header.Get("Content-Type"); got != "application/json" {
@@ -78,15 +79,14 @@ func TestLobProviderVerifiesUSAddressWithAuthAndComponents(t *testing.T) {
 	defer server.Close()
 
 	provider := NewLobProvider(LobConfig{
-		APIKey:  "test_lob_key",
+		APIKey:  "live_lob_key",
 		BaseURL: server.URL,
 	})
 	result, err := provider.ValidateAddress(context.Background(), ValidationRequest{
-		UserID:  "user_1",
-		Purpose: domain.AddressValidationPurposeRecipient,
-		Name:    "Grace Hopper",
-		Address: domain.NewAddress("123 Main St\nApt 4\nArlington, VA 22201"),
-		Country: "US",
+		UserID:            "user_1",
+		Purpose:           domain.AddressValidationPurposeRecipient,
+		Name:              "Grace Hopper",
+		StructuredAddress: domain.NewStructuredAddress("123 Main St", "Apt 4", "Arlington", "VA", "22201", "US"),
 	})
 	if err != nil {
 		t.Fatalf("validate address: %v", err)
@@ -117,6 +117,133 @@ func TestLobProviderVerifiesUSAddressWithAuthAndComponents(t *testing.T) {
 	}
 	if result.Evidence.Components.PrimaryNumberPresent != EvidenceYes || result.Evidence.Components.SecondaryPresent != EvidenceYes {
 		t.Fatalf("evidence components = %#v", result.Evidence.Components)
+	}
+}
+
+func TestLobProviderMapsStructuredComparisonEvidence(t *testing.T) {
+	tests := []struct {
+		name            string
+		primaryLine     string
+		lastLine        string
+		primaryNumber   string
+		streetName      string
+		wantOutcome     ValidationDecisionOutcome
+		wantReason      string
+		wantZIPPlusFour EvidenceState
+	}{
+		{
+			name:            "zip plus four addition is safe",
+			primaryLine:     "123 MAIN ST",
+			lastLine:        "ARLINGTON VA 22201-1000",
+			primaryNumber:   "123",
+			streetName:      "MAIN",
+			wantOutcome:     ValidationDecisionAutoContinue,
+			wantReason:      "dpv_delivery_point_confirmed",
+			wantZIPPlusFour: EvidenceYes,
+		},
+		{
+			name:          "primary number changed needs user choice",
+			primaryLine:   "124 MAIN ST",
+			lastLine:      "ARLINGTON VA 22201-1000",
+			primaryNumber: "124",
+			streetName:    "MAIN",
+			wantOutcome:   ValidationDecisionNeedsUserChoice,
+			wantReason:    "primary_number_changed",
+		},
+		{
+			name:          "street name changed needs user choice",
+			primaryLine:   "123 MAINE ST",
+			lastLine:      "ARLINGTON VA 22201-1000",
+			primaryNumber: "123",
+			streetName:    "MAINE",
+			wantOutcome:   ValidationDecisionNeedsUserChoice,
+			wantReason:    "street_name_changed",
+		},
+		{
+			name:          "street suffix changed needs user choice",
+			primaryLine:   "123 MAIN AVE",
+			lastLine:      "ARLINGTON VA 22201-1000",
+			primaryNumber: "123",
+			streetName:    "MAIN",
+			wantOutcome:   ValidationDecisionNeedsUserChoice,
+			wantReason:    "street_suffix_changed",
+		},
+		{
+			name:          "city changed needs user choice",
+			primaryLine:   "123 MAIN ST",
+			lastLine:      "ALEXANDRIA VA 22201-1000",
+			primaryNumber: "123",
+			streetName:    "MAIN",
+			wantOutcome:   ValidationDecisionNeedsUserChoice,
+			wantReason:    "city_changed",
+		},
+		{
+			name:          "state changed needs user choice",
+			primaryLine:   "123 MAIN ST",
+			lastLine:      "ARLINGTON MD 22201-1000",
+			primaryNumber: "123",
+			streetName:    "MAIN",
+			wantOutcome:   ValidationDecisionNeedsUserChoice,
+			wantReason:    "state_changed",
+		},
+		{
+			name:          "five digit zip changed needs user choice",
+			primaryLine:   "123 MAIN ST",
+			lastLine:      "ARLINGTON VA 22202-1000",
+			primaryNumber: "123",
+			streetName:    "MAIN",
+			wantOutcome:   ValidationDecisionNeedsUserChoice,
+			wantReason:    "five_digit_zip_changed",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{
+					"id":"us_ver_lob_compare",
+					"recipient":"GRACE HOPPER",
+					"primary_line":` + strconvQuote(tt.primaryLine) + `,
+					"last_line":` + strconvQuote(tt.lastLine) + `,
+					"valid_address":true,
+					"deliverability":"deliverable",
+					"components":{
+						"primary_number":` + strconvQuote(tt.primaryNumber) + `,
+						"street_name":` + strconvQuote(tt.streetName) + `,
+						"zip_code_type":"standard",
+						"default_building_address":false
+					},
+					"deliverability_analysis":{
+						"dpv_confirmation":"Y",
+						"dpv_footnotes":"AABB",
+						"dpv_active":"Y",
+						"dpv_vacant":"N",
+						"ews_match":false
+					},
+					"lob_confidence_score":{"score":95,"level":"high"},
+					"object":"us_verification"
+				}`))
+			}))
+			defer server.Close()
+
+			provider := NewLobProvider(LobConfig{APIKey: "live_lob_key", BaseURL: server.URL})
+			result, err := provider.ValidateAddress(context.Background(), ValidationRequest{
+				UserID:            "user_1",
+				Purpose:           domain.AddressValidationPurposeRecipient,
+				Name:              "Grace Hopper",
+				StructuredAddress: domain.NewStructuredAddress("123 Main Street", "", "Arlington", "VA", "22201", "US"),
+			})
+			if err != nil {
+				t.Fatalf("validate address: %v", err)
+			}
+			if result.Decision.Outcome != tt.wantOutcome || !hasString(result.Decision.Reasons, tt.wantReason) {
+				t.Fatalf("decision = %#v, want outcome=%s reason=%s", result.Decision, tt.wantOutcome, tt.wantReason)
+			}
+			if tt.wantZIPPlusFour != "" && result.Evidence.Components.ZIPPlus4Added != tt.wantZIPPlusFour {
+				t.Fatalf("zip+4 evidence = %s, want %s", result.Evidence.Components.ZIPPlus4Added, tt.wantZIPPlusFour)
+			}
+		})
 	}
 }
 
@@ -166,7 +293,7 @@ func TestLobProviderMapsDeliverabilityStatuses(t *testing.T) {
 			}))
 			defer server.Close()
 
-			provider := NewLobProvider(LobConfig{APIKey: "test_lob_key", BaseURL: server.URL})
+			provider := NewLobProvider(LobConfig{APIKey: "live_lob_key", BaseURL: server.URL})
 			result, err := provider.ValidateAddress(context.Background(), lobValidationRequest())
 			if err != nil {
 				t.Fatalf("validate address: %v", err)
@@ -178,6 +305,306 @@ func TestLobProviderMapsDeliverabilityStatuses(t *testing.T) {
 				t.Fatalf("raw status = %q, want %q", result.ProviderRawStatus, tt.deliverability)
 			}
 		})
+	}
+}
+
+func TestLobProviderUSVerificationTestModeRequestBodies(t *testing.T) {
+	tests := []struct {
+		name                   string
+		address                domain.StructuredAddress
+		responseDeliverability string
+		expectedBody           string
+		expectedStatus         domain.AddressValidationStatus
+		expectedCorrection     domain.AddressValidationCorrection
+		expectedOutcome        ValidationDecisionOutcome
+		expectedReason         string
+		expectedFixture        bool
+	}{
+		{
+			name:                   "deliverable",
+			address:                domain.NewStructuredAddress("deliverable", "", "Test", "FL", "11111", "US"),
+			responseDeliverability: "deliverable",
+			expectedBody:           `{"primary_line":"deliverable","recipient":"Fixture Recipient","zip_code":"11111"}`,
+			expectedStatus:         domain.AddressValidationDeliverable,
+			expectedCorrection:     domain.AddressCorrectionNone,
+			expectedOutcome:        ValidationDecisionAutoContinue,
+			expectedReason:         "lob_test_fixture_deliverable",
+			expectedFixture:        true,
+		},
+		{
+			name:                   "missing unit",
+			address:                domain.NewStructuredAddress("missing unit", "", "Test", "FL", "11111", "US"),
+			responseDeliverability: "deliverable_missing_unit",
+			expectedBody:           `{"primary_line":"missing unit","recipient":"Fixture Recipient","zip_code":"11111"}`,
+			expectedStatus:         domain.AddressValidationNeedsCorrection,
+			expectedCorrection:     domain.AddressCorrectionMissingUnit,
+			expectedOutcome:        ValidationDecisionNeedsUserChoice,
+			expectedReason:         "provider_missing_unit",
+			expectedFixture:        true,
+		},
+		{
+			name:                   "incorrect unit",
+			address:                domain.NewStructuredAddress("incorrect unit", "", "Test", "FL", "11111", "US"),
+			responseDeliverability: "deliverable_incorrect_unit",
+			expectedBody:           `{"primary_line":"incorrect unit","recipient":"Fixture Recipient","zip_code":"11111"}`,
+			expectedStatus:         domain.AddressValidationNeedsCorrection,
+			expectedCorrection:     domain.AddressCorrectionIncorrectUnit,
+			expectedOutcome:        ValidationDecisionNeedsUserChoice,
+			expectedReason:         "provider_incorrect_unit",
+			expectedFixture:        true,
+		},
+		{
+			name:                   "undeliverable block match",
+			address:                domain.NewStructuredAddress("undeliverable block match", "", "Test", "FL", "11111", "US"),
+			responseDeliverability: "undeliverable",
+			expectedBody:           `{"primary_line":"undeliverable block match","recipient":"Fixture Recipient","zip_code":"11111"}`,
+			expectedStatus:         domain.AddressValidationUndeliverable,
+			expectedCorrection:     domain.AddressCorrectionUnknown,
+			expectedOutcome:        ValidationDecisionBlockUndeliverable,
+			expectedReason:         "provider_undeliverable",
+			expectedFixture:        true,
+		},
+		{
+			name:                   "arbitrary real-looking test key address",
+			address:                domain.NewStructuredAddress("4218 Kings Ct.", "", "Jacksonville", "FL", "32217", "US"),
+			responseDeliverability: "undeliverable",
+			expectedBody:           `{"city":"Jacksonville","primary_line":"4218 Kings Ct.","recipient":"Fixture Recipient","state":"FL","zip_code":"32217"}`,
+			expectedStatus:         domain.AddressValidationProviderUnavailable,
+			expectedCorrection:     domain.AddressCorrectionUnknown,
+			expectedOutcome:        ValidationDecisionBlockProviderUnavailable,
+			expectedReason:         "lob_test_fixture_required",
+			expectedFixture:        false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Fatalf("read body: %v", err)
+				}
+				if got := string(body); got != tt.expectedBody {
+					t.Fatalf("request body = %s, want %s", got, tt.expectedBody)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{
+					"id":"us_ver_lob_test_fixture_shape",
+					"recipient":"FIXTURE RECIPIENT",
+					"primary_line":"FIXTURE PRIMARY",
+					"last_line":"TEST FL 11111",
+					"valid_address":true,
+					"deliverability":` + strconvQuote(tt.responseDeliverability) + `,
+					"components":{},
+					"deliverability_analysis":{},
+					"lob_confidence_score":{},
+					"object":"us_verification"
+				}`))
+			}))
+			defer server.Close()
+
+			provider := NewLobProvider(LobConfig{APIKey: "test_lob_key", BaseURL: server.URL})
+			result, err := provider.ValidateAddress(context.Background(), ValidationRequest{
+				UserID:            "user_1",
+				Purpose:           domain.AddressValidationPurposeRecipient,
+				Name:              "Fixture Recipient",
+				StructuredAddress: tt.address,
+			})
+			if err != nil {
+				t.Fatalf("validate address: %v", err)
+			}
+			if result.Status != tt.expectedStatus || result.CorrectionRequired != tt.expectedCorrection || result.Decision.Outcome != tt.expectedOutcome {
+				t.Fatalf("result status/correction/outcome = %s/%s/%s, want %s/%s/%s", result.Status, result.CorrectionRequired, result.Decision.Outcome, tt.expectedStatus, tt.expectedCorrection, tt.expectedOutcome)
+			}
+			if result.Evidence.ProviderMode != "test" || result.Evidence.ProviderFixture != tt.expectedFixture {
+				t.Fatalf("evidence mode/fixture = %q/%t, want test/%t", result.Evidence.ProviderMode, result.Evidence.ProviderFixture, tt.expectedFixture)
+			}
+			if !hasString(result.Decision.Reasons, tt.expectedReason) {
+				t.Fatalf("decision reasons = %#v, want %q", result.Decision.Reasons, tt.expectedReason)
+			}
+		})
+	}
+}
+
+func TestLobProviderDoesNotTreatNonFixtureTestModeAsRealDeliverability(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode payload: %v", err)
+		}
+		if payload["primary_line"] != "4218 Kings Ct." || payload["zip_code"] != "32217" {
+			t.Fatalf("payload = %#v", payload)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"id":"us_ver_lob_test_nonfixture",
+			"recipient":"RYAN CHMELIR",
+			"primary_line":"4218 KINGS CT",
+			"last_line":"JACKSONVILLE FL 32217",
+			"valid_address":true,
+			"deliverability":"undeliverable",
+			"components":{"primary_number":"4218","street_name":"KINGS"},
+			"deliverability_analysis":{"dpv_confirmation":"N","dpv_footnotes":"AA"},
+			"lob_confidence_score":{"score":1,"level":"low"},
+			"object":"us_verification"
+		}`))
+	}))
+	defer server.Close()
+
+	provider := NewLobProvider(LobConfig{APIKey: "test_lob_key", BaseURL: server.URL})
+	result, err := provider.ValidateAddress(context.Background(), ValidationRequest{
+		UserID:  "user_1",
+		Purpose: domain.AddressValidationPurposeReturn,
+		Name:    "Ryan Chmelir",
+		Address: domain.NewAddress("4218 Kings Ct.\nJacksonville, FL 32217"),
+		Country: "US",
+	})
+	if err != nil {
+		t.Fatalf("validate address: %v", err)
+	}
+	if result.Status != domain.AddressValidationProviderUnavailable || result.Decision.Outcome != ValidationDecisionBlockProviderUnavailable {
+		t.Fatalf("result = %#v, want provider unavailable for non-fixture test mode", result)
+	}
+	if result.Evidence.ProviderMode != "test" || result.Evidence.ProviderFixture {
+		t.Fatalf("evidence mode/fixture = %q/%t, want test/false", result.Evidence.ProviderMode, result.Evidence.ProviderFixture)
+	}
+	if !hasString(result.Decision.Reasons, "lob_test_fixture_required") {
+		t.Fatalf("decision reasons = %#v, want lob_test_fixture_required", result.Decision.Reasons)
+	}
+}
+
+func TestLobProviderAllowsDocumentedTestModeFixtureDeliverability(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode payload: %v", err)
+		}
+		if payload["primary_line"] != "undeliverable block match" || payload["zip_code"] != "11111" {
+			t.Fatalf("payload = %#v", payload)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"id":"us_ver_lob_test_fixture",
+			"recipient":"GRACE HOPPER",
+			"primary_line":"UNDELIVERABLE BLOCK MATCH",
+			"last_line":"TEST FL 11111",
+			"valid_address":true,
+			"deliverability":"undeliverable",
+			"components":{},
+			"deliverability_analysis":{},
+			"lob_confidence_score":{},
+			"object":"us_verification"
+		}`))
+	}))
+	defer server.Close()
+
+	provider := NewLobProvider(LobConfig{APIKey: "test_lob_key", BaseURL: server.URL})
+	result, err := provider.ValidateAddress(context.Background(), ValidationRequest{
+		UserID:  "user_1",
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    "Grace Hopper",
+		Address: domain.NewAddress("undeliverable block match\nTest, FL 11111"),
+		Country: "US",
+	})
+	if err != nil {
+		t.Fatalf("validate address: %v", err)
+	}
+	if result.Status != domain.AddressValidationUndeliverable || result.Decision.Outcome != ValidationDecisionBlockUndeliverable {
+		t.Fatalf("result = %#v, want undeliverable fixture to remain blocked", result)
+	}
+	if result.Evidence.ProviderMode != "test" || !result.Evidence.ProviderFixture {
+		t.Fatalf("evidence mode/fixture = %q/%t, want test/true", result.Evidence.ProviderMode, result.Evidence.ProviderFixture)
+	}
+}
+
+func TestLobProviderAllowsSingleLineDocumentedTestModeFixture(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode payload: %v", err)
+		}
+		if payload["primary_line"] != "deliverable" || payload["zip_code"] != "11111" {
+			t.Fatalf("payload = %#v", payload)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"id":"us_ver_lob_test_deliverable",
+			"recipient":"RYAN CHMELIR",
+			"primary_line":"DELIVERABLE",
+			"last_line":"TEST FL 11111",
+			"valid_address":true,
+			"deliverability":"deliverable",
+			"components":{},
+			"deliverability_analysis":{},
+			"lob_confidence_score":{},
+			"object":"us_verification"
+		}`))
+	}))
+	defer server.Close()
+
+	provider := NewLobProvider(LobConfig{APIKey: "test_lob_key", BaseURL: server.URL})
+	result, err := provider.ValidateAddress(context.Background(), ValidationRequest{
+		UserID:  "user_1",
+		Purpose: domain.AddressValidationPurposeReturn,
+		Name:    "Ryan Chmelir",
+		Address: domain.NewAddress("deliverable"),
+		Country: "US",
+	})
+	if err != nil {
+		t.Fatalf("validate address: %v", err)
+	}
+	if result.Status != domain.AddressValidationDeliverable || result.Decision.Outcome != ValidationDecisionAutoContinue {
+		t.Fatalf("result = %#v, want deliverable fixture to auto-continue", result)
+	}
+	if result.Evidence.ProviderMode != "test" || !result.Evidence.ProviderFixture {
+		t.Fatalf("evidence mode/fixture = %q/%t, want test/true", result.Evidence.ProviderMode, result.Evidence.ProviderFixture)
+	}
+}
+
+func TestLobProviderLiveKeyDoesNotUseTestFixtureShortcut(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode payload: %v", err)
+		}
+		if payload["primary_line"] != "deliverable" || payload["zip_code"] != "11111" {
+			t.Fatalf("payload = %#v", payload)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"id":"us_ver_lob_live_fixture_text",
+			"recipient":"RYAN CHMELIR",
+			"primary_line":"DELIVERABLE",
+			"last_line":"TEST FL 11111",
+			"valid_address":true,
+			"deliverability":"deliverable",
+			"components":{},
+			"deliverability_analysis":{},
+			"lob_confidence_score":{},
+			"object":"us_verification"
+		}`))
+	}))
+	defer server.Close()
+
+	provider := NewLobProvider(LobConfig{APIKey: "live_lob_key", BaseURL: server.URL})
+	result, err := provider.ValidateAddress(context.Background(), ValidationRequest{
+		UserID:  "user_1",
+		Purpose: domain.AddressValidationPurposeReturn,
+		Name:    "Ryan Chmelir",
+		Address: domain.NewAddress("deliverable"),
+		Country: "US",
+	})
+	if err != nil {
+		t.Fatalf("validate address: %v", err)
+	}
+	if result.Status == domain.AddressValidationDeliverable || result.Decision.Outcome == ValidationDecisionAutoContinue {
+		t.Fatalf("result = %#v, want live fixture-shaped response to require live evidence", result)
+	}
+	if result.Evidence.ProviderMode != "live" || result.Evidence.ProviderFixture != true {
+		t.Fatalf("evidence mode/fixture = %q/%t, want live/true", result.Evidence.ProviderMode, result.Evidence.ProviderFixture)
+	}
+	if hasString(result.Decision.Reasons, "lob_test_fixture_deliverable") {
+		t.Fatalf("decision reasons = %#v, must not use test fixture shortcut for live keys", result.Decision.Reasons)
 	}
 }
 
@@ -228,7 +655,7 @@ func TestLobProviderFailsClosedOnUnknownEvidence(t *testing.T) {
 			}))
 			defer server.Close()
 
-			provider := NewLobProvider(LobConfig{APIKey: "test_lob_key", BaseURL: server.URL})
+			provider := NewLobProvider(LobConfig{APIKey: "live_lob_key", BaseURL: server.URL})
 			result, err := provider.ValidateAddress(context.Background(), lobValidationRequest())
 			if err != nil {
 				t.Fatalf("validate address: %v", err)
@@ -262,7 +689,7 @@ func TestLobProviderFallsBackToSingleLineAddressPayload(t *testing.T) {
 	}))
 	defer server.Close()
 
-	provider := NewLobProvider(LobConfig{APIKey: "test_lob_key", BaseURL: server.URL})
+	provider := NewLobProvider(LobConfig{APIKey: "live_lob_key", BaseURL: server.URL})
 	result, err := provider.ValidateAddress(context.Background(), ValidationRequest{
 		UserID:  "user_1",
 		Purpose: domain.AddressValidationPurposeRecipient,
@@ -285,7 +712,7 @@ func TestLobProviderRedactsAPIErrorBodies(t *testing.T) {
 	}))
 	defer server.Close()
 
-	provider := NewLobProvider(LobConfig{APIKey: "test_lob_key", BaseURL: server.URL})
+	provider := NewLobProvider(LobConfig{APIKey: "live_lob_key", BaseURL: server.URL})
 	_, err := provider.ValidateAddress(context.Background(), lobValidationRequest())
 	if err == nil {
 		t.Fatal("expected error")

@@ -805,6 +805,78 @@ Slice A17: durable minimal-keystroke address decision contract.
   provider calls. No TUI behavior, autocomplete, provider switch, live sends, or
   fulfillment gate relaxation was included.
 
+Slice A18: Lob US Verification test-mode contract correction.
+
+- Re-read Lob's official US Verifications Test Env docs on 2026-06-01 and
+  documented the provider contract in
+  `docs/lob-us-verification-test-mode-contract.md`.
+- Documented Lob fixture inputs now send the fixture value through
+  `primary_line` with a five-digit `zip_code` and omit normal city/state
+  components for the fixture request shape. Single-line fixture entries also
+  use `primary_line` plus `zip_code=11111`.
+- Added exact outgoing request-body tests for `deliverable`, `missing unit`,
+  `incorrect unit`, `undeliverable block match`, and one arbitrary
+  real-looking address.
+- Arbitrary real-looking addresses under a Lob `test_...` key remain
+  `provider_unavailable` with reason `lob_test_fixture_required`; they are not
+  represented as real undeliverability or deliverability proof.
+- Live keys keep strict evidence classification and do not use the
+  test-fixture decision shortcut.
+- Added `snailmail-admin address validations lob-test-fixtures
+  --confirm-lob-test-mode` so staging can produce redacted, durable
+  provider-visible proof after Platform deploys the fix.
+- Deployed the fix to Fly staging release `v22` and recorded
+  `docs/lob-us-verification-test-mode-staging-proof-2026-06-01.md`: Lob test
+  mode returned `deliverable` / `auto_continue` for the `deliverable` fixture,
+  user-choice states for correction fixtures, `undeliverable` for the block
+  fixture, and `provider_unavailable` with `lob_test_fixture_required` for an
+  arbitrary real-looking address.
+
+Slice A19: structured address contract.
+
+- Added `domain.StructuredAddress` as the primary app/domain contract for
+  USPS/Lob addresses: street 1, optional street 2, city, state, postal code,
+  and country defaulting to `US`.
+- Added `docs/address-structured-contract.md` to document the contract,
+  persistence shape, validation boundary, approval/reuse semantics, and legacy
+  compatibility posture.
+- Contacts and account return addresses now persist structured fields alongside
+  the existing line-oriented address JSON. Legacy line-only records remain
+  readable and are not rewritten by the migration.
+- `app.AddressValidationInput`, `ContactInput`, and `ReturnAddressInput` accept
+  structured addresses. When valid structured fields are present, the app uses
+  the shared renderer to derive the mailing lines used for preview, payment
+  audit, approval fingerprints, checkout, and fulfillment.
+- The Lob US Verification adapter sends structured input directly through
+  `primary_line`, optional `secondary_line`, `city`, `state`, and `zip_code`.
+  The old line parser remains only as a legacy/free-text fallback.
+- Saved-recipient and return-address validation reuse still points at approval
+  evidence and selected-address fingerprints, so repeated review/reuse avoids
+  duplicate provider calls.
+
+Slice A20: structured Lob validation production-readiness proof.
+
+- Added `snailmail-admin address validations structured-lob-proof
+  --confirm-lob-test-mode` to exercise one structured recipient validation and
+  one structured return-address validation through app services and the
+  configured Lob provider.
+- The command records redacted provider mode, fixture flag, status/decision,
+  usage deltas, and saved-recipient/sender-profile reuse snapshot deltas. It
+  prints no names, address lines, provider bodies, secrets, or IDs beyond local
+  validation/approval presence.
+- Added `docs/structured-lob-validation-production-readiness-proof-2026-06-01.md`
+  with the exact staging command, expected pass shape, local verification,
+  staging proof output, baseline Lob usage count, and pending real Postgres
+  contract route.
+- After Platform deployed integrated commit `f706dc8` as Fly release v25,
+  `structured-lob-proof` passed on staging with `storage=postgres`,
+  `address_provider=lob`, `lob_api_key_mode=test`, and `lob_api_base_url=unset`.
+- The proof created exactly two Lob validation snapshots: one structured
+  recipient and one structured return address. Saved-recipient reuse and
+  sender-profile review both reported `reuse_created_snapshots=0`.
+- The real Postgres store contract remains blocked locally because no approved
+  `SNAILMAIL_TEST_DATABASE_URL` is available.
+
 Slice F-live-readiness-audit: recipient canonicalization review.
 
 - Added `docs/fulfillment-live-send-readiness-audit-2026-05-30.md` against
@@ -1279,6 +1351,116 @@ Slice P14: staging deploy/update for main commit e70bdae.
   live Lob sends were enabled, no worker loop was started, and no backfill
   `--apply` was run.
 
+Slice P15: staging deploy/update for main commit 949dc0c.
+
+- Preserved `docs/staging-main-949dc0c-deploy-2026-06-01.md`.
+- Deployed current `main` commit `949dc0c` to `snailmail-staging` after the
+  TUI minimal-keystroke flow and the integration patch routing TUI progression
+  through the app address-continue boundary were merged.
+- Recorded Fly release version `20`, release ID
+  `51azqDBYY72aRcNR7KmJOkwM8`, and image
+  `registry.fly.io/snailmail-staging:deployment-01KT1TEQTPWZQXKTREQNVK9H0F`.
+- Verified API health, SSHD TCP ingress, Fly machine checks,
+  `payment_read_model=order_attempt`, `address_provider=lob`,
+  `LOB_API_KEY_MODE=test`, `STRIPE_SECRET_KEY_MODE=test`,
+  `LOB_API_BASE_URL=unset`, and the runtime fulfillment guardrails.
+- No production resources were created, no provider secrets were changed, no
+  live Lob sends were enabled, no worker loop was started, and no backfill
+  `--apply` was run.
+
+Slice P16: staging deploy/update for main commit 130d79e.
+
+- Preserved `docs/staging-main-130d79e-deploy-2026-06-01.md`.
+- Deployed current `main` commit `130d79e` to `snailmail-staging` after the
+  integrated address cleanup merged: Lob US Verification test-mode fixture
+  request shape, arbitrary test-key address fail-closed behavior, and editable
+  blocked/unavailable Sender/Recipient fields.
+- Recorded Fly release version `23`, release ID
+  `nRqjnzJmmaOq8HzPZBVpwZ9b7`, and image
+  `registry.fly.io/snailmail-staging:deployment-01KT1X9WVN7FTGCDXRFCA57RSM`.
+- Verified API health `ok`, SSHD TCP ingress plus public SSH key exchange to
+  the Go SSH server, Fly machine checks, `payment_read_model=order_attempt`,
+  `address_provider=lob`, `LOB_API_KEY_MODE=test`, `STRIPE_SECRET_KEY_MODE=test`,
+  `LOB_API_BASE_URL=unset`, and the runtime fulfillment guardrails.
+- Ran the Address Lob fixture smoke command in staging. It passed with
+  `deliverable` as `deliverable` / `auto_continue`, `missing_unit` and
+  `incorrect_unit` as correction choice states, `undeliverable_block_match` as
+  `block_undeliverable`, and the arbitrary real-looking case as
+  `provider_unavailable` with `lob_test_fixture_required`.
+- No production resources were created, no provider secrets were changed, no
+  live Lob sends were enabled, no worker loop was started, no production
+  payment settings were changed, and no backfill `--apply` was run.
+
+Slice P17: production pre-cutover readiness.
+
+- Added `docs/production-precutover-readiness-runbook-2026-06-01.md` as the
+  next production-readiness runbook from the accepted full-Fly production plan.
+- Added `deploy/fly/production/fly.toml` as the reviewed production config
+  proposal for one `api` process, one `sshd` process, no worker process,
+  API-owned migrations, fake address/fulfillment providers, and disabled
+  fulfillment/live-send guardrails.
+- Prepared the production provisioning run record for `snailmail-production`
+  and `snailmail-production-pg`, including accepted Fly org/region/app values,
+  app/database/IP/cert command shapes, secret names only, runtime guardrails,
+  and explicit stop lines for provisioning, deploy, DNS, Stripe, and secrets.
+- Recommended central log export via a dedicated Fly Log Shipper app scoped to
+  `logs.snailmail-production.>`, with Better Stack/Logtail as the simplest
+  first sink unless the owner already has an approved Vector-supported sink.
+- Prepared a non-production restore drill using a temporary Fly Managed
+  Postgres restore target, count-only validation, no provider writes, no mail
+  sends, and explicit cleanup evidence.
+- Prepared production SSH host-key persistence and fingerprint recording, plus
+  a Stripe test-mode private production webhook setup runbook for
+  `https://stamps.sh/webhooks/stripe`.
+- No production resources were created, no deploy was run, no DNS was changed,
+  no production secrets were set, no live sends were enabled, and no worker
+  loop was started.
+
+Slice P18: staging release-candidate deploy for main commit f706dc8.
+
+- Preserved `docs/staging-main-f706dc8-deploy-2026-06-01.md`.
+- Deployed integrated `main` commit `f706dc8` to `snailmail-staging` so Address
+  can run `structured-lob-proof`, SSHD/API have the card-only `stamps.sh
+  letter` Stripe Checkout params, TUI launch-path structured address QA fixes
+  are available for live SSH testing, and Fulfillment has an exact integrated
+  release for the next preflight evidence pass.
+- Recorded Fly release version `25`, release ID
+  `9zA0gKNwwbBAqT3B3ZB7Rlb6`, and image
+  `registry.fly.io/snailmail-staging:deployment-01KT27GGPHJWE0T2JCQ21HNTHN`.
+- Verified API health `ok`, Fly machine checks for `api` and `sshd`, SSHD TCP
+  ingress on port `23234`, `payment_read_model=order_attempt`,
+  `address_provider=lob`, `LOB_API_KEY_MODE=test`, `STRIPE_SECRET_KEY_MODE=test`,
+  and fulfillment guardrails disabled.
+- Confirmed the deployed `snailmail-admin` binary includes
+  `snailmail-admin address validations structured-lob-proof
+  --confirm-lob-test-mode`; Platform did not execute the proof command in this
+  deploy slice.
+- No production resources were created, no DNS was changed, no production
+  secrets or payment settings were changed, no provider secrets were changed,
+  no live Lob sends were enabled, no worker loop was started, and no backfill
+  `--apply` was run.
+
+Slice P19: staging deploy/update for main commit 3c2ab23.
+
+- Preserved `docs/staging-main-3c2ab23-deploy-2026-06-01.md`.
+- Deployed integrated `main` commit `3c2ab23` (`Merge TUI launch hydration
+  fix`) to `snailmail-staging`, including Web Checkout `cf4da95` for Stripe
+  Checkout Link display suppression plus expired checkout parity
+  normalization, TUI/UX `b67de28` for post-splash sender profile hydration,
+  and latest merged Address/Fulfillment staging evidence docs.
+- Recorded Fly release version `26`, release ID
+  `RGb7R06QQkobJSkYDQve9xvBR`, and image
+  `registry.fly.io/snailmail-staging:deployment-01KT2AWANE069H2RJAT6RDQHN6`.
+- Verified API health `ok`, Fly machine checks for `api` and `sshd`, public
+  SSH TCP `23234` reaching the Go/Wish auth boundary before expected publickey
+  rejection, `payment_read_model=order_attempt`, `address_provider=lob`,
+  `LOB_API_KEY_MODE=test`, `STRIPE_SECRET_KEY_MODE=test`, and fulfillment
+  guardrails disabled.
+- No production resources were created, no DNS was changed, no production
+  secrets or payment settings were changed, no provider secrets were changed,
+  no live Lob sends were enabled, no worker loop was started, and no backfill
+  `--apply` was run.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
@@ -1465,6 +1647,20 @@ false promises:
   loop cadence/backoff, read-only provider inspection, and `cmd/snailmail-admin`
   recovery commands for reconciled `submission_unknown` and operator-reviewed
   `retry_exhausted` rows.
+- Live-send safety hardening is recorded in
+  `docs/fulfillment-live-send-safety-hardening-2026-06-01.md`: duplicate
+  workers cannot double-submit the same leased row, one paid order cannot create
+  multiple active Lob submissions, `submission_unknown` remains
+  provider-reconciliation-first, and production Lob webhook/inspection posture
+  is defined while live sends remain disabled.
+- Exact-release fulfillment safety/admin preflight for integrated commit
+  `f706dc8` on Fly staging release `v25` is recorded in
+  `docs/fulfillment-live-send-preflight-f706dc8-v25-2026-06-01.md`: the target
+  release contains the safety hardening, exact-commit checks passed, Lob
+  test-mode verification passed, routed alert smoke delivered, admin
+  list/detail/inspect-provider checks ran against staging, no attention-state
+  fulfillment rows existed, the existing Lob test-mode row was inspectable, and
+  live sends/worker loop remained disabled.
 - Lob verification: `cmd/snailmail-admin fulfillment lob verify-test-submit`
   can create a synthetic Lob test-mode letter with a `test_...` key while
   rejecting live keys and avoiding storage/worker queues.
@@ -1511,6 +1707,22 @@ false promises:
   `mail_order_id` for Fulfillment's Lob test-mode paid-order preflight:
   recipient validation is approved with provider `lob`, return validation is
   approved, and the prior rejected order was not reused.
+- Production checkout staging readiness passed on Fly release v26 for the
+  corrected launch-simple target. The current code guards the Stripe Checkout
+  contract with card-only Session params, Link display disabled per Checkout
+  Session, `stamps.sh letter` customer copy, order-attempt-backed `/pay` state
+  tests, and fulfillment queue idempotency beside non-paid retry/reopen
+  attempts. The release v26 proof created a fresh SSH/TUI checkout, captured
+  screenshot evidence showing Apple Pay and Card only, confirmed
+  Link/Klarna/Bank/Amazon Pay clutter absent, completed Stripe test payment,
+  converged TUI state to paid, returned `no-store` from
+  `/pay/<token>/success` and post-paid `/pay/<token>`, avoided a post-paid
+  Stripe redirect, and returned zero mismatches for both limited and full
+  parity across 13 payment intents and 4 users. This is staging evidence only;
+  production still requires an explicitly approved private production
+  test-mode smoke before live-mode cutover. Product preference now leans toward
+  item name `Letter`; release v26 still shows `stamps.sh letter`, which is
+  simple and free of internal/provider copy.
 - The first Lob test-mode paid-order preflight record is
   `docs/fulfillment-lob-test-paid-order-preflight-record-2026-05-31.md`:
   queueing one explicit paid order succeeded, but explicit Lob submit returned
@@ -1535,21 +1747,32 @@ false promises:
 
 Continue with the worktree operating model: one physical worktree per
 workstream, this repository path as the principal/integration worktree, and
-explicit handoffs before merging. The short checkout URL is now the cleanest
-bridge between TUI polish, the future website, and Stripe reliability.
+explicit handoffs before merging. The current objective is not another feature
+wave; it is closing the production trust gaps before public launch.
 
 Current downstream role split:
 
-- Web Checkout Bridge Engineer: owns `CheckoutLink`, `/pay/{token}`, short
-  checkout URL read models, checkout orchestration, and branded payment return
-  pages.
-- Fulfillment Platform Engineer: next owns TUI/service integration, address
-  validation sequencing, retry/recovery semantics, and controlled Lob
-  test-mode smoke testing.
-- Address & Deliverability Engineer: owns the provider-independent address
-  validation boundary, fake validator, Lob Address Verification adapter,
-  persisted validation snapshots, and the app contract that will block payment
-  or fulfillment on unresolved addresses.
+- Web Checkout Bridge Engineer: owns `/pay/{token}`, Stripe checkout
+  presentation, order-attempt payment reads, retry behavior, return pages, and
+  production checkout proof.
+- Fulfillment Platform Engineer: owns queue/submission idempotency, worker
+  lease/retry safety, `submission_unknown` recovery, Lob test/live preflight,
+  and provider inspection/admin evidence.
+- Address & Deliverability Engineer: owns structured-address validation,
+  provider evidence, approval/reuse semantics, usage/cost evidence, and the
+  real Postgres contract when an approved test target exists.
+- TUI/UX Engineer: owns terminal composition, structured address entry,
+  reconnect/payment-resume UX, default terminal sizing, and app-service-backed
+  status surfaces.
+- Platform Engineer: owns staging/production Fly topology, deploy evidence,
+  DNS/certs, backups/restore drills, log export, uptime checks, provider
+  webhook configuration, and secret posture.
+- Public Web Engineer: owns final public-site copy and route-safe public
+  pages, not checkout/payment/fulfillment truth.
+- Launch Operations / Trust and Policy is a needed non-feature ownership lane:
+  support mailbox/workflow, refund/cancel policy, abuse/high-risk-mail policy,
+  privacy/terms, retention/deletion posture, incident runbooks, and owner
+  dashboard access.
 - Future work must use separate branches and worktrees: see
   `docs/worktree-operating-model.md`.
 
@@ -1568,6 +1791,11 @@ Current downstream role split:
   exact fingerprint reuse, in-flight dedupe, snapshot-backed persistence, and
   usage observability. Do not add passive render/preview/autosave/reconnect
   provider calls or autocomplete without product approval.
+- Lob address-verification test keys are integration fixtures, not real
+  arbitrary-address deliverability checks. Staging may use documented Lob test
+  fixture inputs such as `deliverable`, `missing unit`, or
+  `undeliverable block match` to exercise branches, but arbitrary real-address
+  QA requires live address-verification credentials and cost/usage guardrails.
 - Continue saved-contact UX hardening with edit/delete/merge once the app
   contracts exist.
 - Keep using persisted artifact IDs and hashes as the payment/fulfillment

@@ -61,9 +61,20 @@ Known blockers:
   submission, provider inspection found a dashboard-visible Lob test-mode
   letter, and live sends remained disabled. See
   `docs/fulfillment-lob-test-paid-order-submit-rerun-2026-06-01.md`.
-- Remaining blockers are exact-release live-send preflight execution,
-  production Lob account/webhook/secret review, central log retention posture,
-  and explicit principal/product approval for real physical mail.
+- Live-send safety hardening is recorded in
+  `docs/fulfillment-live-send-safety-hardening-2026-06-01.md`: duplicate
+  worker lease behavior, retry scheduling, queue idempotency, nonterminal
+  `submission_unknown`, and production Lob webhook/inspection posture are
+  mapped to executable tests and runbooks.
+- Exact-release staging safety/admin preflight evidence for integrated commit
+  `f706dc8` on Fly release `v25` is recorded in
+  `docs/fulfillment-live-send-preflight-f706dc8-v25-2026-06-01.md`: local
+  quality checks passed at the exact commit, Lob test-mode verification passed,
+  routed alert smoke passed, admin list/detail/inspect-provider commands ran,
+  and live sends remained disabled.
+- Remaining blockers are production Lob account/webhook/secret review,
+  production webhook smoke, central log retention posture, and explicit
+  principal/product approval for real physical mail.
 - Principal/product approval for live mail has not been granted.
 
 ## Non-Negotiable Gates
@@ -121,7 +132,7 @@ checked off.
   payment.
 - [x] The payment attempt/order selected for fulfillment is paid and not
   superseded, failed, canceled, or expired.
-- [ ] Retry checkout flows cannot accidentally create multiple active
+- [x] Retry checkout flows cannot accidentally create multiple active
   fulfillment submissions for the same letter.
 - [x] Operator detail output can show the paid order/payment attempt and
   rendered artifact used for the fulfillment submission.
@@ -135,16 +146,16 @@ checked off.
 
 ### Fulfillment Worker Safety
 
-- [ ] Fake provider remains the default.
-- [ ] `SNAILMAIL_FULFILLMENT_ENABLED=false` remains the safe default.
-- [ ] `SNAILMAIL_FULFILLMENT_LIVE_SENDS=false` remains the safe default.
-- [ ] Lob live keys are still rejected unless the live-send guard is explicitly
+- [x] Fake provider remains the default.
+- [x] `SNAILMAIL_FULFILLMENT_ENABLED=false` remains the safe default.
+- [x] `SNAILMAIL_FULFILLMENT_LIVE_SENDS=false` remains the safe default.
+- [x] Lob live keys are still rejected unless the live-send guard is explicitly
   true.
-- [ ] Provider submit config validation runs before worker claims.
-- [ ] Multiple workers cannot claim and submit the same pending submission.
-- [ ] `submission_unknown` remains provider-reconciliation-first and is not
+- [x] Provider submit config validation runs before worker claims.
+- [x] Multiple workers cannot claim and submit the same pending submission.
+- [x] `submission_unknown` remains provider-reconciliation-first and is not
   auto-retried.
-- [ ] `retry_exhausted` remains nonterminal and operator-reviewed.
+- [x] `retry_exhausted` remains nonterminal and operator-reviewed.
 - [ ] First live send uses one-shot worker mode with batch size `1`; no
   always-on loop for the first live submission.
 
@@ -172,9 +183,9 @@ checked off.
 - [x] Fly staging has `SNAILMAIL_FULFILLMENT_ALERT_SINK=webhook`,
   `SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_URL`, and any required webhook token set
   and smoke-verified with fulfillment disabled and live sends disabled.
-- [ ] Exact-release preflight reruns routed alert smoke before any worker or
+- [x] Exact-release preflight reruns routed alert smoke before any worker or
   live-send command.
-- [ ] Operator can list/detail/inspect provider state for pending, unknown,
+- [x] Operator can list/detail/inspect provider state for pending, unknown,
   exhausted, and failed submissions.
 - [ ] On-call/owner knows the recovery commands and stop conditions.
 
@@ -191,14 +202,14 @@ checked off.
 
 Run these before requesting final live-send approval:
 
-- [ ] `git diff --check`
-- [ ] `go test ./...`
-- [ ] `go vet ./...`
-- [ ] Lob test-mode fulfillment verification succeeds on the exact commit.
+- [x] `git diff --check`
+- [x] `go test ./...`
+- [x] `go vet ./...`
+- [x] Lob test-mode fulfillment verification succeeds on the exact commit.
 - [ ] Address validation tests and smoke checks pass on the exact commit.
 - [x] Lob test-mode paid-order queue and explicit `submit-lob-test` preflight
   is green for one safe staging target row.
-- [ ] Admin list/detail/inspect-provider commands are verified in the target
+- [x] Admin list/detail/inspect-provider commands are verified in the target
   environment.
 
 Use `docs/fulfillment-live-send-preflight-runbook-2026-05-30.md` for the exact

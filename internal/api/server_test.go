@@ -40,11 +40,11 @@ func TestPublicRoutesDoNotCollideWithCriticalRoutes(t *testing.T) {
 		want string
 	}{
 		{path: "/", want: "ssh stamps.sh"},
-		{path: "/pricing", want: "Launch pricing is still pending."},
+		{path: "/pricing", want: "$2.99 for the first page."},
 		{path: "/faq", want: "What is stamps.sh?"},
 		{path: "/support", want: "support@stamps.sh"},
 		{path: "/privacy", want: "Addresses and letter content"},
-		{path: "/terms", want: "Draft terms."},
+		{path: "/terms", want: "Use stamps.sh for individual letters"},
 	} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
@@ -317,6 +317,77 @@ func TestCheckoutLinkReturnPages(t *testing.T) {
 	}
 }
 
+func TestCheckoutLinkOrderAttemptReadModelPages(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("open_redirect_success_cancel", func(t *testing.T) {
+		store := memory.NewStore()
+		links, token, rawURL := createLinkedCheckout(t, store, "cs_test_order_attempt_open")
+		handler := NewHandler(store, Options{
+			CheckoutLinks:    links,
+			PaymentReadModel: app.PaymentReadModelOrderAttempt,
+		})
+
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/pay/"+token, nil)
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusSeeOther {
+			t.Fatalf("open redirect status = %d, want %d, body = %s", rec.Code, http.StatusSeeOther, rec.Body.String())
+		}
+		if got := rec.Header().Get("Location"); got != rawURL {
+			t.Fatalf("open redirect location = %q, want %q", got, rawURL)
+		}
+		if rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("open redirect cache control = %q", rec.Header().Get("Cache-Control"))
+		}
+
+		assertCheckoutReturnPage(t, handler, "/pay/"+token+"/success", http.StatusOK, "Checking Payment")
+		assertCheckoutReturnPage(t, handler, "/pay/"+token+"/cancel", http.StatusOK, "Payment Canceled")
+	})
+
+	t.Run("paid", func(t *testing.T) {
+		store := memory.NewStore()
+		links, token, _ := createLinkedCheckout(t, store, "cs_test_order_attempt_paid")
+		providerReference := checkoutProviderReferenceForToken(t, ctx, store, links, token)
+		ingestCheckoutPaymentEvent(t, ctx, store, providerReference, "checkout.session.completed", app.PaymentIntentSucceeded)
+		handler := NewHandler(store, Options{
+			CheckoutLinks:    links,
+			PaymentReadModel: app.PaymentReadModelOrderAttempt,
+		})
+
+		assertCheckoutReturnPage(t, handler, "/pay/"+token, http.StatusOK, "Payment Received")
+		assertCheckoutReturnPage(t, handler, "/pay/"+token+"/success", http.StatusOK, "Payment Received")
+	})
+
+	t.Run("canceled", func(t *testing.T) {
+		store := memory.NewStore()
+		links, token, _ := createLinkedCheckout(t, store, "cs_test_order_attempt_canceled")
+		providerReference := checkoutProviderReferenceForToken(t, ctx, store, links, token)
+		ingestCheckoutPaymentEvent(t, ctx, store, providerReference, "payment_intent.canceled", app.PaymentIntentCanceled)
+		handler := NewHandler(store, Options{
+			CheckoutLinks:    links,
+			PaymentReadModel: app.PaymentReadModelOrderAttempt,
+		})
+
+		assertCheckoutReturnPage(t, handler, "/pay/"+token, http.StatusOK, "Payment Canceled")
+		assertCheckoutReturnPage(t, handler, "/pay/"+token+"/success", http.StatusOK, "Payment Canceled")
+	})
+
+	t.Run("expired", func(t *testing.T) {
+		store := memory.NewStore()
+		links, token, _ := createLinkedCheckout(t, store, "cs_test_order_attempt_expired")
+		providerReference := checkoutProviderReferenceForToken(t, ctx, store, links, token)
+		ingestCheckoutPaymentEvent(t, ctx, store, providerReference, "checkout.session.expired", app.PaymentIntentCanceled)
+		handler := NewHandler(store, Options{
+			CheckoutLinks:    links,
+			PaymentReadModel: app.PaymentReadModelOrderAttempt,
+		})
+
+		assertCheckoutReturnPage(t, handler, "/pay/"+token, http.StatusGone, "Checkout Link Expired")
+		assertCheckoutReturnPage(t, handler, "/pay/"+token+"/success", http.StatusGone, "Checkout Link Expired")
+	})
+}
+
 func TestCheckoutLinkShowsSupersededAttemptAfterRetry(t *testing.T) {
 	store := memory.NewStore()
 	var nonce int
@@ -354,7 +425,10 @@ func TestCheckoutLinkShowsSupersededAttemptAfterRetry(t *testing.T) {
 	}
 	oldToken := strings.TrimPrefix(first.Presentation.ShortCheckoutURL, "https://stamps.sh/pay/")
 	newToken := strings.TrimPrefix(retry.Presentation.ShortCheckoutURL, "https://stamps.sh/pay/")
-	handler := NewHandler(store, Options{CheckoutLinks: links})
+	handler := NewHandler(store, Options{
+		CheckoutLinks:    links,
+		PaymentReadModel: app.PaymentReadModelOrderAttempt,
+	})
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/pay/"+oldToken, nil)
@@ -676,6 +750,53 @@ func TestLobWebhookRequiresSecret(t *testing.T) {
 
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
+	}
+}
+
+func assertCheckoutReturnPage(t *testing.T, handler http.Handler, path string, wantStatus int, wantBody string) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != wantStatus || !strings.Contains(rec.Body.String(), wantBody) {
+		t.Fatalf("%s status = %d body = %s, want status %d containing %q", path, rec.Code, rec.Body.String(), wantStatus, wantBody)
+	}
+	if rec.Header().Get("Location") != "" {
+		t.Fatalf("%s should not redirect, location = %q", path, rec.Header().Get("Location"))
+	}
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("%s cache control = %q", path, rec.Header().Get("Cache-Control"))
+	}
+}
+
+func checkoutProviderReferenceForToken(t *testing.T, ctx context.Context, store *memory.Store, links *app.CheckoutLinkService, token string) string {
+	t.Helper()
+	link, err := store.GetCheckoutLinkByTokenHash(ctx, links.TokenHash(token))
+	if err != nil {
+		t.Fatalf("get checkout link: %v", err)
+	}
+	intent, err := store.GetPaymentIntent(ctx, link.PaymentIntentID)
+	if err != nil {
+		t.Fatalf("get payment intent: %v", err)
+	}
+	if intent.ProviderCheckoutSessionID != "" {
+		return intent.ProviderCheckoutSessionID
+	}
+	return intent.ProviderIntentID
+}
+
+func ingestCheckoutPaymentEvent(t *testing.T, ctx context.Context, store *memory.Store, providerReference string, eventType string, status app.PaymentIntentStatus) {
+	t.Helper()
+	eventID := "evt_" + strings.NewReplacer(".", "_", ":", "_", "/", "_").Replace(providerReference+"_"+eventType)
+	if _, err := app.NewPaymentWebhookService(store).Ingest(ctx, app.PaymentWebhookEvent{
+		Provider:                  app.PaymentProviderStripe,
+		ProviderEventID:           eventID,
+		ProviderIntentID:          providerReference,
+		ProviderCheckoutSessionID: providerReference,
+		EventType:                 eventType,
+		Status:                    status,
+	}); err != nil {
+		t.Fatalf("ingest checkout payment event: %v", err)
 	}
 }
 

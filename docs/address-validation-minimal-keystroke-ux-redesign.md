@@ -33,14 +33,15 @@ That exposes implementation machinery instead of product intent.
 - Sender and Recipient failures are discovered too late. If the return address
   or recipient address is a hard checkout/fulfillment gate, the user should not
   be allowed to move far past that step with an unresolved blocker.
-- The UI does not clearly distinguish "address was validated" from "provider
-  normalized address was accepted." These are different product decisions.
-- The current canonicalization model over-weights provider-normalized text. It
-  can force users to accept casing, ZIP+4, abbreviation, city alias, or other
-  non-critical changes even when the address they typed is deliverable and
-  preferred.
-- User choice is missing. Users may reasonably prefer their typed city/name
-  format even if Lob returns a standardized equivalent.
+- The UI does not clearly distinguish safe provider standardization from
+  material corrections that need visible user choice. These are different
+  product decisions and must come from the app review model.
+- The canonicalization model now uses the provider-normalized mailing address
+  for `auto_continue` safe standardization while preserving entered text for
+  audit/support. TUI should display the app-selected canonical address instead
+  of inventing its own materiality rules.
+- User choice is still required for provider-classified material corrections or
+  risks.
 - The current gate treats "approved" as a manual decision even when there is no
   meaningful decision to make.
 - Cost control is not visible as a first-class UX invariant. If validation
@@ -170,10 +171,11 @@ Classification:
 
 - No change: auto-approve and continue.
 - Provider-classified safe standardization: auto-approve and continue while
-  preserving the user's typed display address when safe. Candidate examples may
-  include casing, punctuation, USPS abbreviation, ZIP+4 addition, and city
-  aliases, but only after the app can prove from provider fields that
-  deliverability and the material delivery point did not change.
+  selecting the provider-normalized canonical mailing address. Candidate
+  examples may include casing, punctuation, USPS abbreviation, ZIP+4 addition,
+  and other DPV-backed standardization, but only after the app can prove from
+  provider fields that deliverability and the material delivery point did not
+  change.
 - Material correction: ask the user. Show entered and suggested forms. Provide
   `enter use suggested`, `o keep original`, and `e edit`.
 - Undeliverable: block and ask the user to edit or retry. Do not offer
@@ -228,8 +230,8 @@ Implementation likely needs either new approval fields on
 
 - approved/mailing name;
 - approved/mailing address;
-- approval kind: `auto_entered`, `auto_normalized`, `user_suggested`,
-  `user_override`;
+- approval kind: `auto_standardized`, `user_selected_provider`,
+  `user_kept_entered`, or `blocked`;
 - approval reason/classification: `none`, `safe_standardization`, `material`;
 - selected validation ID;
 - selected at timestamp.
@@ -258,7 +260,8 @@ Automatic validation is acceptable only with strict dedupe:
 
 ## Checkout And Fulfillment Contract
 
-Checkout should require mailability evidence, but not forced normalized text.
+Checkout should require mailability evidence and the app-selected canonical
+mailing address.
 
 Checkout may proceed only when:
 
@@ -357,9 +360,9 @@ Preview should be mostly read-only:
    key.
 
 4. Update checkout gates.
-   Require current validation evidence and selected mailing address match, but
-   do not require provider-normalized text to be selected when the user chose
-   a deliverable original/override.
+   Require current validation evidence and selected mailing address match. For
+   `auto_continue`, the selected mailing address is provider-normalized when
+   provider output is present.
 
 5. Update fulfillment gates.
    Verify selected mailing address, validation evidence, rendered artifact,

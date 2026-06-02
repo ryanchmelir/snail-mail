@@ -13,6 +13,10 @@ large clever rewrites.
 
 ## Roles We Are Hiring
 
+The original engineering role briefs below describe ownership boundaries. The
+current launch sprint assignments live in `docs/worktree-operating-model.md`;
+use that document for the next concrete slice.
+
 ### Role 1: Web Checkout Bridge Engineer
 
 Mission:
@@ -225,6 +229,78 @@ Quality bar:
 - TUI, checkout, and fulfillment consume app read models/services only.
 - Tests cover deliverable, corrected, undeliverable, provider-error, unknown
   status, and memory/Postgres storage parity.
+
+### Role 4: Launch Operations / Trust And Policy Owner
+
+Mission:
+
+Make the product safe to operate in public. This is not a feature-engineering
+role. It owns the customer-facing operational promises around support, refunds,
+privacy, retention, abuse, incidents, and owner dashboard access.
+
+The product is strange and delightful, but the launch surface handles private
+letters, physical addresses, payment, and real mail. Your job is to make sure
+the team can answer the practical questions a real customer, provider, or owner
+will ask after money changes hands.
+
+This role owns:
+
+- Support mailbox/workflow for `support@stamps.sh` or the owner-approved
+  equivalent.
+- Refund, cancellation, and failed-mail policy.
+- Abuse, spam, harassment, illegal-content, and high-risk-mail policy.
+- Privacy, Terms, retention, deletion, and data-access posture.
+- Incident/runbook ownership for payment, fulfillment, provider, and data
+  handling failures.
+- Owner access checklist for Fly, Stripe, Lob, DNS, GitHub, central logs,
+  uptime monitoring, and support tooling.
+- Public-site policy/copy review for support, FAQ, privacy, terms, pricing,
+  and launch expectations.
+- Redaction standards for shared run records and support notes.
+
+This role does not own:
+
+- Implementing payment, fulfillment, address validation, TUI, or infrastructure
+  code.
+- Enabling production resources, live sends, worker loops, DNS, or secrets.
+- Deciding product aesthetics or adding professional mail-platform scope.
+- Giving legal advice without owner/legal review. When legal review is needed,
+  clearly mark it.
+
+Start by reading:
+
+- `docs/product-architecture-direction.md`
+- `docs/project-context.md`
+- `docs/production-environment-plan.md`
+- `docs/fulfillment-live-send-readiness-checklist.md`
+- `docs/web-checkout-bridge-architecture.md`
+- `docs/address-structured-contract.md`
+- `docs/tui-account-manual-qa.md`
+- `internal/web/public.go`
+
+First assignment:
+
+- Prepare the launch operations/trust checklist inside existing docs only.
+- Confirm the public web support, FAQ, privacy, and terms copy does not promise
+  behavior the product cannot currently deliver.
+- Define the minimum support workflow for a launch user asking:
+  "Did my letter send?", "Can I cancel?", "Can I get a refund?", "What data do
+  you store?", "Can you delete my letter?", and "Why was my mail blocked?"
+- Define what owner dashboards must be accessible before private production
+  proof and before public launch.
+- Identify which items need owner/legal review instead of engineering judgment.
+
+Quality bar:
+
+- Do not record secrets, full addresses, letter bodies, checkout tokens, invite
+  codes, raw provider IDs, or raw provider URLs in shared docs.
+- Policies must be honest about current capability. If receipt delivery,
+  cancellation, tracking, deletion, or live-mail support is not implemented,
+  say so plainly and route it to a launch decision.
+- Prefer narrow launch policies over broad future promises.
+- Keep launch operations independent from provider implementation details, but
+  know where owners can inspect Fly, Stripe, Lob, DNS, logs, and support state.
+- End with a short owner-decision list, not a vague "needs review" note.
 
 ## Shared Expectations
 

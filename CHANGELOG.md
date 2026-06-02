@@ -4,6 +4,37 @@
 
 ### Added
 
+- Added `domain.StructuredAddress` and
+  `docs/address-structured-contract.md` so USPS/Lob address validation can use
+  structured street/city/state/postal/country fields as the primary app/domain
+  contract while preserving line-oriented mailing addresses for rendering,
+  fingerprints, audit, and legacy records.
+- Added migration `0022_structured_address_fields.sql` to persist structured
+  address fields for contacts and account return addresses alongside the
+  existing line JSON.
+- Added `snailmail-admin address validations structured-lob-proof` and
+  `docs/structured-lob-validation-production-readiness-proof-2026-06-01.md`
+  to prove structured recipient/return-address validation against Lob test mode
+  with redacted usage deltas and no duplicate saved-recipient/sender-profile
+  reuse snapshots. Appended the fresh Fly staging release v25 pass output:
+  exactly two Lob snapshots, one recipient and one return, with zero reuse
+  duplicates.
+- Added `docs/lob-us-verification-test-mode-contract.md` and the explicit
+  `snailmail-admin address validations lob-test-fixtures` staging QA command to
+  verify Lob US Verification test-mode fixtures without printing address lines.
+- Added `docs/lob-us-verification-test-mode-staging-proof-2026-06-01.md` with
+  real staging Lob test-mode evidence from release `v22`.
+- Added `docs/production-checkout-readiness-2026-06-01.md`,
+  `docs/staging-checkout-production-readiness-proof-2026-06-01.md`, and
+  `docs/staging-checkout-production-readiness-proof-v25-2026-06-01.md` to
+  preserve the production checkout readiness contract and earlier staging
+  blocker evidence.
+- Added
+  `docs/staging-checkout-production-readiness-proof-v26-2026-06-01.md` plus
+  screenshot evidence for the successful release v26 rerun: Apple Pay and Card
+  were visible, Link/Klarna/Bank/Amazon Pay clutter was absent, Stripe test
+  payment completed, `/pay` return pages stayed `no-store`, and limited/full
+  parity reported zero mismatches.
 - Added
   `docs/fulfillment-lob-test-paid-order-submit-rerun-2026-06-01.md`,
   preserving the staging release `v19` rerun for order
@@ -11,13 +42,68 @@
   submission was explicitly submitted with a Lob test key, live sends remained
   disabled, provider inspection found a dashboard-visible Lob test-mode letter,
   and raw provider ids were redacted from shared evidence.
+- Added `docs/fulfillment-live-send-safety-hardening-2026-06-01.md` to map
+  duplicate-worker lease behavior, retry scheduling, Lob queue idempotency,
+  `submission_unknown` provider reconciliation, and production Lob
+  webhook/inspection posture to executable tests and preflight gates.
+- Added
+  `docs/fulfillment-live-send-preflight-f706dc8-v25-2026-06-01.md`,
+  preserving the exact-release staging safety/admin preflight for integrated
+  commit `f706dc8` on Fly release `v25`: live-send safety hardening was present,
+  exact-commit checks passed, Lob test-mode verification passed, routed alert
+  smoke delivered, admin list/detail/inspect-provider checks ran, and live
+  sends remained disabled.
 
 ### Changed
 
+- Hardened the address validation decision contract so `auto_continue` selects
+  the provider-normalized canonical mailing address, Lob/DPV evidence drives
+  safe-standardization versus user-choice decisions, conservative structured
+  component guardrails fail closed, and saved-recipient/profile enrichment uses
+  an app-level update policy instead of TUI materiality heuristics.
 - Updated the fulfillment live-send readiness checklist to mark the
   exact-release Lob test-mode paid-order preflight green while keeping live
   sends blocked on live-send preflight, production Lob review, central log
   retention posture, and explicit principal/product approval.
+- Updated the fulfillment live-send readiness checklist to mark code-level
+  worker safety gates as satisfied while leaving the first live-send one-shot
+  pilot, production Lob review, exact-release preflight, and approval gates
+  blocked.
+- Updated the fulfillment live-send readiness checklist to mark the `f706dc8`
+  staging exact-release preflight evidence satisfied while leaving production
+  Lob review, central log retention, principal/product approval, and the
+  one-shot live-send pilot blocked.
+- Updated Lob address-verification test-mode handling so documented Lob test
+  fixtures are sent using Lob's documented `primary_line` plus five-digit
+  `zip_code` shape, can exercise deliverable/correction/undeliverable paths,
+  and arbitrary real-looking addresses checked with a `test_...` key are
+  treated as test-mode-unverifiable instead of real deliverability evidence.
+- Updated the Lob US Verification adapter to send structured addresses directly
+  as `primary_line`, optional `secondary_line`, `city`, `state`, and `zip_code`
+  when structured input is present, leaving line parsing as a legacy/free-text
+  fallback.
+- Routed the structured TUI address fields through the app structured-address
+  contract for recipient validation, return-address validation, saved
+  recipients, and sender profiles, so the new UI does not fall back to
+  multiline parsing as the primary path.
+- Saved the visible Write sender receipt email into the sender profile during
+  first-letter setup, while preserving the existing Account Settings behavior
+  that profile receipt edits do not mutate an active draft receipt.
+- Tightened launch copy in the TUI and Stripe/Lob provider descriptions to say
+  `stamps.sh letter` and plain `letter` wording instead of internal
+  USPS-compatibility/rendering language.
+- Restricted hosted Stripe Checkout sessions to card payments for launch and
+  disabled Link display per Checkout Session so Link-powered Bank/Klarna
+  funding options do not crowd a single-letter checkout.
+- Normalized legacy payment status reads for expired Checkout Sessions so a
+  canceled legacy payment intent with an expired first-party checkout link is
+  shown as an expired attempt, matching the order/attempt read model.
+- Documented the remaining public-launch gaps, owner dashboard expectations,
+  and team-by-team launch sprint plan in existing product/worktree context docs.
+- Added checkout readiness guardrails covering card-only Stripe Session params,
+  order-attempt-backed `/pay` state pages, and fulfillment queue idempotency
+  when non-paid retry/reopen attempts exist beside a paid order.
+- Added Launch Operations / Trust and Policy onboarding to the role handoff doc.
 
 ## 2026-05-31
 
@@ -45,9 +131,8 @@
 - Added `docs/address-validation-minimal-keystroke-ux-redesign.md` to capture
   the product correction for address validation: `tab` should check/reuse
   validation and continue without extra keystrokes when no user decision is
-  required, provider-normalized text should not be forced for
-  provider-classified safe standardization, and Preview should not be the normal
-  validation work surface.
+  required, app services should own the decision contract, and Preview should
+  not be the normal validation work surface.
 - Added `docs/tui-address-validation-minimal-keystroke-plan.md` with the TUI
   behavior, keymap, footer, state-ownership, automated-test, and manual-QA plan
   for the minimal-keystroke address flow once Address exposes the required app

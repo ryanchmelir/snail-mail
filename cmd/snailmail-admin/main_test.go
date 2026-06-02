@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -317,6 +318,177 @@ func TestAdminAddressValidationUsageReportsCountsWithoutAddresses(t *testing.T) 
 	}
 	if strings.Contains(text, "undeliverable") || strings.Contains(text, "fake") {
 		t.Fatalf("usage output included filtered fake bucket: %q", text)
+	}
+}
+
+func TestAdminAddressValidationLobTestFixturesReportsRedactedOutcomes(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	var seen []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode payload: %v", err)
+		}
+		seen = append(seen, payload["primary_line"])
+		deliverability := "undeliverable"
+		switch payload["primary_line"] {
+		case "deliverable":
+			deliverability = "deliverable"
+		case "missing unit":
+			deliverability = "deliverable_missing_unit"
+		case "incorrect unit":
+			deliverability = "deliverable_incorrect_unit"
+		case "undeliverable block match", "4218 Kings Ct.":
+			deliverability = "undeliverable"
+		default:
+			t.Fatalf("unexpected payload = %#v", payload)
+		}
+		if payload["zip_code"] == "" {
+			t.Fatalf("payload missing zip_code: %#v", payload)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"id":"us_ver_lob_admin_fixture",
+			"recipient":"LOB FIXTURE",
+			"primary_line":"LOB FIXTURE",
+			"last_line":"TEST FL 11111",
+			"valid_address":true,
+			"deliverability":` + strconvQuote(deliverability) + `,
+			"components":{},
+			"deliverability_analysis":{},
+			"lob_confidence_score":{},
+			"object":"us_verification"
+		}`))
+	}))
+	defer server.Close()
+	t.Setenv("SNAILMAIL_ADDRESS_VALIDATION_PROVIDER", "lob")
+	t.Setenv("LOB_API_KEY", "test_lob_key")
+	t.Setenv("LOB_API_BASE_URL", server.URL)
+
+	var out bytes.Buffer
+	err := runAdmin(ctx, []string{
+		"address", "validations", "lob-test-fixtures",
+		"--confirm-lob-test-mode",
+	}, &out, ioDiscard(), testStoreOpener(store))
+	if err != nil {
+		t.Fatalf("run lob test fixtures: %v", err)
+	}
+	text := out.String()
+	for _, want := range []string{
+		"lob_address_validation_test_fixtures=true",
+		"address_provider: lob",
+		"lob_api_key_mode: test",
+		"lob_api_base_url: set",
+		"case_count: 5",
+		"passed: true",
+		"deliverable",
+		"missing_unit",
+		"incorrect_unit",
+		"undeliverable_block_match",
+		"arbitrary_real_looking",
+		"needs_correction",
+		"provider_unavailable",
+		"lob_test_fixture_required",
+		"test_mode_cannot_verify_arbitrary_address",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("lob fixture output = %q, missing %q", text, want)
+		}
+	}
+	for _, leaked := range []string{"4218", "Kings", "Jacksonville", "Test, FL", "11111"} {
+		if strings.Contains(text, leaked) {
+			t.Fatalf("lob fixture output leaked address text %q: %q", leaked, text)
+		}
+	}
+	if strings.Join(seen, ",") != "deliverable,missing unit,incorrect unit,undeliverable block match,4218 Kings Ct." {
+		t.Fatalf("seen primary lines = %v", seen)
+	}
+}
+
+func TestAdminStructuredLobProofUsesStructuredInputsAndReuse(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	var seen []map[string]string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode payload: %v", err)
+		}
+		seen = append(seen, payload)
+		deliverability := "deliverable"
+		switch payload["primary_line"] {
+		case "deliverable":
+			deliverability = "deliverable"
+		case "missing unit":
+			deliverability = "deliverable_missing_unit"
+		default:
+			t.Fatalf("unexpected payload = %#v", payload)
+		}
+		if payload["zip_code"] != "11111" || payload["city"] != "" || payload["state"] != "" || payload["address"] != "" {
+			t.Fatalf("structured fixture payload = %#v, want fixture primary_line plus zip only", payload)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"id":"us_ver_lob_structured_proof",
+			"recipient":"LOB STRUCTURED",
+			"primary_line":"LOB STRUCTURED",
+			"last_line":"TEST FL 11111",
+			"valid_address":true,
+			"deliverability":` + strconvQuote(deliverability) + `,
+			"components":{},
+			"deliverability_analysis":{},
+			"lob_confidence_score":{},
+			"object":"us_verification"
+		}`))
+	}))
+	defer server.Close()
+	t.Setenv("SNAILMAIL_ADDRESS_VALIDATION_PROVIDER", "lob")
+	t.Setenv("LOB_API_KEY", "test_lob_key")
+	t.Setenv("LOB_API_BASE_URL", server.URL)
+
+	var out bytes.Buffer
+	err := runAdmin(ctx, []string{
+		"address", "validations", "structured-lob-proof",
+		"--confirm-lob-test-mode",
+	}, &out, ioDiscard(), testStoreOpener(store))
+	if err != nil {
+		t.Fatalf("run structured lob proof: %v", err)
+	}
+	if len(seen) != 2 {
+		t.Fatalf("Lob request count = %d, want exactly 2", len(seen))
+	}
+	text := out.String()
+	for _, want := range []string{
+		"structured_lob_validation_proof=true",
+		"address_provider: lob",
+		"lob_api_key_mode: test",
+		"usage_delta_lob_requests: 2",
+		"usage_delta_recipient_requests: 1",
+		"usage_delta_return_requests: 1",
+		"case=structured_recipient",
+		"purpose=recipient",
+		"input=structured",
+		"provider=lob",
+		"provider_mode=test",
+		"provider_fixture=true",
+		"status=deliverable",
+		"decision=auto_continue",
+		"case=structured_return_address",
+		"purpose=return",
+		"status=needs_correction",
+		"decision=needs_user_choice",
+		"reuse_created_snapshots=0",
+		"passed: true",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("structured lob proof output = %q, missing %q", text, want)
+		}
+	}
+	for _, leaked := range []string{"11111", "Test, FL", "Structured Recipient", "Structured Sender"} {
+		if strings.Contains(text, leaked) {
+			t.Fatalf("structured lob proof leaked address/name text %q: %q", leaked, text)
+		}
 	}
 }
 
@@ -990,6 +1162,11 @@ func testStoreOpener(store storage.Store) storeOpener {
 
 func ioDiscard() *bytes.Buffer {
 	return &bytes.Buffer{}
+}
+
+func strconvQuote(value string) string {
+	b, _ := json.Marshal(value)
+	return string(b)
 }
 
 func createAdminAddressUsageSnapshot(t *testing.T, store storage.Store, userID domain.UserID, provider string, purpose domain.AddressValidationPurpose, status domain.AddressValidationStatus, deliverability string, correction domain.AddressValidationCorrection, rawStatus string, approved bool) domain.AddressValidation {

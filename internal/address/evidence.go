@@ -75,6 +75,12 @@ type AddressValidationComponentEvidence struct {
 	PrimaryNumberPresent   EvidenceState `json:"primary_number_present"`
 	PrimaryNumberChanged   EvidenceState `json:"primary_number_changed"`
 	StreetNameChanged      EvidenceState `json:"street_name_changed"`
+	StreetSuffixChanged    EvidenceState `json:"street_suffix_changed"`
+	CityChanged            EvidenceState `json:"city_changed"`
+	StateChanged           EvidenceState `json:"state_changed"`
+	FiveDigitZIPChanged    EvidenceState `json:"five_digit_zip_changed"`
+	ZIPPlus4Added          EvidenceState `json:"zip_plus_4_added"`
+	CountryChanged         EvidenceState `json:"country_changed"`
 	SecondaryPresent       EvidenceState `json:"secondary_present"`
 	SecondaryRequired      EvidenceState `json:"secondary_required"`
 	SecondaryValid         EvidenceState `json:"secondary_valid"`
@@ -124,6 +130,13 @@ func ClassifyValidationEvidence(evidence AddressValidationEvidence) ValidationDe
 		deliverability = evidence.ProviderDeliverability
 	}
 
+	if evidence.Provider == ProviderLob && evidence.ProviderMode == "test" && !evidence.ProviderFixture {
+		return providerUnavailableDecision("lob_test_fixture_required")
+	}
+	if evidence.Provider == ProviderLob && evidence.ProviderMode == "test" && evidence.ProviderFixture {
+		return classifyLobTestFixtureEvidence(deliverability)
+	}
+
 	switch deliverability {
 	case "deliverable", "deliverable_missing_unit", "deliverable_incorrect_unit", "deliverable_unnecessary_unit", "undeliverable":
 	default:
@@ -167,7 +180,7 @@ func ClassifyValidationEvidence(evidence AddressValidationEvidence) ValidationDe
 		Outcome:               ValidationDecisionAutoContinue,
 		CorrectionClass:       ValidationCorrectionSafeStandardization,
 		ApprovalKind:          ValidationApprovalAutoStandardized,
-		SelectedAddressSource: ValidationSelectedAddressEntered,
+		SelectedAddressSource: ValidationSelectedAddressProviderNormalized,
 		Reasons:               []string{"dpv_delivery_point_confirmed"},
 		EvidenceVersion:       AddressValidationEvidenceVersion,
 	}
@@ -188,6 +201,28 @@ func SnapshotFieldsFromDecision(evidence AddressValidationEvidence, decision Val
 		return domain.AddressValidationUndeliverable, domain.AddressCorrectionUnknown
 	default:
 		return domain.AddressValidationProviderUnavailable, domain.AddressCorrectionUnknown
+	}
+}
+
+func classifyLobTestFixtureEvidence(deliverability string) ValidationDecision {
+	switch deliverability {
+	case "deliverable", "deliverable_unnecessary_unit":
+		return ValidationDecision{
+			Outcome:               ValidationDecisionAutoContinue,
+			CorrectionClass:       ValidationCorrectionSafeStandardization,
+			ApprovalKind:          ValidationApprovalAutoStandardized,
+			SelectedAddressSource: ValidationSelectedAddressProviderNormalized,
+			Reasons:               []string{"lob_test_fixture_deliverable"},
+			EvidenceVersion:       AddressValidationEvidenceVersion,
+		}
+	case "deliverable_missing_unit":
+		return needsUserChoiceDecision(ValidationCorrectionMaterialCorrection, "provider_missing_unit")
+	case "deliverable_incorrect_unit":
+		return needsUserChoiceDecision(ValidationCorrectionMaterialCorrection, "provider_incorrect_unit")
+	case "undeliverable":
+		return undeliverableDecision("provider_undeliverable")
+	default:
+		return providerUnavailableDecision("unknown_deliverability")
 	}
 }
 
@@ -215,6 +250,12 @@ func normalizeComponentEvidence(components AddressValidationComponentEvidence) A
 	components.PrimaryNumberPresent = normalizedEvidenceState(components.PrimaryNumberPresent)
 	components.PrimaryNumberChanged = normalizedEvidenceState(components.PrimaryNumberChanged)
 	components.StreetNameChanged = normalizedEvidenceState(components.StreetNameChanged)
+	components.StreetSuffixChanged = normalizedEvidenceState(components.StreetSuffixChanged)
+	components.CityChanged = normalizedEvidenceState(components.CityChanged)
+	components.StateChanged = normalizedEvidenceState(components.StateChanged)
+	components.FiveDigitZIPChanged = normalizedEvidenceState(components.FiveDigitZIPChanged)
+	components.ZIPPlus4Added = normalizedEvidenceState(components.ZIPPlus4Added)
+	components.CountryChanged = normalizedEvidenceState(components.CountryChanged)
 	components.SecondaryPresent = normalizedEvidenceState(components.SecondaryPresent)
 	components.SecondaryRequired = normalizedEvidenceState(components.SecondaryRequired)
 	components.SecondaryValid = normalizedEvidenceState(components.SecondaryValid)
@@ -361,6 +402,21 @@ func materialCorrectionReason(deliverability string, evidence AddressValidationE
 	}
 	if evidence.Components.StreetNameChanged == EvidenceYes {
 		return "street_name_changed"
+	}
+	if evidence.Components.StreetSuffixChanged == EvidenceYes {
+		return "street_suffix_changed"
+	}
+	if evidence.Components.CityChanged == EvidenceYes {
+		return "city_changed"
+	}
+	if evidence.Components.StateChanged == EvidenceYes {
+		return "state_changed"
+	}
+	if evidence.Components.FiveDigitZIPChanged == EvidenceYes {
+		return "five_digit_zip_changed"
+	}
+	if evidence.Components.CountryChanged == EvidenceYes {
+		return "country_changed"
 	}
 	if evidence.Components.SecondaryRequired == EvidenceYes && evidence.Components.SecondaryPresent == EvidenceNo {
 		return "secondary_missing"

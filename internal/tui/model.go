@@ -2262,9 +2262,9 @@ func (m *Model) welcomeView() string {
 	if m.width > 0 && m.appWidth() < 58 {
 		lead = "Real mail."
 	}
-	sub := "Preview, approve, pay from SSH."
+	sub := "Write it here. We mail it."
 	if m.width > 0 && m.appWidth() < 58 {
-		sub = "Preview, approve, pay."
+		sub = "Write. Pay. Mail."
 	}
 
 	return m.joinPanels(
@@ -2398,8 +2398,8 @@ func (m *Model) recipientSidePanel() string {
 	return m.panel("mail", lipgloss.JoinVertical(
 		lipgloss.Left,
 		m.kv("country", "US"),
-		m.kv("service", "USPS-compatible"),
-		m.kv("address check", "before payment"),
+		m.kv("letter", "real mail"),
+		m.kv("address", "checked before checkout"),
 	))
 }
 
@@ -2690,16 +2690,21 @@ func (m *Model) currentRecipientValidationInput() (app.AddressValidationInput, b
 		return app.AddressValidationInput{}, false
 	}
 	name := strings.TrimSpace(m.toName.Value())
+	structured := m.recipientStructuredAddress()
 	address := domain.NewAddress(m.recipientAddressString())
+	if structured.ValidUS() {
+		address = structured.MailingAddress()
+	}
 	if name == "" || address.Empty() {
 		return app.AddressValidationInput{}, false
 	}
 	return app.AddressValidationInput{
-		UserID:  m.userID,
-		Purpose: domain.AddressValidationPurposeRecipient,
-		Name:    name,
-		Address: address,
-		Country: "US",
+		UserID:            m.userID,
+		Purpose:           domain.AddressValidationPurposeRecipient,
+		Name:              name,
+		Address:           address,
+		StructuredAddress: structured,
+		Country:           "US",
 	}, true
 }
 
@@ -2712,6 +2717,10 @@ func (m *Model) currentRecipientValidationKey() string {
 }
 
 func recipientValidationKey(input app.AddressValidationInput) string {
+	if input.StructuredAddress.ValidUS() {
+		input.Address = input.StructuredAddress.MailingAddress()
+		input.Country = input.StructuredAddress.Country
+	}
 	parts := []string{
 		string(input.UserID),
 		string(input.Purpose),
@@ -2832,6 +2841,10 @@ func structuredAddressRequiredComplete(parts structuredAddressParts) bool {
 		strings.TrimSpace(parts.zip) != ""
 }
 
+func structuredAddressFromParts(parts structuredAddressParts) domain.StructuredAddress {
+	return domain.NewStructuredAddress(parts.street1, parts.street2, parts.city, parts.state, parts.zip, "US")
+}
+
 func (m *Model) recipientAddressParts() structuredAddressParts {
 	return structuredAddressParts{
 		street1: m.recipientStreet1.Value(),
@@ -2856,6 +2869,13 @@ func (m *Model) recipientAddressString() string {
 		return structuredAddressString(m.recipientAddressParts())
 	}
 	return strings.TrimSpace(m.address.Value())
+}
+
+func (m *Model) recipientStructuredAddress() domain.StructuredAddress {
+	if m.recipientStructuredAddressPresent() {
+		return structuredAddressFromParts(m.recipientAddressParts())
+	}
+	return structuredAddressFromParts(parseStructuredAddress(m.address.Value()))
 }
 
 func (m *Model) setRecipientAddressString(value string) {
@@ -2903,6 +2923,13 @@ func (m *Model) returnAddressString() string {
 		return structuredAddressString(m.returnAddressParts())
 	}
 	return strings.TrimSpace(m.returnAddr.Value())
+}
+
+func (m *Model) returnStructuredAddress() domain.StructuredAddress {
+	if m.returnStructuredAddressPresent() {
+		return structuredAddressFromParts(m.returnAddressParts())
+	}
+	return structuredAddressFromParts(parseStructuredAddress(m.returnAddr.Value()))
 }
 
 func (m *Model) setReturnAddressString(value string) {
@@ -3144,6 +3171,7 @@ func (m *Model) attachActiveContactValidation(validationKey string, review app.A
 		updated, err = m.contactService.SaveContact(context.Background(), m.userID, contact.ID, app.ContactInput{
 			Name:                m.toName.Value(),
 			Address:             strings.TrimSpace(m.recipientAddressString()),
+			StructuredAddress:   m.recipientStructuredAddress(),
 			AddressValidationID: review.ValidationID,
 		})
 		if err != nil {
@@ -3157,15 +3185,16 @@ func (m *Model) attachActiveContactValidation(validationKey string, review app.A
 }
 
 func recipientValidationKeyForContact(contact domain.Contact) string {
-	if contact.UserID == "" || strings.TrimSpace(contact.Name) == "" || contact.Address.Empty() {
+	if contact.UserID == "" || strings.TrimSpace(contact.Name) == "" || contact.MailingAddress().Empty() {
 		return ""
 	}
 	return recipientValidationKey(app.AddressValidationInput{
-		UserID:  contact.UserID,
-		Purpose: domain.AddressValidationPurposeRecipient,
-		Name:    contact.Name,
-		Address: contact.Address,
-		Country: "US",
+		UserID:            contact.UserID,
+		Purpose:           domain.AddressValidationPurposeRecipient,
+		Name:              contact.Name,
+		Address:           contact.MailingAddress(),
+		StructuredAddress: contact.StructuredAddress,
+		Country:           contact.Country(),
 	})
 }
 
@@ -3271,6 +3300,8 @@ func addressCheckMessage(message string) string {
 		return "address cannot be mailed; edit before payment"
 	case "address validation unavailable; try again":
 		return "address check unavailable; try again"
+	case "Lob test mode cannot verify this address":
+		return "test mode cannot verify this address"
 	default:
 		return message
 	}
@@ -3304,16 +3335,21 @@ func (m *Model) currentReturnAddressValidationInput() (app.AddressValidationInpu
 		return app.AddressValidationInput{}, false
 	}
 	name := strings.TrimSpace(m.returnAddressNameValue())
+	structured := m.returnStructuredAddress()
 	address := domain.NewAddress(m.returnAddressString())
+	if structured.ValidUS() {
+		address = structured.MailingAddress()
+	}
 	if name == "" || address.Empty() {
 		return app.AddressValidationInput{}, false
 	}
 	return app.AddressValidationInput{
-		UserID:  m.userID,
-		Purpose: domain.AddressValidationPurposeReturn,
-		Name:    name,
-		Address: address,
-		Country: "US",
+		UserID:            m.userID,
+		Purpose:           domain.AddressValidationPurposeReturn,
+		Name:              name,
+		Address:           address,
+		StructuredAddress: structured,
+		Country:           "US",
 	}, true
 }
 
@@ -3388,7 +3424,7 @@ func (m *Model) applyReturnAddressView(view app.ReturnAddressView, err error, up
 	m.returnAddressView = view
 	if updateFields && view.Configured {
 		m.returnName.SetValue(view.ReturnAddress.Name)
-		m.setReturnAddressString(view.ReturnAddress.Address.String())
+		m.setReturnAddressString(view.ReturnAddress.MailingAddress().String())
 		m.returnReceiptEmail.SetValue(view.ReturnAddress.ReceiptEmail)
 		if m.step == stepFrom && strings.TrimSpace(m.fromName.Value()) == "" {
 			m.fromName.SetValue(view.ReturnAddress.Name)
@@ -3537,7 +3573,7 @@ func (m *Model) continueReturnAddressCmd() tea.Cmd {
 				return returnAddressContinueMsg{err: err, key: key}
 			}
 		}
-		review, err := validationService.ContinueReturnAddress(context.Background(), userID, input.Name, domain.NewAddress(input.Address), input.Country)
+		review, err := validationService.ContinueStructuredReturnAddress(context.Background(), userID, input.Name, input.StructuredAddress)
 		if err != nil {
 			return returnAddressContinueMsg{err: err, key: key}
 		}
@@ -3593,7 +3629,7 @@ func (m *Model) retryReturnAddressCmd() tea.Cmd {
 		if _, err := service.ValidateReturnAddressForReview(context.Background(), userID); err != nil {
 			return returnAddressContinueMsg{err: err, key: key}
 		}
-		review, err := validationService.ContinueReturnAddress(context.Background(), userID, input.Name, domain.NewAddress(input.Address), input.Country)
+		review, err := validationService.ContinueStructuredReturnAddress(context.Background(), userID, input.Name, input.StructuredAddress)
 		if err != nil {
 			return returnAddressContinueMsg{err: err, key: key}
 		}
@@ -3629,10 +3665,14 @@ func (m *Model) returnAddressInputMatchesSaved(input app.ReturnAddressInput) boo
 		return false
 	}
 	address := m.returnAddressView.ReturnAddress
+	inputAddress := domain.NewAddress(input.Address)
+	if input.StructuredAddress.ValidUS() {
+		inputAddress = input.StructuredAddress.MailingAddress()
+	}
 	return strings.TrimSpace(address.Name) == strings.TrimSpace(input.Name) &&
 		strings.EqualFold(strings.TrimSpace(address.Country), strings.TrimSpace(input.Country)) &&
 		strings.TrimSpace(address.ReceiptEmail) == strings.TrimSpace(input.ReceiptEmail) &&
-		addressValuesEqual(address.Address, domain.NewAddress(input.Address))
+		addressValuesEqual(address.MailingAddress(), inputAddress)
 }
 
 func (m *Model) currentReturnAddressInput() (app.ReturnAddressInput, bool) {
@@ -3640,10 +3680,11 @@ func (m *Model) currentReturnAddressInput() (app.ReturnAddressInput, bool) {
 		return app.ReturnAddressInput{}, false
 	}
 	return app.ReturnAddressInput{
-		Name:         m.returnAddressNameValue(),
-		Address:      strings.TrimSpace(m.returnAddressString()),
-		Country:      "US",
-		ReceiptEmail: m.returnAddressReceiptValue(),
+		Name:              m.returnAddressNameValue(),
+		Address:           strings.TrimSpace(m.returnAddressString()),
+		StructuredAddress: m.returnStructuredAddress(),
+		Country:           "US",
+		ReceiptEmail:      m.returnAddressReceiptValue(),
 	}, true
 }
 
@@ -3682,8 +3723,8 @@ func (m *Model) returnValidationSummaryLines() []string {
 }
 
 func (m *Model) returnAddressSummary() string {
-	if m.returnAddressView.Configured && !m.returnAddressView.ReturnAddress.Address.Empty() {
-		return singleLineAddress(m.returnAddressView.ReturnAddress.Address)
+	if m.returnAddressView.Configured && !m.returnAddressView.ReturnAddress.MailingAddress().Empty() {
+		return singleLineAddress(m.returnAddressView.ReturnAddress.MailingAddress())
 	}
 	return "not set"
 }
@@ -3769,6 +3810,8 @@ func returnAddressCheckMessage(message string) string {
 		return "return address check unavailable; try again"
 	case "address validation unavailable; try again":
 		return "return address check unavailable; try again"
+	case "Lob test mode cannot verify this address":
+		return "test mode cannot verify this address"
 	default:
 		return message
 	}
@@ -4378,7 +4421,7 @@ func (m *Model) contactDetailText() string {
 		m.kv("address check", contactAddressCheckLabel(contact)),
 		"",
 		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Address:"),
-		contact.Address.String(),
+		contact.MailingAddress().String(),
 		"",
 		m.kv("Use", "u start a letter"),
 		m.kv("Edit", "e edit in Write"),
@@ -4643,7 +4686,7 @@ func (m *Model) applySelectedContact() {
 	}
 	contact := m.accountContacts[m.selectedContactIndex()]
 	m.toName.SetValue(contact.Name)
-	m.setRecipientAddressString(contact.Address.String())
+	m.setRecipientAddressString(contact.MailingAddress().String())
 	checked := m.applySavedContactValidation(contact)
 	m.activeContact = contact.ID
 	if field, _, missing := m.missingRecipientRequiredField(); missing && field != recipientFieldName {
@@ -4678,7 +4721,7 @@ func (m *Model) editSelectedContact() {
 		return
 	}
 	m.toName.SetValue(contact.Name)
-	m.setRecipientAddressString(contact.Address.String())
+	m.setRecipientAddressString(contact.MailingAddress().String())
 	m.clearRecipientValidation()
 	m.editingContact = contact.ID
 	m.recipientField = recipientFieldName
@@ -4726,8 +4769,9 @@ func (m *Model) saveCurrentRecipient() {
 			return
 		}
 		contact, err := m.contactService.SaveContact(context.Background(), m.userID, m.editingContact, app.ContactInput{
-			Name:    m.toName.Value(),
-			Address: strings.TrimSpace(m.recipientAddressString()),
+			Name:              m.toName.Value(),
+			Address:           strings.TrimSpace(m.recipientAddressString()),
+			StructuredAddress: m.recipientStructuredAddress(),
 		})
 		if err != nil {
 			m.contactStatus = "Recipient update failed."
@@ -4756,6 +4800,7 @@ func (m *Model) saveCurrentRecipient() {
 	contact, err := m.contactService.SaveContact(context.Background(), m.userID, "", app.ContactInput{
 		Name:                m.toName.Value(),
 		Address:             strings.TrimSpace(m.recipientAddressString()),
+		StructuredAddress:   m.recipientStructuredAddress(),
 		AddressValidationID: m.reusableCurrentRecipientValidationID(),
 	})
 	if err != nil {
@@ -4782,7 +4827,7 @@ func (m *Model) findSavedRecipientExcluding(name, address string, exclude domain
 			continue
 		}
 		if strings.EqualFold(strings.TrimSpace(contact.Name), name) &&
-			strings.EqualFold(contact.Address.String(), normalizedAddress) {
+			strings.EqualFold(contact.MailingAddress().String(), normalizedAddress) {
 			return contact, true
 		}
 	}
@@ -4824,7 +4869,7 @@ func (m *Model) applySavedContactValidation(contact domain.Contact) bool {
 }
 
 func contactAddressFirstLine(contact domain.Contact) string {
-	lines := contact.Address.Lines()
+	lines := contact.MailingAddress().Lines()
 	if len(lines) == 0 {
 		return ""
 	}
@@ -5000,7 +5045,7 @@ func (m *Model) promoLine() string {
 		Width(m.appWidth()).
 		Align(lipgloss.Center).
 		Foreground(lipgloss.Color("244")).
-		Render("USPS-compatible mail • rendered before payment")
+		Render("write from SSH • send real mail")
 }
 
 func (m *Model) ruleLine() string {

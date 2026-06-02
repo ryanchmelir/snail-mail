@@ -143,7 +143,7 @@ func (p *LobFulfillmentProvider) submitLetterRaw(ctx context.Context, request Fu
 	writer := multipart.NewWriter(body)
 	writeLobAddressFields(writer, "to", toAddress)
 	writeLobAddressFields(writer, "from", fromAddress)
-	_ = writer.WriteField("description", "snail-mail letter")
+	_ = writer.WriteField("description", "stamps.sh letter")
 	_ = writer.WriteField("color", "false")
 	_ = writer.WriteField("double_sided", "false")
 	_ = writer.WriteField("mail_type", "usps_first_class")

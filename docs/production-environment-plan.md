@@ -7,6 +7,14 @@ This plan prepares the first production environment from the proven Fly staging
 topology. It does not approve provisioning, public cutover, live fulfillment,
 worker-loop enablement, payment read-model flips, or live Lob sends.
 
+Detailed pre-cutover operator preparation now lives in
+`docs/production-precutover-readiness-runbook-2026-06-01.md`. Use that runbook
+for the production provisioning run record, central log export path,
+non-production restore drill, SSH host-key recording, and Stripe webhook setup
+before any owner-approved production execution.
+The initial production Fly config proposal is
+`deploy/fly/production/fly.toml`; it is not deployed until owner approval.
+
 ## Production Decision
 
 Use the accepted full-Fly launch path:
@@ -369,6 +377,25 @@ Before broad public launch or live-send pilot:
 
 Do not treat Fly live log tail as long-term retention. Fly's docs present Log
 Shipper as the path when logs need to be exported to an external service.
+
+## Launch Operations Gate
+
+Use `docs/product-architecture-direction.md` as the source of truth for the
+Launch Operations / Trust checklist. The production proof must not skip these
+operational gates:
+
+- A support inbox exists and an owner/operator is assigned for the proof window.
+- Public support/FAQ/privacy/terms copy has been checked for production launch
+  truth, support readiness, and legal/policy fit.
+- If fulfillment is fake, disabled, or live mail is not approved for a private
+  proof, that caveat belongs in the proof invitation and operator runbook.
+  Public marketing pages describe the production product and should not carry
+  staging-only proof-mode disclaimers.
+- Support can inspect redacted order/payment/artifact/fulfillment state without
+  recording letter bodies, full addresses, checkout tokens, invite codes, raw
+  provider IDs, or raw provider URLs in shared notes.
+- Owner dashboard access is verified for the proof mode before checkout proof,
+  and for live Stripe/Lob/log/uptime surfaces before public launch.
 
 ## Cost Estimate
 

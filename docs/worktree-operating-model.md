@@ -158,7 +158,15 @@ Checkpoint flow:
 Do not start the next development wave until Product/demo has either accepted
 the integrated baseline or explicitly deferred the demo.
 
-## Immediate Assignments
+## Current Launch Sprint Plan
+
+The remaining launch work should be split into small slices that minimize
+cross-functional blocking. Work from lower-level proof toward integrated
+release-candidate proof. Do not send "stand by" handoffs to blocked teams; send
+work only when they have concrete reading, planning, implementation, or QA to
+perform.
+
+### Sprint 1: Independent Hardening Slices
 
 ### Web Checkout Bridge Engineer
 
@@ -171,23 +179,27 @@ Worktree:
 Branch:
 
 ```text
-codex/web-checkout-bridge-next
+codex/web-checkout-bridge-*
 ```
 
 Assignment:
 
-- Decide whether token-specific Stripe success/cancel return URLs belong in the
-  next checkout coordinator slice.
-- If yes, design a `CheckoutCoordinator` that can create the `CheckoutLink`
-  before creating the Stripe Checkout Session.
-- Keep raw Stripe URLs as fallback only.
-- Keep route rate limiting documented as local/low-volume only unless shared
-  rate limiting is implemented.
+- Prepare the production checkout readiness slice.
+- Prove hosted Stripe Checkout is launch-simple: first-party `/pay` routes,
+  card-focused hosted Checkout, stamps.sh branding, no internal
+  USPS/rendering copy, and no sensitive data on unauthenticated pages.
+- Verify `/pay/{token}`, success, cancel, expired, paid, superseded, and retry
+  pages use one order-attempt read model.
+- Document Stripe production launch mode, webhook setup, rollback, and refund
+  checks.
+- Confirm payment retry/reopen flows cannot create duplicate fulfillment
+  submissions for one order.
 
 Expected output:
 
-- Architecture note or code slice, depending on scope.
-- Tests for any route/session behavior changed.
+- Code or QA slice with focused tests for any route/session behavior changed.
+- Fresh staging proof after the next release-candidate deploy if code changes
+  require it.
 - Updated docs/changelog.
 
 ### Fulfillment Platform Engineer
@@ -201,21 +213,24 @@ Worktree:
 Branch:
 
 ```text
-codex/fulfillment-platform-next
+codex/fulfillment-platform-*
 ```
 
 Assignment:
 
-- Build the operational retry/lease/backoff slice for the fulfillment worker.
-- Ensure `submission_unknown` cannot be double-submitted and has an explicit
-  recovery path.
-- Keep live Lob sending blocked unless all guards are explicit.
-- Decide whether `submission_unknown` should be worker-retryable, manual-review
-  only, or provider-reconciliation-first.
+- Build the live-send safety hardening slice.
+- Prove duplicate workers cannot submit the same fulfillment submission twice.
+- Prove one paid order cannot create multiple active Lob submissions.
+- Keep `submission_unknown` provider-reconciliation-first; do not blindly
+  retry unknown provider state.
+- Prepare exact-release live-send preflight commands for the next release
+  candidate.
+- Keep worker loop and live sends disabled.
 
 Expected output:
 
-- Worker lease/retry plan or implementation.
+- Worker lease/retry/idempotency implementation or proof, depending on what is
+  already green.
 - Tests proving duplicate workers cannot submit the same letter twice.
 - Updated docs/changelog.
 
@@ -230,22 +245,165 @@ Worktree:
 Branch:
 
 ```text
-codex/tui-ux-next
+codex/tui-ux-*
 ```
 
 Assignment:
 
-- Polish checkout display around `short_checkout_url`.
-- Add progressive terminal niceties if safe: OSC 52 copy behind `y`, OSC 8
-  hyperlink support where practical.
-- Add fulfillment status surfaces using app read models only.
-- Do not call storage, Stripe, Lob, or provider adapters directly from TUI.
+- Run the launch-path recovery and structured-address QA slice.
+- Verify structured Sender/Recipient fields fit default macOS terminal sizing.
+- Verify first-letter sender profile save persists the visible receipt email.
+- Verify `tab` progression through Sender and Recipient using Lob test
+  fixtures, with blocked/unavailable states remaining editable.
+- Verify reconnect/draft recovery, abandoned payment resume, paid state, and
+  Account order detail are understandable.
+- Add only app-read-model-backed TUI fixes discovered by that QA.
 
 Expected output:
 
 - TUI changes with interaction tests.
-- Clear fallback behavior for terminals that block clipboard/hyperlinks.
+- Manual QA record for staging/default terminal sizing.
 - Updated docs/changelog.
+
+### Address And Deliverability Engineer
+
+Worktree:
+
+```text
+/Users/ryanchmelir/Documents/GitHub/snail-mail-address
+```
+
+Branch:
+
+```text
+codex/address-deliverability-*
+```
+
+Assignment:
+
+- Prepare the structured Lob validation production-readiness proof.
+- Prove recipient and return-address validation both use structured app inputs
+  and Lob provider evidence, not free-text parsing or fake-provider leftovers.
+- Confirm saved-recipient and sender-profile reuse do not create duplicate Lob
+  calls.
+- Record usage deltas and provider modes without printing address text.
+- Run the real Postgres store contract if Platform provides an approved test
+  target.
+
+Expected output:
+
+- Staging evidence or implementation if a gap is found.
+- Updated docs/changelog.
+- Clear stop-the-line notes for any provider/test-mode limitation.
+
+### Platform Engineer
+
+Worktree:
+
+```text
+/Users/ryanchmelir/Documents/GitHub/snail-mail-platform*
+```
+
+Branch:
+
+```text
+codex/platform-*
+```
+
+Assignment:
+
+- Prepare production readiness without public cutover.
+- Prepare the production Fly provisioning run record from
+  `docs/production-environment-plan.md`.
+- Choose or propose central log retention and uptime monitoring.
+- Prepare a production backup/restore drill using a non-production restore
+  target.
+- Prepare production SSH host-key persistence/recording and production Stripe
+  webhook setup.
+- Do not provision production, change DNS, set production secrets, or deploy
+  until owner approval.
+
+Expected output:
+
+- Existing-doc updates or run records only.
+- Exact owner approval points separated from engineer instructions.
+- No production resource creation unless explicitly assigned.
+
+### Public Web Engineer
+
+Worktree:
+
+```text
+/Users/ryanchmelir/Documents/GitHub/snail-mail-public-web*
+```
+
+Branch:
+
+```text
+codex/public-web-*
+```
+
+Assignment:
+
+- Finalize launch copy, not a redesign.
+- Confirm pricing, support, privacy, terms, FAQ, and getting-started language.
+- Remove implementation-detail positioning; the site should answer what it is,
+  what it costs, how to try it, what happens after payment, and how to get
+  help.
+- Preserve route safety and avoid checkout/webhook collisions.
+
+Expected output:
+
+- Copy/content slice with route tests and browser overflow checks.
+- Final list of owner decisions needed for pricing/legal/support.
+
+### Sprint 2: Integrated Release Candidate
+
+After Sprint 1 slices are reviewed and merged:
+
+- Principal/integrator merges one workstream at a time into `main`, resolving
+  migrations/shared docs deliberately.
+- Platform deploys the exact release candidate to staging.
+- Web Checkout runs a fresh SSH/TUI Stripe proof.
+- Address records structured Lob recipient/return validation evidence.
+- Fulfillment runs the exact-release Lob test-mode queue/submit/inspect proof
+  and live-send preflight without enabling live sends.
+- TUI/UX runs default-terminal, reconnect, payment-resume, and paid-state QA.
+
+Acceptance for Sprint 2:
+
+- `git diff --check`, `go test ./...`, and `go vet ./...` pass on the release
+  candidate.
+- Staging evidence is recorded against the exact release commit.
+- No secrets, full addresses, letter bodies, checkout tokens, raw provider ids,
+  or invite codes are recorded in shared docs.
+
+### Sprint 3: Private Production Proof
+
+After release-candidate staging proof:
+
+- Platform provisions production only after owner approval.
+- Platform configures DNS/certs, production backups, log export, uptime checks,
+  and provider webhooks for the selected launch mode.
+- Web Checkout runs a private production checkout proof.
+- Address runs production-mode read-only/provider posture checks appropriate
+  for the selected key mode.
+- Fulfillment runs production live-send preflight with live sends still off.
+- Product/principal decide whether to approve one live pilot letter.
+
+### Additional Help
+
+Do not add another feature engineer yet. The missing ownership is Launch
+Operations / Trust and Policy:
+
+- support mailbox and response workflow;
+- refund/cancel policy;
+- abuse/high-risk-mail policy;
+- privacy, terms, retention, and deletion posture;
+- incident/runbook ownership and owner dashboard access.
+
+This can be an agent-assisted role plus owner/legal review, but it should not
+be hidden inside Platform or Fulfillment implementation work.
 
 ## Principal Integration Responsibilities
 

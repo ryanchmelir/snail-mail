@@ -10,10 +10,11 @@ import (
 )
 
 type ReturnAddressInput struct {
-	Name         string
-	Address      string
-	Country      string
-	ReceiptEmail string
+	Name              string
+	Address           string
+	StructuredAddress domain.StructuredAddress
+	Country           string
+	ReceiptEmail      string
 }
 
 type ReturnAddressView struct {
@@ -37,7 +38,7 @@ func (s *ReturnAddressService) SaveReturnAddress(ctx context.Context, userID dom
 	if s.store == nil || userID == "" {
 		return ReturnAddressView{}, storage.ErrInvalidArgument
 	}
-	address := domain.NewReturnAddress(userID, input.Name, domain.NewAddress(input.Address), input.Country)
+	address := returnAddressFromInput(userID, input)
 	address.ReceiptEmail = strings.TrimSpace(input.ReceiptEmail)
 	address.ClearAddressValidation()
 	saved, err := s.store.SaveReturnAddress(ctx, address)
@@ -96,7 +97,8 @@ func (s *ReturnAddressService) ApproveReturnAddressValidationForReview(ctx conte
 	currentInput := returnAddressValidationInput(current)
 	matchesCurrent := addressValidationMatchesInput(validation, currentInput)
 	if approval, approvalErr := s.store.GetAddressValidationApprovalByValidation(ctx, validation.ID); approvalErr == nil {
-		matchesCurrent = addressValidationApprovalMatchesInput(approval, currentInput)
+		matchesCurrent = addressValidationApprovalMatchesInput(approval, currentInput) ||
+			addressValidationApprovalCanSilentlyUpdateSavedRecord(validation, approval, currentInput)
 	} else if approvalErr != nil && !errors.Is(approvalErr, storage.ErrNotFound) {
 		return ReturnAddressView{}, approvalErr
 	}
@@ -116,6 +118,9 @@ func (s *ReturnAddressService) ApproveReturnAddressValidationForReview(ctx conte
 		return ReturnAddressView{}, storage.ErrConflict
 	}
 	address := domain.NewReturnAddress(userID, review.CanonicalName, review.CanonicalAddress, review.Country)
+	if structured, ok := domain.StructuredAddressFromLegacyLines(review.CanonicalAddress, review.Country); ok && structured.MailingAddress().String() == review.CanonicalAddress.String() {
+		address.StructuredAddress = structured
+	}
 	address.ReceiptEmail = current.ReceiptEmail
 	address.ApplyReturnAddressValidationApproval(review.ApprovalID, review.ValidationID)
 	saved, err := s.store.SaveReturnAddress(ctx, address)
@@ -186,7 +191,7 @@ func (s *ReturnAddressService) upgradeReturnAddressValidationApproval(ctx contex
 	if validation.UserID != address.UserID || validation.Purpose != domain.AddressValidationPurposeReturn {
 		return domain.ReturnAddress{}, false, nil
 	}
-	validation, approval, err := ensureStoredAddressValidationApproval(ctx, s.store, validation, addressValidationApprovalSelectionManual)
+	validation, approval, err := ensureStoredAddressValidationApproval(ctx, s.store, validation, addressValidationApprovalSelectionForValidation(validation))
 	if errors.Is(err, storage.ErrConflict) {
 		return domain.ReturnAddress{}, false, nil
 	}
@@ -209,12 +214,25 @@ func (s *ReturnAddressService) upgradeReturnAddressValidationApproval(ctx contex
 
 func returnAddressValidationInput(address domain.ReturnAddress) AddressValidationInput {
 	return AddressValidationInput{
-		UserID:  address.UserID,
-		Purpose: domain.AddressValidationPurposeReturn,
-		Name:    address.Name,
-		Address: address.Address,
-		Country: address.Country,
+		UserID:            address.UserID,
+		Purpose:           domain.AddressValidationPurposeReturn,
+		Name:              address.Name,
+		Address:           address.MailingAddress(),
+		StructuredAddress: address.StructuredAddress,
+		Country:           address.Country,
 	}
+}
+
+func returnAddressFromInput(userID domain.UserID, input ReturnAddressInput) domain.ReturnAddress {
+	structured := input.StructuredAddress.Normalize()
+	if structured.ValidUS() {
+		return domain.NewStructuredReturnAddress(userID, input.Name, structured)
+	}
+	address := domain.NewReturnAddress(userID, input.Name, domain.NewAddress(input.Address), input.Country)
+	if !structured.Empty() {
+		address.StructuredAddress = structured
+	}
+	return address
 }
 
 func returnAddressView(address domain.ReturnAddress, review AddressValidationReview) ReturnAddressView {

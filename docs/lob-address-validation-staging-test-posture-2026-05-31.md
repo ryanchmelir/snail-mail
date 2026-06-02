@@ -110,10 +110,22 @@ only and must not call Lob.
 ## Staging Test-Mode Manual QA
 
 Use Lob's documented test-mode sample request values so the test key produces
-known response shapes. Because the current adapter sends parsed multi-line US
-addresses as `primary_line`, `city`, `state`, and `zip_code`, use addresses
-whose first line is the Lob sample value and whose last line has any five-digit
-ZIP code.
+known response shapes. The adapter detects documented fixture values in the
+first address line and sends Lob the fixture as `primary_line` with a
+five-digit `zip_code`, omitting ordinary city/state components for fixture
+requests. This matches Lob's US Verifications Test Env contract.
+
+Operator fixture proof after deploy:
+
+```sh
+./snailmail-admin address validations lob-test-fixtures \
+  --confirm-lob-test-mode
+```
+
+The command runs the documented `deliverable`, `missing unit`, `incorrect
+unit`, and `undeliverable block match` fixtures plus one arbitrary real-looking
+address. The arbitrary address must report
+`test_mode_cannot_verify_arbitrary_address`, not real deliverability proof.
 
 Suggested recipient sample:
 
@@ -217,7 +229,7 @@ Lob test mode does not prove:
 - production Lob credentials, billing, or live fulfillment behavior;
 - address autocomplete behavior.
 
-Official Lob docs reviewed on 2026-05-31:
+Official Lob docs reviewed on 2026-06-01:
 
 - [Lob API docs: US Verifications](https://docs.lob.com/#tag/US-Verifications)
   describe a test environment where specific `address`/`primary_line` values

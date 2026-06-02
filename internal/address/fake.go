@@ -26,7 +26,8 @@ func (p *FakeProvider) ValidateAddress(ctx context.Context, request ValidationRe
 	if err := ctx.Err(); err != nil {
 		return ValidationResult{}, err
 	}
-	if request.UserID == "" || !request.Purpose.Valid() || strings.TrimSpace(request.Name) == "" || request.Address.Empty() {
+	request = normalizeValidationRequest(request)
+	if !validationRequestValid(request) {
 		return ValidationResult{}, errors.New("invalid address validation request")
 	}
 
@@ -47,15 +48,10 @@ func (p *FakeProvider) ValidateAddress(ctx context.Context, request ValidationRe
 		scenario = "needs-correction"
 	}
 
-	country := strings.ToUpper(strings.TrimSpace(request.Country))
-	if country == "" {
-		country = "US"
-	}
-
 	result := ValidationResult{
 		NormalizedName:      strings.TrimSpace(request.Name),
 		NormalizedAddress:   fakeNormalizedAddress(request.Address),
-		Country:             country,
+		Country:             request.Country,
 		Provider:            ProviderFake,
 		ProviderReferenceID: fakeReferenceID(scenario, request),
 		ProviderRawStatus:   scenario,
@@ -127,7 +123,7 @@ func fakeDecision(scenario string) ValidationDecision {
 			Outcome:               ValidationDecisionAutoContinue,
 			CorrectionClass:       ValidationCorrectionSafeStandardization,
 			ApprovalKind:          ValidationApprovalAutoStandardized,
-			SelectedAddressSource: ValidationSelectedAddressEntered,
+			SelectedAddressSource: ValidationSelectedAddressProviderNormalized,
 			Reasons:               []string{"fake_deliverable"},
 			EvidenceVersion:       AddressValidationEvidenceVersion,
 		}

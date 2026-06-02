@@ -66,19 +66,19 @@ var publicPages = map[string]page{
 		Path:        "/pricing",
 		Title:       "Pricing",
 		HTMLTitle:   "Pricing - stamps.sh",
-		Description: "Launch pricing for stamps.sh is still pending.",
+		Description: "Pricing for sending a letter with stamps.sh.",
 		Lead: []string{
-			"Launch pricing is still pending.",
-			"The SSH app will show the exact total before you pay. That total should include the letter, postage-compatible fulfillment costs, and any service margin.",
+			"$2.99 for the first page. $0.49 for each additional page.",
+			"You see the final total before checkout.",
 		},
 		Sections: []section{
 			{
-				Heading: "What to expect",
+				Heading: "Notes",
 				Items: []string{
-					"One-off letters, priced before payment.",
-					"No subscription is planned for launch.",
-					"No card is charged until you approve the final preview and price.",
-					"Refund and cancellation policy still needs owner confirmation before public launch.",
+					"One letter at a time.",
+					"No subscription.",
+					"No charge until you approve the preview and price.",
+					"Price includes printing, postage, and mailing.",
 				},
 			},
 		},
@@ -96,16 +96,16 @@ var publicPages = map[string]page{
 						Answer:   "A small SSH app for sending a real physical letter from a terminal.",
 					},
 					{
-						Question: "How do I use it?",
-						Answer:   "Run ssh stamps.sh, write the letter, preview the page, then pay through the browser link the terminal gives you.",
+						Question: "How do I try it?",
+						Answer:   "Run ssh stamps.sh. The terminal walks you through writing and previewing; payment opens in the browser.",
 					},
 					{
-						Question: "Does it send real mail?",
-						Answer:   "That is the product. During pre-launch testing, live sends may be limited. At launch, completed sends should be printed and mailed through USPS-compatible fulfillment.",
+						Question: "What does it cost?",
+						Answer:   "$2.99 for the first page, plus $0.49 for each additional page. You see the final total before checkout.",
 					},
 					{
 						Question: "Do I need a web account?",
-						Answer:   "Not for the public website. The web surface is for information pages and checkout handoff; the product starts in SSH.",
+						Answer:   "No. Start in SSH. The browser is only used for payment.",
 					},
 					{
 						Question: "Can I send a batch of letters?",
@@ -113,11 +113,15 @@ var publicPages = map[string]page{
 					},
 					{
 						Question: "Where do card details go?",
-						Answer:   "Payment happens in Stripe-hosted Checkout. Card numbers do not go through SSH.",
+						Answer:   "Card entry happens in the browser with the payment processor. Card numbers do not go through the SSH session.",
 					},
 					{
-						Question: "What shows up on public pages?",
-						Answer:   "Public pages do not show account data, order data, addresses, letter content, checkout tokens, Stripe URLs, or provider IDs.",
+						Question: "What happens after I pay?",
+						Answer:   "The approved letter is queued to be printed and mailed with postage. Return to the terminal for the latest status.",
+					},
+					{
+						Question: "What can I send?",
+						Answer:   "Personal letters. Do not send spam, harassment, fraud, illegal material, or anything that violates postal rules.",
 					},
 				},
 			},
@@ -130,7 +134,7 @@ var publicPages = map[string]page{
 		Description: "How to get help with stamps.sh.",
 		Lead: []string{
 			"For help, email support@stamps.sh.",
-			"Please do not send private letter content or full postal addresses in a support email unless support asks for a specific redacted detail.",
+			"Please do not include private letter content or full postal addresses unless support asks for a specific redacted detail.",
 		},
 		Sections: []section{
 			{
@@ -147,7 +151,7 @@ var publicPages = map[string]page{
 				Items: []string{
 					"Full letter text.",
 					"Full recipient or return addresses.",
-					"Raw checkout URLs, provider IDs, or payment links.",
+					"Payment links.",
 					"Card numbers or bank details.",
 				},
 			},
@@ -159,33 +163,33 @@ var publicPages = map[string]page{
 		HTMLTitle:   "Privacy - stamps.sh",
 		Description: "Plain-language privacy notes for stamps.sh.",
 		Lead: []string{
-			"stamps.sh handles private writing, postal addresses, payment status, and mail status. The goal is to keep only what is needed to make the letter work, support it, and prove what happened.",
+			"stamps.sh handles private writing, postal addresses, payment status, and mail status. We keep what is needed to send the letter, support it, prevent abuse, and meet legal obligations.",
 		},
 		Sections: []section{
 			{
 				Heading: "Addresses and letter content",
 				Paragraphs: []string{
-					"Addresses and letter content are used to render, price, send, and support the letter. They are not shown on unauthenticated public pages.",
-					"Ordinary application logs should not contain full addresses or letter bodies.",
+					"Addresses and letter content are used to preview, price, print, mail, and support the letter.",
+					"Public pages do not show letter content, postal addresses, or order history.",
 				},
 			},
 			{
 				Heading: "Payment data",
 				Paragraphs: []string{
-					"Card entry happens through Stripe-hosted Checkout. stamps.sh stores payment status and the references needed to connect Stripe events to a local letter, but not card numbers.",
+					"Card entry happens with the payment processor. stamps.sh stores payment status, amount, timing, and receipt information, but not card numbers.",
 				},
 			},
 			{
 				Heading: "Logs",
 				Paragraphs: []string{
-					"Operational logs may include timestamps, status names, route names, and short customer-facing references. They should not include letter bodies, full postal addresses, checkout tokens, raw Stripe URLs, or provider IDs.",
+					"Logs may include timestamps, status names, page visits, and short mail references. Logs should not include letter bodies, full postal addresses, payment links, or card details.",
 				},
 			},
 			{
 				Heading: "Retention",
 				Paragraphs: []string{
-					"Draft, letter, address, payment, and fulfillment records may be retained while the service needs them for recovery, support, receipts, abuse prevention, or legal obligations.",
-					"Customer-facing archive and deletion controls are still being finalized before public launch.",
+					"Letter, address, payment, and mail records may be retained while needed for delivery, receipts, support, abuse prevention, or legal obligations.",
+					"For privacy questions, email support@stamps.sh.",
 				},
 			},
 		},
@@ -194,40 +198,41 @@ var publicPages = map[string]page{
 		Path:        "/terms",
 		Title:       "Terms",
 		HTMLTitle:   "Terms - stamps.sh",
-		Description: "Draft terms for stamps.sh.",
+		Description: "Terms for using stamps.sh.",
 		Lead: []string{
-			"Draft terms. These need owner and legal review before public launch.",
-			"This page exists so the launch surface can be reviewed honestly; it should not be treated as final legal language yet.",
+			"Use stamps.sh for individual letters you are allowed to send.",
+			"By using the service, you agree to these terms.",
 		},
 		Sections: []section{
 			{
 				Heading: "Service",
 				Paragraphs: []string{
-					"stamps.sh is intended for sending individual physical letters from the SSH app. The public website provides information and checkout handoff pages.",
+					"stamps.sh is a small SSH app for sending individual physical letters. The website explains the service; the product starts in the terminal.",
 				},
 			},
 			{
 				Heading: "Payment and sending",
 				Paragraphs: []string{
-					"The app should show a final preview and price before payment. A letter should not be submitted for fulfillment until payment is confirmed and the send path is approved for live mail.",
+					"The app shows a preview and final price before payment. After payment, the approved letter is prepared for printing and mailing.",
+					"You are responsible for the letter content and for entering accurate recipient and return addresses.",
 				},
 			},
 			{
 				Heading: "Acceptable use",
 				Paragraphs: []string{
-					"Do not use stamps.sh for spam, harassment, fraud, illegal material, or mail that would violate postal or fulfillment-provider rules.",
+					"Do not use stamps.sh for spam, harassment, fraud, illegal material, or mail that would violate postal rules.",
 				},
 			},
 			{
-				Heading: "Support and refunds",
+				Heading: "Cancellations and refunds",
 				Paragraphs: []string{
-					"Refund, cancellation, returned-mail, and support policies need owner confirmation before public launch.",
+					"If a paid letter cannot be sent, contact support@stamps.sh. We may cancel or refund mail that appears abusive, illegal, unsafe, undeliverable, or against postal or payment rules.",
 				},
 			},
 			{
 				Heading: "Availability",
 				Paragraphs: []string{
-					"This is a small product. Availability, delivery timing, and fulfillment behavior may depend on payment processors, mail providers, and postal operations.",
+					"This is a small product. Availability and delivery timing may depend on payment processing, printing, mailing, and postal operations.",
 				},
 			},
 		},

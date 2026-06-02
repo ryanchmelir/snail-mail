@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -28,9 +29,21 @@ func TestStripeCheckoutProviderCreatesHostedSession(t *testing.T) {
 		assertFormValue(t, r, "success_url", "https://example.test/success?session_id={CHECKOUT_SESSION_ID}")
 		assertFormValue(t, r, "cancel_url", "https://example.test/cancel")
 		assertFormValue(t, r, "client_reference_id", "checkout-key")
+		assertFormValue(t, r, "payment_method_types[0]", "card")
+		assertFormMissing(t, r, "payment_method_types[1]")
+		assertFormMissing(t, r, "automatic_payment_methods[enabled]")
+		assertFormValue(t, r, "wallet_options[link][display]", "never")
 		assertFormValue(t, r, "line_items[0][quantity]", "1")
 		assertFormValue(t, r, "line_items[0][price_data][currency]", "usd")
 		assertFormValue(t, r, "line_items[0][price_data][unit_amount]", "348")
+		assertFormValue(t, r, "line_items[0][price_data][product_data][name]", "stamps.sh letter")
+		assertFormValue(t, r, "line_items[0][price_data][product_data][description]", "2 page letter")
+		productCopy := r.PostForm.Get("line_items[0][price_data][product_data][name]") + " " + r.PostForm.Get("line_items[0][price_data][product_data][description]")
+		for _, internalTerm := range []string{"usps", "render", "lob"} {
+			if strings.Contains(strings.ToLower(productCopy), internalTerm) {
+				t.Fatalf("hosted checkout product copy = %q, must not expose %q", productCopy, internalTerm)
+			}
+		}
 		assertFormValue(t, r, "metadata[rendered_artifact_id]", "artifact_123")
 		assertFormValue(t, r, "payment_intent_data[metadata][artifact_hash]", "hash_123")
 

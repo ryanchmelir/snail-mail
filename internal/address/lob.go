@@ -62,14 +62,11 @@ func (p *LobProvider) ValidateAddress(ctx context.Context, request ValidationReq
 	if strings.TrimSpace(p.APIKey) == "" || p.HTTPClient == nil {
 		return ValidationResult{}, ErrLobConfigInvalid
 	}
-	if request.UserID == "" || !request.Purpose.Valid() || strings.TrimSpace(request.Name) == "" || request.Address.Empty() {
+	request = normalizeValidationRequest(request)
+	if !validationRequestValid(request) {
 		return ValidationResult{}, errors.New("invalid address validation request")
 	}
-	country := strings.ToUpper(strings.TrimSpace(request.Country))
-	if country == "" {
-		country = "US"
-	}
-	if country != "US" {
+	if request.Country != "US" {
 		return ValidationResult{}, ErrProviderUnavailable
 	}
 
@@ -110,10 +107,11 @@ func (p *LobProvider) ValidateAddress(ctx context.Context, request ValidationReq
 	if strings.TrimSpace(out.ID) == "" || strings.TrimSpace(out.Deliverability) == "" {
 		return ValidationResult{}, ErrProviderUnavailable
 	}
-	return mapLobUSVerification(request, out), nil
+	return mapLobUSVerification(request, out, p.APIKey, lobTestFixturePayload(payload)), nil
 }
 
 func lobUSVerificationPayload(request ValidationRequest) (map[string]string, error) {
+	request = normalizeValidationRequest(request)
 	name := strings.TrimSpace(request.Name)
 	lines := request.Address.Lines()
 	if name == "" || len(lines) == 0 {
@@ -121,6 +119,27 @@ func lobUSVerificationPayload(request ValidationRequest) (map[string]string, err
 	}
 
 	payload := map[string]string{"recipient": name}
+	if request.StructuredAddress.ValidUS() {
+		if fixture, zipCode, ok := lobUSVerificationTestFixtureStructuredInput(request.StructuredAddress); ok {
+			payload["primary_line"] = fixture
+			payload["zip_code"] = zipCode
+			return payload, nil
+		}
+		payload["primary_line"] = request.StructuredAddress.Street1
+		if request.StructuredAddress.Street2 != "" {
+			payload["secondary_line"] = request.StructuredAddress.Street2
+		}
+		payload["city"] = request.StructuredAddress.City
+		payload["state"] = request.StructuredAddress.State
+		payload["zip_code"] = request.StructuredAddress.PostalCode
+		return payload, nil
+	}
+
+	if fixture, zipCode, ok := lobUSVerificationTestFixtureInput(lines); ok {
+		payload["primary_line"] = fixture
+		payload["zip_code"] = zipCode
+		return payload, nil
+	}
 	if parsed, ok := parseLobUSAddress(lines); ok {
 		payload["primary_line"] = parsed.PrimaryLine
 		if parsed.SecondaryLine != "" {
@@ -134,6 +153,40 @@ func lobUSVerificationPayload(request ValidationRequest) (map[string]string, err
 
 	payload["address"] = strings.Join(lines, ", ")
 	return payload, nil
+}
+
+func lobUSVerificationTestFixtureStructuredInput(address domain.StructuredAddress) (string, string, bool) {
+	address = address.Normalize()
+	fixture := normalizedLobTestFixture(address.Street1)
+	if !lobDocumentedUSVerificationTestFixture(fixture) {
+		return "", "", false
+	}
+	zipCode := "11111"
+	if validFiveDigitZIPCode(address.PostalCode) {
+		zipCode = address.PostalCode[:5]
+	}
+	return fixture, zipCode, true
+}
+
+func lobUSVerificationTestFixtureInput(lines []string) (string, string, bool) {
+	if len(lines) == 0 {
+		return "", "", false
+	}
+	fixture := normalizedLobTestFixture(lines[0])
+	if !lobDocumentedUSVerificationTestFixture(fixture) {
+		if len(lines) == 1 {
+			fixture = normalizedLobTestFixture(strings.Join(lines, ", "))
+		}
+		if !lobDocumentedUSVerificationTestFixture(fixture) {
+			return "", "", false
+		}
+	}
+
+	zipCode := "11111"
+	if parsed, ok := parseLobUSAddress(lines); ok && validFiveDigitZIPCode(parsed.ZIPCode) {
+		zipCode = parsed.ZIPCode[:5]
+	}
+	return fixture, zipCode, true
 }
 
 type lobUSAddress struct {
@@ -271,8 +324,8 @@ func (f *lobFootnotes) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func mapLobUSVerification(request ValidationRequest, out lobUSVerificationResponse) ValidationResult {
-	evidence := mapLobEvidence(request, out)
+func mapLobUSVerification(request ValidationRequest, out lobUSVerificationResponse, apiKey string, testFixture bool) ValidationResult {
+	evidence := mapLobEvidence(request, out, apiKey, testFixture)
 	decision := ClassifyValidationEvidence(evidence)
 	status, correction := SnapshotFieldsFromDecision(evidence, decision)
 	return ValidationResult{
@@ -291,10 +344,12 @@ func mapLobUSVerification(request ValidationRequest, out lobUSVerificationRespon
 	}
 }
 
-func mapLobEvidence(request ValidationRequest, out lobUSVerificationResponse) AddressValidationEvidence {
+func mapLobEvidence(request ValidationRequest, out lobUSVerificationResponse, apiKey string, testFixture bool) AddressValidationEvidence {
 	evidence := AddressValidationEvidence{
 		Provider:               ProviderLob,
 		ProviderReferenceID:    strings.TrimSpace(out.ID),
+		ProviderMode:           lobAPIKeyMode(apiKey),
+		ProviderFixture:        testFixture,
 		Country:                "US",
 		Deliverability:         strings.TrimSpace(out.Deliverability),
 		ProviderDeliverability: strings.TrimSpace(out.Deliverability),
@@ -337,7 +392,66 @@ func mapLobEvidence(request ValidationRequest, out lobUSVerificationResponse) Ad
 	}
 
 	enrichLobEvidenceFromProviderStatus(&evidence)
+	enrichLobEvidenceFromStructuredInput(&evidence, request, out)
 	return normalizeAddressValidationEvidence(evidence)
+}
+
+func lobAPIKeyMode(apiKey string) string {
+	apiKey = strings.TrimSpace(apiKey)
+	switch {
+	case strings.HasPrefix(apiKey, "test_"):
+		return "test"
+	case strings.HasPrefix(apiKey, "live_"):
+		return "live"
+	default:
+		return "unknown"
+	}
+}
+
+func lobTestFixturePayload(payload map[string]string) bool {
+	if len(payload) == 0 {
+		return false
+	}
+	candidate := payload["primary_line"]
+	if strings.TrimSpace(candidate) == "" {
+		candidate = payload["address"]
+	}
+	return lobDocumentedUSVerificationTestFixture(normalizedLobTestFixture(candidate))
+}
+
+func normalizedLobTestFixture(value string) string {
+	return strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(value))), " ")
+}
+
+func lobDocumentedUSVerificationTestFixture(value string) bool {
+	switch normalizedLobTestFixture(value) {
+	case "commercial highrise",
+		"residential highrise",
+		"residential house",
+		"po box",
+		"rural route",
+		"puerto rico",
+		"military",
+		"department of state",
+		"deliverable",
+		"missing unit",
+		"incorrect unit",
+		"unnecessary unit",
+		"undeliverable block match",
+		"undeliverable no match":
+		return true
+	default:
+		return false
+	}
+}
+
+func validFiveDigitZIPCode(value string) bool {
+	return len(value) >= 5 &&
+		value[0] >= '0' && value[0] <= '9' &&
+		value[1] >= '0' && value[1] <= '9' &&
+		value[2] >= '0' && value[2] <= '9' &&
+		value[3] >= '0' && value[3] <= '9' &&
+		value[4] >= '0' && value[4] <= '9'
 }
 
 func evidenceStateFromBool(value *bool) EvidenceState {
@@ -408,6 +522,183 @@ func enrichLobEvidenceFromProviderStatus(evidence *AddressValidationEvidence) {
 			evidence.Components.POBoxOrRRBoxValid = EvidenceNo
 		}
 	}
+}
+
+func enrichLobEvidenceFromStructuredInput(evidence *AddressValidationEvidence, request ValidationRequest, out lobUSVerificationResponse) {
+	if evidence == nil {
+		return
+	}
+	input := request.StructuredAddress.Normalize()
+	if !input.ValidUS() {
+		return
+	}
+
+	if out.Components != nil {
+		if primaryNumber := strings.TrimSpace(out.Components.PrimaryNumber); primaryNumber != "" {
+			evidence.Components.PrimaryNumberChanged = changedState(inputPrimaryNumber(input.Street1), primaryNumber)
+		}
+		if streetName := strings.TrimSpace(out.Components.StreetName); streetName != "" {
+			evidence.Components.StreetNameChanged = changedState(streetNameCore(input.Street1), streetNameCore(streetName))
+		}
+	}
+
+	normalized, ok := domain.StructuredAddressFromLegacyLines(evidence.NormalizedAddress, input.Country)
+	if !ok {
+		return
+	}
+	normalized = normalized.Normalize()
+	evidence.Components.StreetSuffixChanged = changedState(streetSuffix(input.Street1), streetSuffix(normalized.Street1))
+	evidence.Components.CityChanged = changedState(input.City, normalized.City)
+	evidence.Components.StateChanged = changedState(input.State, normalized.State)
+	evidence.Components.FiveDigitZIPChanged = changedState(firstFiveZIP(input.PostalCode), firstFiveZIP(normalized.PostalCode))
+	if firstFiveZIP(input.PostalCode) == firstFiveZIP(normalized.PostalCode) &&
+		len(strings.TrimSpace(input.PostalCode)) == 5 &&
+		len(strings.TrimSpace(normalized.PostalCode)) == 10 {
+		evidence.Components.ZIPPlus4Added = EvidenceYes
+	} else {
+		evidence.Components.ZIPPlus4Added = EvidenceNo
+	}
+	evidence.Components.CountryChanged = changedState(input.Country, normalized.Country)
+}
+
+func changedState(left, right string) EvidenceState {
+	left = comparableAddressComponent(left)
+	right = comparableAddressComponent(right)
+	if left == "" || right == "" {
+		return EvidenceUnknown
+	}
+	if left == right {
+		return EvidenceNo
+	}
+	return EvidenceYes
+}
+
+func comparableAddressComponent(value string) string {
+	value = strings.ToUpper(strings.TrimSpace(value))
+	value = strings.NewReplacer(".", "", ",", "", "#", "", "-", " ").Replace(value)
+	return strings.Join(strings.Fields(value), " ")
+}
+
+func inputPrimaryNumber(line string) string {
+	fields := strings.Fields(strings.TrimSpace(line))
+	if len(fields) == 0 {
+		return ""
+	}
+	return strings.Trim(fields[0], ".,#")
+}
+
+func streetNameCore(line string) string {
+	line = comparableAddressComponent(line)
+	fields := strings.Fields(line)
+	if len(fields) == 0 {
+		return ""
+	}
+	if maybePrimaryNumber(fields[0]) {
+		fields = fields[1:]
+	}
+	out := make([]string, 0, len(fields))
+	for _, field := range fields {
+		if canonical, ok := streetDirectionAliases[field]; ok {
+			field = canonical
+		}
+		if _, ok := streetSuffixAliases[field]; ok {
+			continue
+		}
+		out = append(out, field)
+	}
+	return strings.Join(out, " ")
+}
+
+func streetSuffix(line string) string {
+	fields := strings.Fields(comparableAddressComponent(line))
+	for i := len(fields) - 1; i >= 0; i-- {
+		if canonical, ok := streetSuffixAliases[fields[i]]; ok {
+			return canonical
+		}
+	}
+	return ""
+}
+
+func maybePrimaryNumber(value string) bool {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return false
+	}
+	for _, ch := range value {
+		if ch >= '0' && ch <= '9' {
+			return true
+		}
+		if ch >= 'A' && ch <= 'Z' {
+			continue
+		}
+		return false
+	}
+	return false
+}
+
+func firstFiveZIP(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) < 5 {
+		return ""
+	}
+	for i := 0; i < 5; i++ {
+		if value[i] < '0' || value[i] > '9' {
+			return ""
+		}
+	}
+	return value[:5]
+}
+
+var streetDirectionAliases = map[string]string{
+	"N":         "NORTH",
+	"NORTH":     "NORTH",
+	"S":         "SOUTH",
+	"SOUTH":     "SOUTH",
+	"E":         "EAST",
+	"EAST":      "EAST",
+	"W":         "WEST",
+	"WEST":      "WEST",
+	"NE":        "NORTHEAST",
+	"NORTHEAST": "NORTHEAST",
+	"NW":        "NORTHWEST",
+	"NORTHWEST": "NORTHWEST",
+	"SE":        "SOUTHEAST",
+	"SOUTHEAST": "SOUTHEAST",
+	"SW":        "SOUTHWEST",
+	"SOUTHWEST": "SOUTHWEST",
+}
+
+var streetSuffixAliases = map[string]string{
+	"ALLEY":     "ALY",
+	"ALY":       "ALY",
+	"AV":        "AVE",
+	"AVE":       "AVE",
+	"AVENUE":    "AVE",
+	"BLVD":      "BLVD",
+	"BOULEVARD": "BLVD",
+	"CIR":       "CIR",
+	"CIRCLE":    "CIR",
+	"CT":        "CT",
+	"COURT":     "CT",
+	"DR":        "DR",
+	"DRIVE":     "DR",
+	"HWY":       "HWY",
+	"HIGHWAY":   "HWY",
+	"LN":        "LN",
+	"LANE":      "LN",
+	"PKWY":      "PKWY",
+	"PARKWAY":   "PKWY",
+	"PL":        "PL",
+	"PLACE":     "PL",
+	"RD":        "RD",
+	"ROAD":      "RD",
+	"ST":        "ST",
+	"STREET":    "ST",
+	"TER":       "TER",
+	"TERRACE":   "TER",
+	"TRL":       "TRL",
+	"TRAIL":     "TRL",
+	"WAY":       "WAY",
 }
 
 func normalizedLobRecipient(inputName, recipient string) string {
