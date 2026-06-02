@@ -73,9 +73,9 @@ Known blockers:
   routed alert smoke passed, admin list/detail/inspect-provider commands ran,
   and live sends remained disabled.
 - Remaining blockers are production Lob account/webhook/secret review,
-  production webhook smoke, central log retention posture, Lob test-mode visual
-  acceptance for the repo-owned mailpiece layout, and explicit
-  principal/product approval for real physical mail.
+  production webhook smoke, central log retention posture, owner-controlled
+  physical proof, and explicit principal/product approval for real physical
+  mail.
 - Principal/product approval for live mail has not been granted.
 
 ## Non-Negotiable Gates
@@ -234,7 +234,8 @@ product.
   prints in the envelope-window address block.
 - [x] Typography, margins, wrapping, pagination, and blank/long-letter behavior
   have automated render tests.
-- [ ] Lob test-mode rendered proof is visually inspected and accepted.
+- [x] Lob test-mode rendered proof is visually inspected and accepted. Evidence
+  is recorded in `docs/lob-letter-rendered-proof-2026-06-02.md`.
 - [ ] One owner-approved physical live proof is received and inspected before
   public live send.
 

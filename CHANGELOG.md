@@ -4,6 +4,11 @@
 
 ### Added
 
+- Recorded the Lob test-mode rendered proof for the repo-owned deterministic
+  PDF mailpiece in `docs/lob-letter-rendered-proof-2026-06-02.md`: staging
+  used a Lob `test_...` key, `address_placement=top_first_page`, request-path
+  sender/return data, a downloaded Lob-rendered PDF, and redacted visual
+  acceptance evidence while live sends and worker loop remained disabled.
 - Added `docs/lob-letter-rendered-proof-2026-06-02.md` with the production
   mailpiece rendering implementation evidence, exact Lob test-mode proof
   command, visual acceptance checklist, and the local credential blocker for
