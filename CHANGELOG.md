@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-06-02
+
+### Added
+
+- Added `docs/fulfillment-support-cancel-staging-acceptance-2026-06-02.md`
+  with Fly staging release `v29` acceptance evidence for
+  `snailmail-admin fulfillment submissions cancel-before-submission`: command
+  discovery, dry-run default behavior, unsafe submitted/provider row refusal,
+  post-check unchanged state, support-safe output, and no cancellation applied.
+
 ## 2026-06-01
 
 ### Added
