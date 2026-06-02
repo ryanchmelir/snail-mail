@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-06-02
+
+### Added
+
+- Added `snailmail-admin payments orders support-lookup` and
+  `docs/support-mail-reference-lookup.md` so support can start from a
+  customer-visible `mail_...` reference, optional receipt email, and
+  approximate time, then receive a redacted order/payment/artifact/address
+  validation/fulfillment view without manual database access.
+- Added support lookup tests for paid, unpaid, expired, submitted, mailed,
+  missing-reference, ambiguous-reference, receipt-filter disambiguation, and
+  no-result cases, including assertions that letter bodies, full addresses,
+  checkout URLs, and raw provider IDs are not printed.
+
 ## 2026-06-01
 
 ### Added

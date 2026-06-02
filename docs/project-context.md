@@ -1605,6 +1605,18 @@ false promises:
   test-mode smoke before live-mode cutover. Product preference now leans toward
   item name `Letter`; release v26 still shows `stamps.sh letter`, which is
   simple and free of internal/provider copy.
+- Web Checkout added a read-only support lookup for customer-visible
+  `mail_...` references:
+  `snailmail-admin payments orders support-lookup --mail-ref mail_XXXXX`.
+  It can use optional receipt email and approximate time filters, returns
+  redacted candidates instead of guessing when the short reference is
+  ambiguous, and prints payment/latest-attempt/checkout-session state, paid
+  timestamps, page count/price, address-validation summary, fulfillment state,
+  and support next-action flags. It intentionally does not print letter body,
+  full addresses, checkout URLs, invite codes, raw Stripe or Lob IDs, provider
+  URLs, card/bank data, database URLs, or secrets. It is an admin read model
+  only: no `/pay` runtime behavior, payment read-model setting, apply path,
+  fulfillment enablement, or mail submission changed.
 - The first Lob test-mode paid-order preflight record is
   `docs/fulfillment-lob-test-paid-order-preflight-record-2026-05-31.md`:
   queueing one explicit paid order succeeded, but explicit Lob submit returned

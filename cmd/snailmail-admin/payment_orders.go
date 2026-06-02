@@ -42,6 +42,8 @@ func runPaymentOrdersAdmin(ctx context.Context, args []string, stdout io.Writer,
 	switch args[0] {
 	case "detail":
 		return runPaymentOrderDetail(ctx, args[1:], stdout, stderr, openStore)
+	case "support-lookup":
+		return runPaymentOrderSupportLookup(ctx, args[1:], stdout, stderr, openStore)
 	default:
 		writePaymentOrdersUsage(stderr)
 		return fmt.Errorf("unknown payments orders command %q", args[0])
@@ -82,6 +84,7 @@ func runPaymentOrderDetail(ctx context.Context, args []string, stdout io.Writer,
 func writePaymentOrdersUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage:")
 	fmt.Fprintln(w, "  snailmail-admin payments orders detail [--order-id ID|--submission-id ID]")
+	fmt.Fprintln(w, "  snailmail-admin payments orders support-lookup --mail-ref mail_XXXXX [--receipt-email EMAIL] [--around RFC3339] [--window 24h]")
 	fmt.Fprintln(w, "prints paid order, attempt, artifact, and fulfillment-submission metadata only; no addresses, letter body, checkout URL, or raw provider ids")
 }
 

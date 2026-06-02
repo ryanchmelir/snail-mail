@@ -1011,6 +1011,7 @@ func writeAdminUsage(w io.Writer) {
 	fmt.Fprintln(w, "  snailmail-admin address validations lob-test-fixtures --confirm-lob-test-mode")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment <unknown|submissions|lob|queue> ...")
 	fmt.Fprintln(w, "  snailmail-admin payments orders detail [--order-id ID|--submission-id ID]")
+	fmt.Fprintln(w, "  snailmail-admin payments orders support-lookup --mail-ref mail_XXXXX [--receipt-email EMAIL] [--around RFC3339]")
 	fmt.Fprintln(w, "  snailmail-admin payments order-attempts backfill [--dry-run|--apply] [--limit N]")
 	fmt.Fprintln(w, "  snailmail-admin payments order-attempts parity [--limit N]")
 }
@@ -1075,6 +1076,7 @@ func writeSubmissionsUsage(w io.Writer) {
 func writePaymentsUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage:")
 	fmt.Fprintln(w, "  snailmail-admin payments orders detail [--order-id ID|--submission-id ID]")
+	fmt.Fprintln(w, "  snailmail-admin payments orders support-lookup --mail-ref mail_XXXXX [--receipt-email EMAIL] [--around RFC3339]")
 	fmt.Fprintln(w, "  snailmail-admin payments order-attempts backfill [--dry-run|--apply] [--limit N]")
 	fmt.Fprintln(w, "  snailmail-admin payments order-attempts parity [--limit N]")
 }
