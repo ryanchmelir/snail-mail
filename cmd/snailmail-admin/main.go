@@ -423,6 +423,8 @@ func runFulfillmentSubmissionsAdmin(ctx context.Context, args []string, stdout i
 		return runSubmissionsSubmitLobTest(ctx, args[1:], stdout, stderr, openStore)
 	case "release-retry":
 		return runRetryExhaustedRelease(ctx, args[1:], stdout, stderr, openStore)
+	case "cancel-before-submission":
+		return runSubmissionsCancelBeforeSubmission(ctx, args[1:], stdout, stderr, openStore)
 	default:
 		writeSubmissionsUsage(stderr)
 		return fmt.Errorf("unknown fulfillment submissions command %q", args[0])
@@ -797,6 +799,58 @@ func runSubmissionsInspectProvider(ctx context.Context, args []string, stdout io
 	return nil
 }
 
+func runSubmissionsCancelBeforeSubmission(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
+	fs := flag.NewFlagSet("snailmail-admin fulfillment submissions cancel-before-submission", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	orderIDRaw := fs.String("order-id", "", "mail order id")
+	submissionIDRaw := fs.String("submission-id", "", "fulfillment submission id")
+	dryRunFlag := fs.Bool("dry-run", false, "report cancellation readiness without changing state")
+	applyFlag := fs.Bool("apply", false, "cancel the pending unsubmitted fulfillment submission")
+	confirm := fs.Bool("confirm-pre-provider-cancel", false, "confirm support intends to cancel before provider submission")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	orderID := domain.MailOrderID(strings.TrimSpace(*orderIDRaw))
+	submissionID := domain.FulfillmentSubmissionID(strings.TrimSpace(*submissionIDRaw))
+	if (orderID == "" && submissionID == "") || (orderID != "" && submissionID != "") {
+		return errors.New("provide exactly one of --order-id or --submission-id")
+	}
+	if *dryRunFlag && *applyFlag {
+		return errors.New("--dry-run cannot be combined with --apply")
+	}
+	if *confirm && !*applyFlag {
+		return errors.New("--confirm-pre-provider-cancel requires --apply")
+	}
+	if *applyFlag && !*confirm {
+		return errors.New("cancel-before-submission apply requires --confirm-pre-provider-cancel")
+	}
+
+	handle, err := openStore(ctx)
+	if err != nil {
+		return err
+	}
+	defer handle.Close()
+
+	service := app.NewFulfillmentService(handle.Store, nil)
+	result, err := service.CancelBeforeProviderSubmission(ctx, app.FulfillmentPreSubmissionCancelRequest{
+		OrderID:      orderID,
+		SubmissionID: submissionID,
+		DryRun:       !*applyFlag,
+	})
+	writeFulfillmentPreSubmissionCancelResult(stdout, result)
+	if err != nil {
+		target := string(orderID)
+		if target == "" {
+			target = string(submissionID)
+		}
+		return fmt.Errorf("cancel before provider submission %s: %w", target, err)
+	}
+	return nil
+}
+
 func runSubmissionsSubmitLobTest(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
 	fs := flag.NewFlagSet("snailmail-admin fulfillment submissions submit-lob-test", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -1041,7 +1095,7 @@ func writeFulfillmentUsage(w io.Writer) {
 	fmt.Fprintln(w, "  snailmail-admin fulfillment lob <verify-test-submit> [flags]")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment queue <paid-order> [flags]")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment unknown <list|release-retry|mark-failed> [flags]")
-	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions <list|detail|inspect-provider|submit-lob-test> [flags]")
+	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions <list|detail|inspect-provider|submit-lob-test|cancel-before-submission> [flags]")
 }
 
 func writeFulfillmentAlertsUsage(w io.Writer) {
@@ -1076,6 +1130,7 @@ func writeSubmissionsUsage(w io.Writer) {
 	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions inspect-provider --submission-id ID")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions submit-lob-test --submission-id ID --confirm-lob-test-mode")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions release-retry --submission-id ID --confirm-operator-reviewed")
+	fmt.Fprintln(w, "  snailmail-admin fulfillment submissions cancel-before-submission [--order-id ID|--submission-id ID] [--dry-run|--apply --confirm-pre-provider-cancel]")
 }
 
 func writePaymentsUsage(w io.Writer) {
@@ -1224,6 +1279,61 @@ func writeFulfillmentQueuePaidOrderResult(w io.Writer, result app.FulfillmentQue
 		return
 	}
 	fmt.Fprintln(w, "operator_note: not safe to queue; resolve issues before creating a fulfillment submission")
+}
+
+func writeFulfillmentPreSubmissionCancelResult(w io.Writer, result app.FulfillmentPreSubmissionCancelResult) {
+	mode := "apply"
+	if result.DryRun {
+		mode = "dry-run"
+	}
+	fmt.Fprintln(w, "fulfillment_cancel_before_submission=true")
+	fmt.Fprintf(w, "mode: %s\n", mode)
+	fmt.Fprintf(w, "lookup: %s\n", emptyDash(result.Lookup))
+	fmt.Fprintf(w, "applied: %t\n", result.Applied)
+	fmt.Fprintf(w, "already_cancelled: %t\n", result.AlreadyCancelled)
+	fmt.Fprintf(w, "mail_order_id: %s\n", emptyDash(string(result.Order.ID)))
+	fmt.Fprintf(w, "letter_id: %s\n", emptyDash(string(result.Letter.ID)))
+	fmt.Fprintf(w, "letter_state: %s\n", emptyDash(string(result.Letter.State)))
+	fmt.Fprintf(w, "mail_order_status: %s\n", emptyDash(string(result.Order.Status)))
+	fmt.Fprintf(w, "payment_attempt_id: %s\n", emptyDash(string(result.Attempt.ID)))
+	fmt.Fprintf(w, "payment_attempt_status: %s\n", emptyDash(string(result.Attempt.Status)))
+	fmt.Fprintf(w, "payment_provider: %s\n", emptyDash(result.Attempt.Provider))
+	fmt.Fprintf(w, "payment_provider_references_present: %t\n", result.Attempt.ProviderIntentID != "" || result.Attempt.ProviderCheckoutSessionID != "" || result.Attempt.ProviderPaymentIntentID != "")
+	fmt.Fprintf(w, "payment_intent_id: %s\n", emptyDash(string(result.PaymentIntent.ID)))
+	fmt.Fprintf(w, "payment_intent_status: %s\n", emptyDash(string(result.PaymentIntent.Status)))
+	fmt.Fprintf(w, "rendered_artifact_id: %s\n", emptyDash(string(result.Artifact.ID)))
+	fmt.Fprintf(w, "rendered_artifact_hash: %s\n", emptyDash(result.Artifact.ContentHash))
+	fmt.Fprintf(w, "rendered_artifact_page_count: %d\n", result.Artifact.PageCount)
+	fmt.Fprintf(w, "rendered_artifact_byte_count: %d\n", result.Artifact.ByteCount)
+	fmt.Fprintf(w, "fulfillment_submission_id: %s\n", emptyDash(string(result.Submission.ID)))
+	fmt.Fprintf(w, "fulfillment_submission_status: %s\n", emptyDash(string(result.Submission.Status)))
+	fmt.Fprintf(w, "fulfillment_submission_provider: %s\n", emptyDash(result.Submission.Provider))
+	fmt.Fprintf(w, "fulfillment_provider_submission_id_present: %t\n", result.Submission.ProviderSubmissionID != "")
+	fmt.Fprintf(w, "fulfillment_attempt_count: %d\n", result.Submission.AttemptCount)
+	fmt.Fprintf(w, "fulfillment_next_attempt_at: %s\n", formatOptionalTime(result.Submission.NextAttemptAt))
+	fmt.Fprintf(w, "fulfillment_lease_present: %t\n", result.Submission.LeaseOwner != "")
+	fmt.Fprintf(w, "fulfillment_lease_expires_at: %s\n", formatOptionalTime(result.Submission.LeaseExpiresAt))
+	fmt.Fprintf(w, "fulfillment_failure_code: %s\n", emptyDash(result.Submission.FailureCode))
+	fmt.Fprintf(w, "fulfillment_failure_message_present: %t\n", result.Submission.FailureMessage != "")
+	fmt.Fprintf(w, "support_mail_event_count: %d\n", len(result.MailEvents))
+	fmt.Fprintf(w, "ready_for_pre_submission_cancel: %t\n", result.Ready() && !result.AlreadyCancelled)
+	fmt.Fprintf(w, "cancel_issue_count: %d\n", len(result.Issues))
+	for _, issue := range result.Issues {
+		fmt.Fprintf(w, "cancel_issue: %s\n", issue)
+	}
+	if len(result.Issues) == 0 {
+		if result.AlreadyCancelled {
+			fmt.Fprintln(w, "operator_note: already cancelled before provider submission; no provider mail was submitted by this command")
+			return
+		}
+		if result.Applied {
+			fmt.Fprintln(w, "operator_note: cancelled before provider submission; fulfillment is terminal and workers will not claim it")
+			return
+		}
+		fmt.Fprintln(w, "operator_note: dry-run passed; apply once with --apply --confirm-pre-provider-cancel to stop before provider submission")
+		return
+	}
+	fmt.Fprintln(w, "operator_note: not safe to cancel through this command; inspect issues before any support action")
 }
 
 func writeLobTestSubmissionSubmit(w io.Writer, before domain.FulfillmentSubmission, updated domain.FulfillmentSubmission, artifact domain.RenderedArtifact) {

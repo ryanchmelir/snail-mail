@@ -815,6 +815,131 @@ func TestAdminFulfillmentQueuePaidOrderCreatesOneLobPendingSubmission(t *testing
 	}
 }
 
+func TestAdminFulfillmentCancelBeforeSubmissionDryRunReportsMissingSubmission(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createAdminLobPaidOrderFixture(t, store, "cancel-missing")
+
+	var out bytes.Buffer
+	if err := runAdmin(ctx, []string{
+		"fulfillment", "submissions", "cancel-before-submission",
+		"--order-id", string(fixture.order.ID),
+	}, &out, ioDiscard(), testStoreOpener(store)); err != nil {
+		t.Fatalf("dry-run cancel before submission: %v", err)
+	}
+	text := out.String()
+	for _, want := range []string{
+		"fulfillment_cancel_before_submission=true",
+		"mode: dry-run",
+		"lookup: order_id",
+		"applied: false",
+		"mail_order_status: paid",
+		"fulfillment_provider_submission_id_present: false",
+		"ready_for_pre_submission_cancel: false",
+		"cancel_issue: fulfillment_submission_missing",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("dry-run output = %q, missing %q", text, want)
+		}
+	}
+	assertNoSupportCancelOutputLeaks(t, text)
+}
+
+func TestAdminFulfillmentCancelBeforeSubmissionApplyCancelsPendingSubmission(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createAdminPaidOrderFulfillmentFixture(t, store, "cancel-pending")
+
+	err := runAdmin(ctx, []string{
+		"fulfillment", "submissions", "cancel-before-submission",
+		"--submission-id", string(fixture.submission.ID),
+		"--apply",
+	}, ioDiscard(), ioDiscard(), testStoreOpener(store))
+	if err == nil || !strings.Contains(err.Error(), "--confirm-pre-provider-cancel") {
+		t.Fatalf("apply error = %v, want confirmation requirement", err)
+	}
+
+	var out bytes.Buffer
+	if err := runAdmin(ctx, []string{
+		"fulfillment", "submissions", "cancel-before-submission",
+		"--submission-id", string(fixture.submission.ID),
+		"--apply",
+		"--confirm-pre-provider-cancel",
+	}, &out, ioDiscard(), testStoreOpener(store)); err != nil {
+		t.Fatalf("apply cancel before submission: %v", err)
+	}
+	text := out.String()
+	for _, want := range []string{
+		"fulfillment_cancel_before_submission=true",
+		"mode: apply",
+		"lookup: submission_id",
+		"applied: true",
+		"already_cancelled: false",
+		"letter_state: cancelled",
+		"fulfillment_submission_status: cancelled",
+		"fulfillment_provider_submission_id_present: false",
+		"fulfillment_failure_code: support_pre_submission_cancelled",
+		"ready_for_pre_submission_cancel: true",
+		"cancel_issue_count: 0",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("apply output = %q, missing %q", text, want)
+		}
+	}
+	assertNoSupportCancelOutputLeaks(t, text)
+
+	submission, err := store.GetFulfillmentSubmission(ctx, fixture.submission.ID)
+	if err != nil {
+		t.Fatalf("get submission: %v", err)
+	}
+	if submission.Status != domain.FulfillmentStatusCancelled || submission.ProviderSubmissionID != "" {
+		t.Fatalf("submission = %#v, want cancelled without provider id", submission)
+	}
+	letter, err := store.GetLetter(ctx, fixture.letter.ID)
+	if err != nil {
+		t.Fatalf("get letter: %v", err)
+	}
+	if letter.State != domain.StateCancelled {
+		t.Fatalf("letter state = %s, want cancelled", letter.State)
+	}
+}
+
+func TestAdminFulfillmentCancelBeforeSubmissionRedactsSubmittedProviderRow(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createAdminPaidOrderFulfillmentFixture(t, store, "cancel-submitted")
+	if _, err := store.UpdateFulfillmentSubmissionStatus(ctx, fixture.submission.ID, domain.FulfillmentStatusSubmitted, "ltr_secret_support_cancel_123456", "", ""); err != nil {
+		t.Fatalf("mark submitted: %v", err)
+	}
+
+	var out bytes.Buffer
+	err := runAdmin(ctx, []string{
+		"fulfillment", "submissions", "cancel-before-submission",
+		"--order-id", string(fixture.order.ID),
+		"--apply",
+		"--confirm-pre-provider-cancel",
+	}, &out, ioDiscard(), testStoreOpener(store))
+	if !errors.Is(err, app.ErrFulfillmentPreSubmissionCancelBlocked) {
+		t.Fatalf("apply error = %v, want ErrFulfillmentPreSubmissionCancelBlocked", err)
+	}
+	text := out.String()
+	for _, want := range []string{
+		"fulfillment_provider_submission_id_present: true",
+		"cancel_issue: fulfillment_provider_submission_present",
+		"cancel_issue: fulfillment_submission_already_submitted",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("submitted output = %q, missing %q", text, want)
+		}
+	}
+	for _, leaked := range []string{"ltr_secret_support_cancel_123456"} {
+		if strings.Contains(text, leaked) {
+			t.Fatalf("submitted output leaked %q: %q", leaked, text)
+		}
+	}
+	assertNoSupportCancelOutputLeaks(t, text)
+}
+
 func TestAdminFulfillmentSubmitLobTestTargetsOneSubmissionAndRedactsProviderID(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
@@ -1489,6 +1614,25 @@ func setLobTestModeAdminEnv(t *testing.T, baseURL string) {
 	t.Setenv("SNAILMAIL_FULFILLMENT_PROVIDER", "lob")
 	t.Setenv("LOB_API_KEY", "test_lob_key")
 	t.Setenv("LOB_API_BASE_URL", baseURL)
+}
+
+func assertNoSupportCancelOutputLeaks(t *testing.T, text string) {
+	t.Helper()
+	for _, leaked := range []string{
+		"Sensitive Sender",
+		"Sensitive Recipient",
+		"Secret body",
+		"Secret preview",
+		"123 Private",
+		"456 Return",
+		"pi_secret",
+		"cs_secret",
+		"https://checkout.example.test/private",
+	} {
+		if strings.Contains(text, leaked) {
+			t.Fatalf("support cancel output leaked %q: %q", leaked, text)
+		}
+	}
 }
 
 func createAdminFulfillmentSubmission(t *testing.T, store storage.Store, idempotencyKey string) domain.FulfillmentSubmission {

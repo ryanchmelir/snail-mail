@@ -16,6 +16,7 @@ const FulfillmentProviderFake = "fake"
 
 var ErrFulfillmentConfigurationInvalid = errors.New("fulfillment configuration invalid")
 var ErrFulfillmentQueueBlocked = errors.New("fulfillment queue paid order blocked")
+var ErrFulfillmentPreSubmissionCancelBlocked = errors.New("fulfillment pre-submission cancel blocked")
 
 type FulfillmentRequest struct {
 	IdempotencyKey string
@@ -92,7 +93,8 @@ const (
 )
 
 const (
-	FulfillmentFailureRetryExhausted = "retry_exhausted"
+	FulfillmentFailureRetryExhausted                = "retry_exhausted"
+	FulfillmentFailureSupportPreSubmissionCancelled = "support_pre_submission_cancelled"
 )
 
 type FulfillmentUnknownRecoveryRequest struct {
@@ -104,6 +106,12 @@ type FulfillmentUnknownRecoveryRequest struct {
 type FulfillmentRetryExhaustedRecoveryRequest struct {
 	SubmissionID domain.FulfillmentSubmissionID
 	Message      string
+}
+
+type FulfillmentPreSubmissionCancelRequest struct {
+	OrderID      domain.MailOrderID
+	SubmissionID domain.FulfillmentSubmissionID
+	DryRun       bool
 }
 
 type FulfillmentProviderInspectionQuery struct {
@@ -151,6 +159,33 @@ func (r FulfillmentQueuePaidOrderResult) Ready() bool {
 		r.Artifact.ID != "" &&
 		r.Attempt.ID != "" &&
 		r.PaymentIntent.ID != ""
+}
+
+type FulfillmentPreSubmissionCancelResult struct {
+	DryRun           bool
+	Applied          bool
+	AlreadyCancelled bool
+	Lookup           string
+
+	Order         domain.MailOrder
+	Letter        domain.Letter
+	Artifact      domain.RenderedArtifact
+	Attempt       domain.PaymentAttempt
+	AttemptFound  bool
+	PaymentIntent domain.PaymentIntent
+	Submission    domain.FulfillmentSubmission
+	MailEvents    []domain.MailEvent
+
+	Issues []string
+}
+
+func (r FulfillmentPreSubmissionCancelResult) Ready() bool {
+	return len(r.Issues) == 0 &&
+		r.Order.ID != "" &&
+		r.Letter.ID != "" &&
+		r.Artifact.ID != "" &&
+		r.PaymentIntent.ID != "" &&
+		r.Submission.ID != ""
 }
 
 type FulfillmentService struct {
@@ -297,6 +332,65 @@ func (s *FulfillmentService) QueuePaidOrder(ctx context.Context, request Fulfill
 	if _, err := s.advanceLetter(ctx, result.Letter, domain.StateQueued, "fulfillment queued"); err != nil {
 		return result, err
 	}
+	return result, nil
+}
+
+func (s *FulfillmentService) CancelBeforeProviderSubmission(ctx context.Context, request FulfillmentPreSubmissionCancelRequest) (FulfillmentPreSubmissionCancelResult, error) {
+	result := FulfillmentPreSubmissionCancelResult{DryRun: request.DryRun}
+	if s.store == nil {
+		return result, storage.ErrInvalidArgument
+	}
+	if (request.OrderID == "" && request.SubmissionID == "") || (request.OrderID != "" && request.SubmissionID != "") {
+		return result, storage.ErrInvalidArgument
+	}
+
+	var err error
+	if request.OrderID != "" {
+		result.Lookup = "order_id"
+		err = s.loadPreSubmissionCancelByOrder(ctx, request.OrderID, &result)
+	} else {
+		result.Lookup = "submission_id"
+		err = s.loadPreSubmissionCancelBySubmission(ctx, request.SubmissionID, &result)
+	}
+	if err != nil {
+		return result, err
+	}
+	result.Issues = preSubmissionCancelIssues(result)
+	if result.Submission.Status == domain.FulfillmentStatusCancelled &&
+		result.Submission.ProviderSubmissionID == "" &&
+		result.Submission.FailureCode == FulfillmentFailureSupportPreSubmissionCancelled {
+		result.AlreadyCancelled = true
+	}
+	if result.Letter.ID != "" {
+		result.MailEvents, _ = s.store.ListMailEvents(ctx, result.Letter.ID)
+	}
+
+	if !result.Ready() {
+		if request.DryRun {
+			return result, nil
+		}
+		return result, ErrFulfillmentPreSubmissionCancelBlocked
+	}
+	if result.AlreadyCancelled {
+		return result, nil
+	}
+	if request.DryRun {
+		return result, nil
+	}
+
+	message := "support cancelled before provider submission; no provider submission id recorded"
+	updated, err := s.store.UpdateFulfillmentSubmissionStatus(ctx, result.Submission.ID, domain.FulfillmentStatusCancelled, "", FulfillmentFailureSupportPreSubmissionCancelled, message)
+	if err != nil {
+		return result, err
+	}
+	result.Submission = updated
+	letter, err := s.advanceLetter(ctx, result.Letter, domain.StateCancelled, message)
+	if err != nil {
+		return result, err
+	}
+	result.Letter = letter
+	result.MailEvents, _ = s.store.ListMailEvents(ctx, result.Letter.ID)
+	result.Applied = true
 	return result, nil
 }
 
@@ -504,6 +598,159 @@ func (s *FulfillmentService) queuePaidOrderIssues(ctx context.Context, result Fu
 		} else if !view.Ready {
 			add("return_validation_" + string(view.Reason))
 		}
+	}
+	return issues
+}
+
+func (s *FulfillmentService) loadPreSubmissionCancelByOrder(ctx context.Context, orderID domain.MailOrderID, result *FulfillmentPreSubmissionCancelResult) error {
+	var err error
+	result.Order, err = s.store.GetMailOrder(ctx, orderID)
+	if err != nil {
+		return err
+	}
+	result.Letter, err = s.store.GetLetter(ctx, result.Order.LetterID)
+	if err != nil {
+		return err
+	}
+	result.Artifact, err = s.store.GetRenderedArtifact(ctx, result.Order.ArtifactID)
+	if err != nil {
+		return err
+	}
+	if result.Order.PaidAttemptID != "" {
+		result.Attempt, err = s.store.GetPaymentAttempt(ctx, result.Order.PaidAttemptID)
+		if err != nil {
+			return err
+		}
+		result.AttemptFound = true
+		result.PaymentIntent, err = s.paymentIntentForPaidAttempt(ctx, result.Attempt)
+		if err != nil && !errors.Is(err, storage.ErrNotFound) && !errors.Is(err, storage.ErrConflict) {
+			return err
+		}
+	}
+	if result.PaymentIntent.ID != "" {
+		idempotencyKey := DefaultFulfillmentIdempotencyKey(result.Order.UserID, result.Order.LetterID, result.Order.ArtifactID, result.PaymentIntent.ID)
+		submission, err := s.store.GetFulfillmentSubmissionByIdempotencyKey(ctx, result.Order.UserID, idempotencyKey)
+		if err == nil {
+			result.Submission = submission
+			return nil
+		}
+		if !errors.Is(err, storage.ErrNotFound) {
+			return err
+		}
+	}
+	submission, err := s.store.GetFulfillmentSubmissionByLetter(ctx, result.Order.LetterID)
+	if err == nil {
+		result.Submission = submission
+		return nil
+	}
+	if errors.Is(err, storage.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+func (s *FulfillmentService) loadPreSubmissionCancelBySubmission(ctx context.Context, submissionID domain.FulfillmentSubmissionID, result *FulfillmentPreSubmissionCancelResult) error {
+	var err error
+	result.Submission, err = s.store.GetFulfillmentSubmission(ctx, submissionID)
+	if err != nil {
+		return err
+	}
+	result.Letter, err = s.store.GetLetter(ctx, result.Submission.LetterID)
+	if err != nil {
+		return err
+	}
+	result.Artifact, err = s.store.GetRenderedArtifact(ctx, result.Submission.ArtifactID)
+	if err != nil {
+		return err
+	}
+	result.PaymentIntent, err = s.store.GetPaymentIntent(ctx, result.Submission.PaymentIntentID)
+	if err != nil {
+		return err
+	}
+	result.Order, err = s.store.GetMailOrderByArtifact(ctx, result.Submission.UserID, result.Submission.LetterID, result.Submission.ArtifactID)
+	if err != nil {
+		return err
+	}
+	if result.Order.PaidAttemptID != "" {
+		result.Attempt, err = s.store.GetPaymentAttempt(ctx, result.Order.PaidAttemptID)
+		if err != nil {
+			return err
+		}
+		result.AttemptFound = true
+	}
+	return nil
+}
+
+func preSubmissionCancelIssues(result FulfillmentPreSubmissionCancelResult) []string {
+	var issues []string
+	add := func(issue string) {
+		for _, existing := range issues {
+			if existing == issue {
+				return
+			}
+		}
+		issues = append(issues, issue)
+	}
+	if result.Order.ID == "" {
+		add("mail_order_missing")
+	} else if result.Order.Status != domain.MailOrderPaid {
+		add("mail_order_not_paid")
+	}
+	if result.Letter.ID == "" {
+		add("letter_missing")
+	}
+	if result.Artifact.ID == "" {
+		add("rendered_artifact_missing")
+	}
+	if !result.AttemptFound {
+		add("payment_attempt_missing")
+	} else if result.Attempt.Status != domain.PaymentAttemptPaid {
+		add("payment_attempt_not_paid")
+	}
+	if result.PaymentIntent.ID == "" {
+		add("payment_intent_missing")
+	} else if !result.PaymentIntent.Status.Paid() {
+		add("payment_intent_not_paid")
+	}
+	if result.Submission.ID == "" {
+		add("fulfillment_submission_missing")
+		return issues
+	}
+	if result.Order.ID != "" {
+		if result.Submission.UserID != result.Order.UserID || result.Submission.LetterID != result.Order.LetterID || result.Submission.ArtifactID != result.Order.ArtifactID {
+			add("fulfillment_submission_order_mismatch")
+		}
+	}
+	if result.PaymentIntent.ID != "" && result.Submission.PaymentIntentID != result.PaymentIntent.ID {
+		add("fulfillment_submission_payment_mismatch")
+	}
+	if result.Submission.ProviderSubmissionID != "" {
+		add("fulfillment_provider_submission_present")
+	}
+	switch result.Submission.Status {
+	case domain.FulfillmentStatusPending:
+	case domain.FulfillmentStatusCancelled:
+		if result.Submission.ProviderSubmissionID == "" && result.Submission.FailureCode == FulfillmentFailureSupportPreSubmissionCancelled {
+			return issues
+		}
+		add("fulfillment_submission_already_cancelled")
+	case domain.FulfillmentStatusSubmissionUnknown:
+		add("fulfillment_submission_unknown_requires_reconciliation")
+	case domain.FulfillmentStatusSubmitted:
+		add("fulfillment_submission_already_submitted")
+	case domain.FulfillmentStatusAccepted:
+		add("fulfillment_submission_already_accepted")
+	case domain.FulfillmentStatusMailed:
+		add("fulfillment_submission_already_mailed")
+	case domain.FulfillmentStatusFailed:
+		add("fulfillment_submission_failed")
+	case domain.FulfillmentStatusRetryExhausted:
+		add("fulfillment_submission_retry_exhausted")
+	default:
+		add("fulfillment_submission_not_pending")
+	}
+	if result.Submission.LeaseOwner != "" {
+		add("fulfillment_submission_leased")
 	}
 	return issues
 }

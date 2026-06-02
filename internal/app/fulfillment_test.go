@@ -210,6 +210,191 @@ func TestFulfillmentServiceQueuePaidOrderBlocksMismatchedActiveSubmission(t *tes
 	}
 }
 
+func TestFulfillmentServiceCancelBeforeProviderSubmissionReportsMissingSubmission(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createPaidOrderFulfillmentFixture(t, store, "fake")
+	service := NewFulfillmentService(store, NewFakeFulfillmentProvider())
+
+	dryRun, err := service.CancelBeforeProviderSubmission(ctx, FulfillmentPreSubmissionCancelRequest{
+		OrderID: fixture.order.ID,
+		DryRun:  true,
+	})
+	if err != nil {
+		t.Fatalf("dry-run cancel before submission: %v", err)
+	}
+	if dryRun.Ready() || !containsString(dryRun.Issues, "fulfillment_submission_missing") {
+		t.Fatalf("dry-run = %#v, want missing submission issue", dryRun)
+	}
+
+	applied, err := service.CancelBeforeProviderSubmission(ctx, FulfillmentPreSubmissionCancelRequest{OrderID: fixture.order.ID})
+	if !errors.Is(err, ErrFulfillmentPreSubmissionCancelBlocked) {
+		t.Fatalf("apply error = %v, want ErrFulfillmentPreSubmissionCancelBlocked", err)
+	}
+	if applied.Applied || !containsString(applied.Issues, "fulfillment_submission_missing") {
+		t.Fatalf("applied = %#v, want blocked missing submission", applied)
+	}
+}
+
+func TestFulfillmentServiceCancelBeforeProviderSubmissionCancelsPendingSubmission(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createPaidOrderFulfillmentFixture(t, store, "fake")
+	service := NewFulfillmentService(store, NewFakeFulfillmentProvider()).
+		WithAddressValidationService(NewAddressValidationService(store, nil))
+	queued, err := service.QueuePaidOrder(ctx, FulfillmentQueuePaidOrderRequest{OrderID: fixture.order.ID})
+	if err != nil {
+		t.Fatalf("queue paid order: %v", err)
+	}
+
+	dryRun, err := service.CancelBeforeProviderSubmission(ctx, FulfillmentPreSubmissionCancelRequest{
+		SubmissionID: queued.Submission.ID,
+		DryRun:       true,
+	})
+	if err != nil {
+		t.Fatalf("dry-run cancel before submission: %v", err)
+	}
+	if !dryRun.Ready() || dryRun.Applied || dryRun.AlreadyCancelled {
+		t.Fatalf("dry-run = %#v, want ready without mutation", dryRun)
+	}
+
+	applied, err := service.CancelBeforeProviderSubmission(ctx, FulfillmentPreSubmissionCancelRequest{SubmissionID: queued.Submission.ID})
+	if err != nil {
+		t.Fatalf("apply cancel before submission: %v", err)
+	}
+	if !applied.Applied || applied.Submission.Status != domain.FulfillmentStatusCancelled ||
+		applied.Submission.FailureCode != FulfillmentFailureSupportPreSubmissionCancelled ||
+		applied.Submission.ProviderSubmissionID != "" {
+		t.Fatalf("applied = %#v, want cancelled without provider id", applied)
+	}
+	letter, err := store.GetLetter(ctx, fixture.letter.ID)
+	if err != nil {
+		t.Fatalf("get letter: %v", err)
+	}
+	if letter.State != domain.StateCancelled {
+		t.Fatalf("letter state = %s, want cancelled", letter.State)
+	}
+	events, err := store.ListMailEvents(ctx, fixture.letter.ID)
+	if err != nil {
+		t.Fatalf("list mail events: %v", err)
+	}
+	if len(events) < 2 || events[len(events)-1].ToState != domain.StateCancelled {
+		t.Fatalf("mail events = %#v, want cancellation event", events)
+	}
+}
+
+func TestFulfillmentServiceCancelBeforeProviderSubmissionRefusesLeasedSubmission(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createPaidOrderFulfillmentFixture(t, store, "fake")
+	service := NewFulfillmentService(store, NewFakeFulfillmentProvider()).
+		WithAddressValidationService(NewAddressValidationService(store, nil))
+	queued, err := service.QueuePaidOrder(ctx, FulfillmentQueuePaidOrderRequest{OrderID: fixture.order.ID})
+	if err != nil {
+		t.Fatalf("queue paid order: %v", err)
+	}
+	if _, err := store.ClaimFulfillmentSubmissions(ctx, []domain.FulfillmentSubmissionStatus{domain.FulfillmentStatusPending}, "worker-one", time.Minute, 1); err != nil {
+		t.Fatalf("claim submission: %v", err)
+	}
+
+	result, err := service.CancelBeforeProviderSubmission(ctx, FulfillmentPreSubmissionCancelRequest{SubmissionID: queued.Submission.ID})
+	if !errors.Is(err, ErrFulfillmentPreSubmissionCancelBlocked) {
+		t.Fatalf("apply error = %v, want ErrFulfillmentPreSubmissionCancelBlocked", err)
+	}
+	if result.Applied || !containsString(result.Issues, "fulfillment_submission_leased") {
+		t.Fatalf("result = %#v, want leased issue", result)
+	}
+	got, err := store.GetFulfillmentSubmission(ctx, queued.Submission.ID)
+	if err != nil {
+		t.Fatalf("get submission: %v", err)
+	}
+	if got.Status != domain.FulfillmentStatusPending || got.LeaseOwner == "" {
+		t.Fatalf("leased submission mutated = %#v", got)
+	}
+}
+
+func TestFulfillmentServiceCancelBeforeProviderSubmissionRefusesSubmittedProviderRow(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createPaidOrderFulfillmentFixture(t, store, "fake")
+	service := NewFulfillmentService(store, NewFakeFulfillmentProvider()).
+		WithAddressValidationService(NewAddressValidationService(store, nil))
+	queued, err := service.QueuePaidOrder(ctx, FulfillmentQueuePaidOrderRequest{OrderID: fixture.order.ID})
+	if err != nil {
+		t.Fatalf("queue paid order: %v", err)
+	}
+	if _, err := store.UpdateFulfillmentSubmissionStatus(ctx, queued.Submission.ID, domain.FulfillmentStatusSubmitted, "ltr_existing_provider", "", ""); err != nil {
+		t.Fatalf("mark submitted: %v", err)
+	}
+
+	result, err := service.CancelBeforeProviderSubmission(ctx, FulfillmentPreSubmissionCancelRequest{OrderID: fixture.order.ID})
+	if !errors.Is(err, ErrFulfillmentPreSubmissionCancelBlocked) {
+		t.Fatalf("apply error = %v, want ErrFulfillmentPreSubmissionCancelBlocked", err)
+	}
+	for _, issue := range []string{"fulfillment_provider_submission_present", "fulfillment_submission_already_submitted"} {
+		if !containsString(result.Issues, issue) {
+			t.Fatalf("issues = %v, want %s", result.Issues, issue)
+		}
+	}
+}
+
+func TestFulfillmentServiceCancelBeforeProviderSubmissionRefusesUnknownSubmission(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createPaidOrderFulfillmentFixture(t, store, "fake")
+	service := NewFulfillmentService(store, NewFakeFulfillmentProvider()).
+		WithAddressValidationService(NewAddressValidationService(store, nil))
+	queued, err := service.QueuePaidOrder(ctx, FulfillmentQueuePaidOrderRequest{OrderID: fixture.order.ID})
+	if err != nil {
+		t.Fatalf("queue paid order: %v", err)
+	}
+	if _, err := store.UpdateFulfillmentSubmissionStatus(ctx, queued.Submission.ID, domain.FulfillmentStatusSubmissionUnknown, "", "submission_unknown", "provider outcome unknown"); err != nil {
+		t.Fatalf("mark unknown: %v", err)
+	}
+
+	result, err := service.CancelBeforeProviderSubmission(ctx, FulfillmentPreSubmissionCancelRequest{SubmissionID: queued.Submission.ID})
+	if !errors.Is(err, ErrFulfillmentPreSubmissionCancelBlocked) {
+		t.Fatalf("apply error = %v, want ErrFulfillmentPreSubmissionCancelBlocked", err)
+	}
+	if result.Applied || !containsString(result.Issues, "fulfillment_submission_unknown_requires_reconciliation") {
+		t.Fatalf("result = %#v, want unknown reconciliation issue", result)
+	}
+}
+
+func TestFulfillmentServiceCancelBeforeProviderSubmissionDuplicateApplyIsIdempotent(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createPaidOrderFulfillmentFixture(t, store, "fake")
+	service := NewFulfillmentService(store, NewFakeFulfillmentProvider()).
+		WithAddressValidationService(NewAddressValidationService(store, nil))
+	queued, err := service.QueuePaidOrder(ctx, FulfillmentQueuePaidOrderRequest{OrderID: fixture.order.ID})
+	if err != nil {
+		t.Fatalf("queue paid order: %v", err)
+	}
+	first, err := service.CancelBeforeProviderSubmission(ctx, FulfillmentPreSubmissionCancelRequest{SubmissionID: queued.Submission.ID})
+	if err != nil {
+		t.Fatalf("first cancel before submission: %v", err)
+	}
+	events, err := store.ListMailEvents(ctx, fixture.letter.ID)
+	if err != nil {
+		t.Fatalf("list mail events after first apply: %v", err)
+	}
+	second, err := service.CancelBeforeProviderSubmission(ctx, FulfillmentPreSubmissionCancelRequest{OrderID: fixture.order.ID})
+	if err != nil {
+		t.Fatalf("second cancel before submission: %v", err)
+	}
+	eventsAgain, err := store.ListMailEvents(ctx, fixture.letter.ID)
+	if err != nil {
+		t.Fatalf("list mail events after second apply: %v", err)
+	}
+	if !first.Applied || second.Applied || !second.AlreadyCancelled || !second.Ready() {
+		t.Fatalf("first = %#v second = %#v, want idempotent already-cancelled second result", first, second)
+	}
+	if len(eventsAgain) != len(events) {
+		t.Fatalf("duplicate apply added events: before %d after %d", len(events), len(eventsAgain))
+	}
+}
+
 func TestFulfillmentServiceRequiresApprovedRecipientAddressBeforeQueue(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
