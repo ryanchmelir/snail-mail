@@ -74,7 +74,7 @@ When Stripe Checkout is created from that first-party link, the hosted submit
 area includes the exact preview link:
 
 ```text
-Preview the exact PDF before paying: open preview
+Letter Preview: open preview
 ```
 
 Raw Stripe Checkout URLs remain fallback transport detail only, and the TUI

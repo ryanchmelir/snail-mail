@@ -126,7 +126,7 @@ func TestStripeCheckoutProviderAddsPreviewCustomText(t *testing.T) {
 		if err := r.ParseForm(); err != nil {
 			t.Fatalf("parse form: %v", err)
 		}
-		assertFormValue(t, r, "custom_text[submit][message]", "Preview the exact PDF before paying: [open preview](https://stamps.sh/pay/token/preview)")
+		assertFormValue(t, r, "custom_text[submit][message]", "Letter Preview: [open preview](https://stamps.sh/pay/token/preview)")
 		assertFormValue(t, r, "success_url", "https://stamps.sh/pay/token/success")
 		assertFormValue(t, r, "cancel_url", "https://stamps.sh/pay/token/cancel")
 		w.Header().Set("Content-Type", "application/json")

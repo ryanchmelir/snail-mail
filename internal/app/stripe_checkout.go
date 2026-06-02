@@ -200,7 +200,7 @@ func setStripeCheckoutPreviewText(form url.Values, previewURL string) {
 	if previewURL == "" {
 		return
 	}
-	form.Set("custom_text[submit][message]", "Preview the exact PDF before paying: [open preview]("+previewURL+")")
+	form.Set("custom_text[submit][message]", "Letter Preview: [open preview]("+previewURL+")")
 }
 
 func setStripeFormIfNotEmpty(form url.Values, key, value string) {

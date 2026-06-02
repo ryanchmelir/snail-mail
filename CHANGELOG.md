@@ -65,13 +65,17 @@
 ### Changed
 
 - Added the first-party `/pay/{token}/preview` URL to Stripe Checkout
-  `custom_text.submit.message` so the exact-PDF preview affordance lives in
-  hosted Checkout, and removed the duplicate exact PDF preview link plus
+  `custom_text.submit.message` as `Letter Preview: [open preview](...)` so the
+  preview affordance lives in hosted Checkout, and removed the duplicate TUI
+  preview link plus
   mailing-window hint from the TUI payment screen.
 - Added `docs/stripe-checkout-preview-link-proof-plan-2026-06-02.md` for the
   post-deploy proof that the user can review order facts in the TUI, open
-  Stripe Checkout, preview the exact PDF in a new tab, return to Checkout, pay,
-  and still converge first-party payment state.
+  Stripe Checkout, open the Letter Preview link in a new tab, return to
+  Checkout, pay, and still converge first-party payment state.
+- Added `docs/staging-stripe-checkout-preview-link-proof-blocked-2026-06-02.md`
+  noting that staging was still on release `v36`, so the `Letter Preview`
+  proof must wait for a deployment of the copy-fix commit.
 
 ## 2026-06-01
 

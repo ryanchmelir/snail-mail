@@ -3,8 +3,8 @@
 Status: ready for the next staging deployment. Do not treat this plan as
 staging evidence until the implementation commit has actually been deployed.
 
-This proof verifies the intended customer flow after the exact PDF preview link
-moves from the TUI payment screen into Stripe Checkout custom text.
+This proof verifies the intended customer flow after the preview link moves
+from the TUI payment screen into Stripe Checkout custom text.
 
 ## Guardrails
 
@@ -23,7 +23,8 @@ moves from the TUI payment screen into Stripe Checkout custom text.
 
 ## Required Flow
 
-1. Open the staging SSH/TUI path and create a fresh synthetic letter.
+1. Open the staging SSH/TUI path and create a fresh synthetic letter with a
+   body long enough to produce a 2+ page PDF.
 2. Verify the TUI Review screen gives lightweight order facts only:
    sender/recipient summary, page count, price, and mail reference.
 3. Create the hosted payment from the TUI.
@@ -36,7 +37,7 @@ moves from the TUI payment screen into Stripe Checkout custom text.
 7. Open the first-party payment link and follow the redirect to Stripe
    Checkout.
 8. Verify Stripe Checkout shows:
-   `Preview the exact PDF before paying: open preview`
+   `Letter Preview: open preview`
 9. Click the `open preview` link in Stripe Checkout.
 10. Verify the preview opens in a new browser tab with `target="_blank"` /
     `rel="noopener"` behavior.
@@ -63,7 +64,7 @@ moves from the TUI payment screen into Stripe Checkout custom text.
 - Source commit under test.
 - Redacted TUI Review screenshot or transcript showing order facts.
 - Redacted TUI payment screenshot or transcript showing the first-party payment
-  link and absence of the exact PDF preview link.
+  link and absence of the TUI preview link.
 - Redacted Stripe Checkout screenshot showing the preview copy/link.
 - Redacted browser automation result showing the preview opened in a new tab.
 - Redacted preview header/hash/byte-count comparison.
