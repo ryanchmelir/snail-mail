@@ -1481,6 +1481,26 @@ Slice P20: staging deploy/update for main commit 045d7b1.
   no fulfillment enablement was changed, no live Lob sends were enabled, no
   worker loop was started, and no backfill `--apply` was run.
 
+Slice P21: production observability and owner-access proof.
+
+- Preserved `docs/production-observability-owner-access-proof-2026-06-02.md`.
+- Added `deploy/fly/production-log-shipper/fly.toml` as the concrete Fly Log
+  Shipper config proposal for `snailmail-production-log-shipper`, scoped to
+  `logs.snailmail-production.>` with no public service exposure.
+- Recorded non-invasive DNS/mail-routing evidence for `stamps.sh`; Porkbun MX
+  forwarding exists, but `support@stamps.sh` receipt/reply and owner/backup
+  access remain unverified until the owner performs the external email proof.
+- Converted the Launch Operations owner-access checklist into a redacted
+  access matrix for Fly, Fly Managed Postgres, Stripe, Lob, DNS, GitHub,
+  central logs, uptime checks, support inbox/tool, and incident channel.
+- Proposed Better Stack Logs plus Better Stack Uptime as the smallest
+  owner-operable observability path, with exact monitor definitions for HTTPS
+  `/healthz`, public web, and SSH TCP `23234`.
+- No production resources were created, no DNS was changed, no production or
+  provider secrets were changed, no central log app or uptime monitor was
+  created, no fulfillment enablement was changed, no live Lob sends were
+  enabled, and no worker loop was started.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
