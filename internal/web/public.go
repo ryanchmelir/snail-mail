@@ -109,7 +109,7 @@ var publicPages = map[string]page{
 					},
 					{
 						Question: "Can I send a batch of letters?",
-						Answer:   "No. The launch product is for careful one-off letters, not campaigns or mail operations.",
+						Answer:   "No. stamps.sh is for careful one-off letters, not campaigns.",
 					},
 					{
 						Question: "Where do card details go?",
@@ -182,7 +182,7 @@ var publicPages = map[string]page{
 			{
 				Heading: "Logs",
 				Paragraphs: []string{
-					"Logs may include timestamps, status names, page visits, and short mail references. Logs should not include letter bodies, full postal addresses, payment links, or card details.",
+					"Logs may include timestamps, page visits, short mail references, and basic status updates. Logs should not include letter bodies, full postal addresses, payment links, or card details.",
 				},
 			},
 			{

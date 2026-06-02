@@ -92,11 +92,21 @@ func TestPublicPagesDoNotExposePrivateOperationalData(t *testing.T) {
 			"provider_submission_id",
 			"raw Stripe URLs",
 			"123 Main St",
+			"staging",
+			"proof",
+			"pre-launch",
+			"proof-mode",
+			"sandbox",
+			"fake",
 			"Launch pricing is still pending",
+			"launch product",
+			"pending",
 			"service margin",
 			"USPS-compatible fulfillment",
 			"Draft terms",
+			"owner",
 			"legal review",
+			"provider",
 		} {
 			if strings.Contains(body, forbidden) {
 				t.Fatalf("%s body exposed forbidden value %q", path, forbidden)
