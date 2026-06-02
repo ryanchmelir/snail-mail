@@ -385,17 +385,22 @@ Launch Operations / Trust checklist. The production proof must not skip these
 operational gates:
 
 - A support inbox exists and an owner/operator is assigned for the proof window.
+- `support@stamps.sh` receipt and owner access are verified by external test
+  email and reply, not just DNS/MX records.
 - Public support/FAQ/privacy/terms copy has been checked for production launch
   truth, support readiness, and legal/policy fit.
 - If fulfillment is fake, disabled, or live mail is not approved for a private
   proof, that caveat belongs in the proof invitation and operator runbook.
   Public marketing pages describe the production product and should not carry
   staging-only proof-mode disclaimers.
+- Launch-day support first-response templates and operator checklist are
+  accepted by the owner.
 - Support can inspect redacted order/payment/artifact/fulfillment state without
   recording letter bodies, full addresses, checkout tokens, invite codes, raw
   provider IDs, or raw provider URLs in shared notes.
-- Owner dashboard access is verified for the proof mode before checkout proof,
-  and for live Stripe/Lob/log/uptime surfaces before public launch.
+- Owner dashboard access is verified for Fly, Stripe, Lob, DNS, GitHub, central
+  logs, uptime checks, support inbox/tool, and incident channel before public
+  launch. Proof mode may verify only the subset it actually uses.
 
 ## Cost Estimate
 

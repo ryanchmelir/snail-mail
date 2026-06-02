@@ -758,7 +758,7 @@ operations work:
 
 ### Launch Operations / Trust Checklist
 
-Status as of 2026-06-01: not launch-approved. This is the operating layer needed
+Status as of 2026-06-02: not launch-approved. This is the operating layer needed
 behind the production promise that paid letters are prepared, printed, and
 mailed. It is not legal advice and not live-send approval.
 
@@ -776,6 +776,10 @@ Production support channel:
   named support owner before traffic opens.
 - If the owner chooses a helpdesk instead of a bare inbox, it must still receive
   mail sent to `support@stamps.sh`.
+- Non-invasive DNS check on 2026-06-02: `stamps.sh` has MX records pointing to
+  Porkbun forwarding hosts and an SPF record that includes Porkbun. This
+  confirms domain-level mail routing exists; it does not prove the
+  `support@stamps.sh` mailbox exists, receives mail, or has owner access.
 
 First response template:
 
@@ -799,6 +803,12 @@ If we need a specific redacted detail, we will ask for that exact detail.
 
 Support intake checklist:
 
+- [x] Domain-level mail routing checked for `stamps.sh`.
+- [ ] Owner confirms `support@stamps.sh` mailbox or forwarding rule exists.
+- [ ] Owner sends an external test email to `support@stamps.sh`, receives it in
+  the support tool/inbox, and replies from the approved support identity.
+- [ ] Owner backup access is verified without sharing mailbox credentials in
+  docs or chat.
 - [ ] Autoresponder or first human response uses the template above.
 - [ ] Support owner can receive, reply, label, and close tickets from
   `support@stamps.sh`.
@@ -975,6 +985,126 @@ Abuse or prohibited-mail report:
 5. For credible threats, illegal content, harassment, fraud, or provider/legal
    requests, escalate to owner/legal review.
 
+#### Launch-Day Operator Checklist
+
+Use this as the short decision sheet during launch. Every response starts from
+the support-safe intake fields and follows the redaction rules above.
+
+- Paid not queued: verify paid order, paid attempt, artifact match, recipient
+  validation, return-address validation, fulfillment pause/kill-switch state,
+  and whether a fulfillment submission exists. Queue only through the approved
+  operator path; otherwise hold for owner review and apply refund/blocked-mail
+  policy.
+- Queued/submitted/accepted: verify local submission status, timestamps, webhook
+  events, and Lob dashboard/API state. Reply with the high-level state only:
+  queued, submitted to print/mail provider, accepted, or mailed.
+- Lob rejected/unknown: inspect local submission detail and Lob state before
+  retry. For `submission_unknown`, do not retry until reconciliation proves no
+  provider mailpiece exists. Apply failed/blocked-mail policy for rejected
+  submissions.
+- Duplicate/failed payment: inspect Stripe and local payment state. For failed,
+  canceled, or expired payment, direct the user to retry/continue payment when
+  available. For duplicate successful charges, refund the duplicate in Stripe
+  only under owner-approved policy.
+- Cancel/refund before submission: verify no provider submission exists and no
+  worker has claimed the order. Hold/stop queueing through approved tooling,
+  then apply cancellation/refund policy.
+- Cancel/refund after submission: inspect Lob immediately. Attempt provider
+  cancellation only if the current provider state supports it. Treat
+  cancellation as best-effort and decide refund separately.
+- Address blocked: identify the category without asking for the full address:
+  missing field, suggested correction, undeliverable, provider unavailable,
+  stale validation, or selected-address mismatch. Explain the next terminal
+  action and do not manually override gates without owner approval.
+- Deletion/data request: acknowledge, collect support-safe identifiers only,
+  and route to the owner/legal-approved retention/deletion process. Do not
+  promise immediate or complete deletion.
+- Abuse/report: preserve the report without copying private content into shared
+  channels, hold active unpaid or unsubmitted paid mail when approved tooling
+  exists, and escalate credible threats, illegal content, harassment, fraud, or
+  provider/legal requests to owner/legal review.
+
+#### First-Response Templates By Case
+
+All templates must omit letter body, full addresses, checkout URLs, invite
+codes, raw provider IDs/URLs, card/bank data, and secrets.
+
+Paid not queued:
+
+```text
+Thanks for the note. I found the payment state and am checking why the letter
+has not entered the mailing queue yet. I do not need the letter body or full
+addresses. I will reply with the mailing-queue status or the next support action.
+```
+
+Queued/submitted/accepted:
+
+```text
+Thanks. The letter is in the mailing workflow. Current status: <queued,
+submitted to the print/mail provider, accepted, or mailed>. I am keeping the
+reply high level so private mail details stay out of email.
+```
+
+Lob rejected/unknown:
+
+```text
+Thanks. The print/mail provider state needs review before we retry or make any
+refund decision. I am reconciling the provider status now and will follow up
+with either the next mailing action or the support decision.
+```
+
+Duplicate or failed payment:
+
+```text
+Thanks. Please do not send card numbers, bank details, or payment links. I am
+checking the payment status using the mail reference and approximate payment
+time. If there is a duplicate successful charge, we will review it under the
+refund policy.
+```
+
+Cancel/refund before provider submission:
+
+```text
+Thanks. I am checking whether the letter has already been submitted to the
+print/mail provider. If it has not been submitted, we will try to stop it and
+then review any refund under the cancellation policy.
+```
+
+Cancel/refund after provider submission:
+
+```text
+Thanks. The letter may already be with the print/mail provider, so cancellation
+is best-effort and may not be possible. I am checking the provider state now.
+Refund eligibility is reviewed separately from whether cancellation succeeds.
+```
+
+Address blocked:
+
+```text
+Thanks. Please do not send the full address by email. Send only the visible
+terminal status and a redacted description. I will check whether this is an
+address correction, undeliverable-address, provider-unavailable, or stale-check
+case and reply with the next terminal action.
+```
+
+Deletion/data request:
+
+```text
+Thanks. I can route this as a data request. Please send only the mail reference
+or account-identifying detail we ask for, not letter contents or full addresses.
+Some records may need to be retained for payment, mailing, abuse-prevention,
+dispute, or legal reasons.
+```
+
+Abuse/report:
+
+```text
+Thanks for reporting this. Please avoid forwarding private letter content unless
+we ask for a specific redacted detail. We will review the report under the
+abuse/high-risk-mail policy and take action when needed to protect users,
+recipients, providers, or the service.
+```
+
 #### Owner-Reviewable Policy Drafts
 
 Refunds:
@@ -1045,30 +1175,98 @@ Launch owner access must be verified, with MFA where available, before public
 launch. Do not paste secret values or raw customer/provider identifiers into
 the verification record.
 
-- [ ] Fly production app: app overview, Machines, releases, deployment history,
-  process groups, app logs, secrets by name, IPs, certificates, and scale
-  controls.
-- [ ] Fly Managed Postgres: production cluster overview, backup creation,
-  backup listing, restore controls, connection controls, and billing/capacity
-  view.
-- [ ] Stripe test and live modes: Payments, Checkout Sessions, webhook
+Access verification status as of 2026-06-02: not confirmed by this repo run.
+Each item needs an owner, backup owner, MFA/access check, and a redacted
+verification note before public launch.
+
+- [ ] Fly production app: look at app overview, Machines, releases, deployment
+  history, process groups, app logs, secrets by name, IPs, certificates, and
+  scale controls. Use for deploy/rollback, process health, SSH/HTTPS routing,
+  and emergency scale-down.
+- [ ] Fly Managed Postgres: look at production cluster overview, backup
+  creation, backup listing, restore controls, connection controls, and
+  billing/capacity view. Use for backup/restore evidence and database incident
+  triage without ad hoc customer-data queries.
+- [ ] Stripe test and live modes: look at Payments, Checkout Sessions, webhook
   endpoints/events, refunds, disputes, branding, payment method settings,
-  customer emails when available, and account/billing settings.
-- [ ] Lob test and live modes: Letters, Address Verification logs, webhook
-  endpoints/events, billing, postage/account settings, API mode separation, and
-  provider status.
-- [ ] DNS registrar for `stamps.sh`: apex, `www`, and `ssh` records,
-  certificate validation records, TTL controls, and rollback access.
-- [ ] GitHub: reviewed release commit, tags, deployment records, rollback
-  reference, and access to the repository/security settings.
-- [ ] Central logs: production API/SSHD/worker logs, agreed retention,
-  redaction sampling, search by time/status/reference, and owner access.
-- [ ] Uptime monitoring: HTTPS `GET /healthz`, public web availability, and SSH
-  TCP `23234` checks with alert routing.
-- [ ] Support inbox/tool: receive/reply, tagging, escalation, abuse/privacy
-  handling, audit trail, and owner backup access.
-- [ ] Incident channel or paging target: payment, fulfillment, provider,
-  availability, abuse, and data-handling incidents have named responders.
+  customer emails when available, and account/billing settings. Use for payment
+  support, duplicate-charge verification, manual refunds, webhook failures, and
+  disputes.
+- [ ] Lob test and live modes: look at Letters, Address Verification logs,
+  webhook endpoints/events, billing, postage/account settings, API mode
+  separation, and provider status. Use for provider acceptance/rejection,
+  address-validation evidence, provider cancellation attempts, postage/billing,
+  and webhook drift.
+- [ ] DNS registrar for `stamps.sh`: look at apex, `www`, and `ssh` records,
+  certificate validation records, TTL controls, mail routing, and rollback
+  access. Use for web/SSH/mail routing incidents.
+- [ ] GitHub: look at reviewed release commit, tags, deployment records,
+  rollback reference, and repository/security settings. Use for release
+  evidence and rollback coordination.
+- [ ] Central logs: look at production API/SSHD/worker logs, agreed retention,
+  redaction sampling, search by time/status/reference, and owner access. Use
+  for payment webhook, fulfillment, availability, and incident evidence.
+- [ ] Uptime monitoring: look at HTTPS `GET /healthz`, public web availability,
+  and SSH TCP `23234` checks with alert routing. Use for availability triage and
+  launch-day alerting.
+- [ ] Support inbox/tool: look at receive/reply, tagging, escalation,
+  abuse/privacy handling, audit trail, and owner backup access. Use for all
+  customer intake and support decision records.
+- [ ] Incident channel or paging target: look at payment, fulfillment, provider,
+  availability, abuse, and data-handling incident responders. Use for escalation
+  and launch-day ownership.
+
+Launch-day ownership map:
+
+- Support owner: owns inbound support, redacted intake, first responses, ticket
+  status, and escalation.
+- Payment owner: owns Stripe dashboard checks, webhook/payment incidents,
+  duplicate-charge verification, refunds, and disputes.
+- Fulfillment owner: owns queue state, Lob dashboard/API checks, provider
+  rejection/unknown reconciliation, cancellation attempts, and kill-switch use.
+- Platform owner: owns Fly, DNS, logs, uptime monitors, deploy rollback, backup
+  posture, and SSH/HTTPS availability.
+- Policy/legal owner: owns refund/cancel exceptions, deletion/data requests,
+  abuse/high-risk-mail decisions, and final Privacy/Terms approval.
+
+#### Missing Support/Admin Surfaces
+
+These are launch blockers or explicit owner-accepted manual-work risks because
+support should not touch the production database manually.
+
+- Support-safe lookup by `mail_...`, approximate timestamp, and visible
+  terminal status. Current admin detail commands require internal order or
+  submission IDs, while customers see `mail_...`.
+- Support-safe order/search view that lists recent orders by redacted reference,
+  payment state, mail state, created/paid timestamps, and issue flags without
+  letter body, full addresses, checkout URLs, or raw provider IDs.
+- Hold/cancel-before-submission command or dashboard action. Support needs a
+  way to stop a paid order before provider submission without editing the DB.
+- Local refund record command or dashboard action. Stripe can process manual
+  refunds, but support needs a redacted local support outcome and eventual
+  order/payment state update without DB edits.
+- Provider cancellation/reconciliation record. After a Lob cancellation attempt
+  or rejected/unknown reconciliation, support needs a local redacted event or
+  note path that does not store raw provider URLs/IDs in shared notes.
+- Data request workflow. There is no complete self-service or operator-safe
+  delete/export/redact path for sent letters, rendered artifacts, address
+  snapshots, support tickets, or order/payment records.
+- Abuse/manual-review hold. There is no support-safe account/order hold queue
+  for abuse, prohibited-mail reports, or legal/provider review.
+- Support-safe address-validation detail. Operators need category-level reason
+  and next action without printing full entered/normalized addresses by default.
+
+Existing useful operator surfaces:
+
+- `snailmail-admin payments orders detail [--order-id ID|--submission-id ID]`
+  for redacted paid order, attempt, artifact, validation, and fulfillment
+  evidence once an internal ID is known.
+- `snailmail-admin fulfillment submissions list/detail/inspect-provider` for
+  fulfillment triage and provider inspection.
+- `snailmail-admin fulfillment unknown list|release-retry|mark-failed` for
+  provider-reconciled `submission_unknown` handling.
+- `snailmail-admin address validations usage` for aggregate validation usage
+  without reading full addresses.
 
 #### Public Web Policy Review
 
@@ -1101,24 +1299,49 @@ policy fit only; it should not add staging or private-proof disclaimers.
   confirm final pricing, whether taxes or pass-through fees can ever apply, and
   that Stripe Checkout line-item copy stays aligned.
 
-#### Go/No-Go Before Public Launch
+#### Go/No-Go Checklists
+
+Private production proof go/no-go:
+
+- [ ] `support@stamps.sh` mailbox receipt and owner access are verified by an
+  external test email and reply.
+- [ ] Owner access is verified for Fly production app, Fly Managed Postgres
+  backups, Stripe test/live dashboard as needed for the proof, DNS, GitHub,
+  support inbox, and incident channel.
+- [ ] The proof invitation and runbook disclose any proof-mode limits to the
+  invited tester without changing public product copy.
+- [ ] Support-safe `mail_...` lookup exists, or an owner-only fallback is
+  documented and tested without exposing private content in shared notes.
+- [ ] Support owner, payment owner, fulfillment owner, platform owner, and
+  policy/legal escalation owner are named for the proof window.
+- [ ] Redaction rules are accepted and every proof note uses only allowed
+  evidence.
+- [ ] Stripe payment issue path, duplicate-charge path, and manual refund path
+  are known to the payment owner.
+- [ ] Fulfillment pause/kill switch, provider inspection, and
+  `submission_unknown` recovery path are known to the fulfillment owner.
+
+Public launch go/no-go:
 
 - [ ] `support@stamps.sh` is live, monitored, and has owner backup access.
-- [ ] Support-safe `mail_...` lookup exists or an owner-only fallback is
-  documented and tested without exposing private content in shared notes.
-- [ ] Support playbooks above are accepted by the owner and available during
-  launch.
+- [ ] Support-safe `mail_...` lookup exists or the owner explicitly accepts the
+  documented manual fallback risk for launch.
+- [ ] Launch-day operator checklist and first-response templates above are
+  accepted by the owner and available during launch.
 - [ ] Refund, cancellation, failed/blocked mail, duplicate charge, address
   mistake, deletion, and abuse policies are owner-approved; legal review is
   complete for Privacy/Terms.
-- [ ] Stripe live-mode refunds/disputes/webhooks and Lob live-mode
-  letters/verification/webhooks are owner-accessible.
+- [ ] Stripe live-mode payments, Checkout Sessions, webhooks, refunds,
+  disputes, branding, and payment method settings are owner-accessible.
+- [ ] Lob live-mode letters, Address Verification logs, webhooks, billing,
+  postage/account settings, and provider status are owner-accessible.
 - [ ] Production logs are centrally retained, sampled for redaction, and
   searchable by time/status/reference without copying sensitive data.
 - [ ] HTTPS `/healthz`, public web, and SSH TCP `23234` uptime checks alert the
   owner/operator.
-- [ ] Provider submission pause/kill switch, refund path, and
-  `submission_unknown` recovery path are known to the launch operator.
+- [ ] Provider submission pause/kill switch, refund path,
+  cancel-before-submission path, and `submission_unknown` recovery path are
+  available or explicitly accepted as manual owner-risk.
 - [ ] Public Support/FAQ/Privacy/Terms/Pricing copy is approved for production
   policy fit, not proof-mode caveats.
 
