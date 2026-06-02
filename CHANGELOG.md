@@ -25,6 +25,13 @@
   customer-visible `mail_...` reference, optional receipt email, and
   approximate time, then receive a redacted order/payment/artifact/address
   validation/fulfillment view without manual database access.
+- Added
+  `docs/address-canonical-normalization-v34-staging-proof-2026-06-02.md`,
+  preserving the focused Fly staging v34 proof for the canonical-address
+  normalization fix: structured Lob test-mode recipient/return validation,
+  exact usage deltas, zero duplicate reuse snapshots, redacted support-summary
+  output, and focused app/TUI checkout tests for the no-comma canonical
+  address path.
 - Added support lookup tests for paid, unpaid, expired, submitted, mailed,
   missing-reference, ambiguous-reference, receipt-filter disambiguation, and
   no-result cases, including assertions that letter bodies, full addresses,

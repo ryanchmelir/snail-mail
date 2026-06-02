@@ -1609,6 +1609,28 @@ Slice P25: staging deploy/update for main commit 859e09d.
   token was recorded, no support cancel `--apply` was run, no
   `submit-lob-test` command was run, and no backfill `--apply` was run.
 
+Slice Address-v34-canonical-normalization-proof: staging evidence for the
+canonical address normalization fix.
+
+- Preserved
+  `docs/address-canonical-normalization-v34-staging-proof-2026-06-02.md`.
+- Ran the deployed `snailmail-admin address validations structured-lob-proof
+  --confirm-lob-test-mode` command on Fly staging release `v34`, with
+  `address_provider=lob`, `LOB_API_KEY_MODE=test`, `LOB_API_BASE_URL=unset`,
+  and Postgres storage.
+- Recorded exactly two explicit Lob test-mode validation snapshots: one
+  recipient and one return address. Saved-recipient reuse and return-address
+  review created zero duplicate snapshots.
+- Re-ran redacted `payments orders detail` support-summary output against known
+  staging orders and confirmed safe labels only, including `stale_mismatch`,
+  `missing`, and `standardized_for_mailing`, with a no-address-text leak scan
+  result of `no_address_text_detected`.
+- Ran focused local app/TUI tests covering the no-comma Lob-like canonical
+  address checkout path, unchanged canonical reuse without provider retry, and
+  redacted support-summary labels. No checkout tokens, full addresses, provider
+  payloads, raw provider IDs, secrets, production config, autocomplete, or
+  fulfillment gates were changed.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
