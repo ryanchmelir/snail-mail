@@ -24,12 +24,14 @@ type paymentOrderDetailView struct {
 	PaymentIntent domain.PaymentIntent
 	Submission    domain.FulfillmentSubmission
 
-	RecipientValidation      domain.AddressValidation
-	RecipientValidationFound bool
-	ReturnAddress            domain.ReturnAddress
-	ReturnAddressFound       bool
-	ReturnValidation         domain.AddressValidation
-	ReturnValidationFound    bool
+	RecipientValidation        domain.AddressValidation
+	RecipientValidationFound   bool
+	RecipientValidationSummary app.AddressValidationSupportSummary
+	ReturnAddress              domain.ReturnAddress
+	ReturnAddressFound         bool
+	ReturnValidation           domain.AddressValidation
+	ReturnValidationFound      bool
+	ReturnValidationSummary    app.AddressValidationSupportSummary
 
 	Issues []string
 }
@@ -177,6 +179,38 @@ func loadPaymentOrderDetailView(ctx context.Context, store storage.Store, orderI
 		}
 	} else if !errors.Is(err, storage.ErrNotFound) {
 		return paymentOrderDetailView{}, err
+	}
+
+	validationService := app.NewAddressValidationService(store, nil)
+	view.RecipientValidationSummary, err = validationService.SupportSummaryForValidation(ctx, app.AddressValidationInput{
+		UserID:  view.Order.UserID,
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    view.Letter.ToName,
+		Address: view.Letter.ToAddress,
+		Country: "US",
+	}, view.Order.RecipientAddressValidationID)
+	if err != nil {
+		if !errors.Is(err, storage.ErrNotFound) {
+			return paymentOrderDetailView{}, err
+		}
+		view.RecipientValidationSummary = app.MissingAddressValidationSupportSummary(domain.AddressValidationPurposeRecipient)
+	}
+	if view.ReturnAddressFound {
+		view.ReturnValidationSummary, err = validationService.SupportSummaryForValidation(ctx, app.AddressValidationInput{
+			UserID:  view.Order.UserID,
+			Purpose: domain.AddressValidationPurposeReturn,
+			Name:    view.ReturnAddress.Name,
+			Address: view.ReturnAddress.MailingAddress(),
+			Country: view.ReturnAddress.Country,
+		}, view.ReturnAddress.AddressValidationID)
+		if err != nil {
+			if !errors.Is(err, storage.ErrNotFound) {
+				return paymentOrderDetailView{}, err
+			}
+			view.ReturnValidationSummary = app.MissingAddressValidationSupportSummary(domain.AddressValidationPurposeReturn)
+		}
+	} else {
+		view.ReturnValidationSummary = app.MissingAddressValidationSupportSummary(domain.AddressValidationPurposeReturn)
 	}
 
 	view.Issues = append(view.Issues, paymentOrderPreflightIssues(view)...)
@@ -398,11 +432,13 @@ func writePaymentOrderDetail(w io.Writer, view paymentOrderDetailView) {
 	fmt.Fprintf(w, "recipient_validation_status: %s\n", emptyDash(string(view.RecipientValidation.Status)))
 	fmt.Fprintf(w, "recipient_validation_approved: %t\n", view.RecipientValidationFound && view.RecipientValidation.Approved)
 	fmt.Fprintf(w, "recipient_validation_provider: %s\n", emptyDash(view.RecipientValidation.Provider))
+	writePaymentOrderAddressValidationSummary(w, "recipient", view.RecipientValidationSummary)
 	fmt.Fprintf(w, "return_address_present: %t\n", view.ReturnAddressFound)
 	fmt.Fprintf(w, "return_validation_id: %s\n", emptyDash(string(view.ReturnAddress.AddressValidationID)))
 	fmt.Fprintf(w, "return_validation_status: %s\n", emptyDash(string(view.ReturnValidation.Status)))
 	fmt.Fprintf(w, "return_validation_approved: %t\n", view.ReturnValidationFound && view.ReturnValidation.Approved)
 	fmt.Fprintf(w, "return_validation_provider: %s\n", emptyDash(view.ReturnValidation.Provider))
+	writePaymentOrderAddressValidationSummary(w, "return", view.ReturnValidationSummary)
 	fmt.Fprintf(w, "ready_to_queue_lob_test_submission: %t\n", readyToQueueLobTestSubmission(view))
 	fmt.Fprintf(w, "ready_for_provider_paid_preflight: %t\n", len(view.Issues) == 0)
 	fmt.Fprintf(w, "ready_for_fake_paid_preflight: %t\n", len(view.Issues) == 0 && view.Submission.Provider == app.FulfillmentProviderFake)
@@ -420,6 +456,20 @@ func writePaymentOrderDetail(w io.Writer, view paymentOrderDetailView) {
 		return
 	}
 	fmt.Fprintln(w, "operator_note: not safe for provider paid-letter preflight; resolve issues before any worker command")
+}
+
+func writePaymentOrderAddressValidationSummary(w io.Writer, prefix string, summary app.AddressValidationSupportSummary) {
+	fmt.Fprintf(w, "%s_address_summary_state: %s\n", prefix, emptyDash(string(summary.State)))
+	fmt.Fprintf(w, "%s_address_summary_evidence_category: %s\n", prefix, emptyDash(string(summary.EvidenceCategory)))
+	fmt.Fprintf(w, "%s_address_summary_provider: %s\n", prefix, emptyDash(summary.Provider))
+	fmt.Fprintf(w, "%s_address_summary_provider_mode: %s\n", prefix, emptyDash(summary.ProviderMode))
+	fmt.Fprintf(w, "%s_address_summary_decision: %s\n", prefix, emptyDash(string(summary.DecisionOutcome)))
+	fmt.Fprintf(w, "%s_address_summary_correction_class: %s\n", prefix, emptyDash(string(summary.CorrectionClass)))
+	fmt.Fprintf(w, "%s_address_summary_approval_kind: %s\n", prefix, emptyDash(string(summary.ApprovalKind)))
+	fmt.Fprintf(w, "%s_address_summary_selected_source: %s\n", prefix, emptyDash(string(summary.SelectedAddressSource)))
+	fmt.Fprintf(w, "%s_address_summary_reason: %s\n", prefix, emptyDash(string(summary.Reason)))
+	fmt.Fprintf(w, "%s_address_summary_validation_present: %t\n", prefix, summary.ValidationIDPresent)
+	fmt.Fprintf(w, "%s_address_summary_approval_present: %t\n", prefix, summary.ApprovalIDPresent)
 }
 
 func readyToQueueLobTestSubmission(view paymentOrderDetailView) bool {

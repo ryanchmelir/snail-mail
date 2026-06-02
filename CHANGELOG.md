@@ -4,6 +4,10 @@
 
 ### Added
 
+- Added an app-level redacted address-validation support summary for recipient
+  and return-address state, plus `payments orders detail` output using safe
+  labels, provider name/mode, and evidence category without printing entered or
+  normalized address lines.
 - Added `domain.StructuredAddress` and
   `docs/address-structured-contract.md` so USPS/Lob address validation can use
   structured street/city/state/postal/country fields as the primary app/domain

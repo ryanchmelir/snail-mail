@@ -352,6 +352,14 @@ classify address materiality:
   saved-record enrichment.
 - `none`: no reusable approval exists yet.
 
+Support/operator lookup should use the app-level redacted support summary, not
+raw address fields. The summary may expose safe labels such as `checked`,
+`standardized_for_mailing`, `updated_for_this_letter`, `needs_user_choice`,
+`undeliverable`, `provider_unavailable`, `stale_mismatch`, or `missing`; it may
+include provider name, provider mode, decision outcome, correction class,
+approval kind, selected source, and reason codes. It must not include full
+entered or provider-normalized address lines by default.
+
 ## Checkout And Fulfillment Gates
 
 Checkout may proceed only when:
