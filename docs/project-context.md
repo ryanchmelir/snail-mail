@@ -1461,6 +1461,26 @@ Slice P19: staging deploy/update for main commit 3c2ab23.
   no live Lob sends were enabled, no worker loop was started, and no backfill
   `--apply` was run.
 
+Slice P20: staging deploy/update for main commit 045d7b1.
+
+- Preserved `docs/staging-main-045d7b1-deploy-2026-06-02.md`.
+- Deployed integrated `main` commit `045d7b1` (`Merge finalized TUI address
+  flow`) to `snailmail-staging`, including the finalized Sender/Recipient
+  structured address decision flow and reviewer patch `1c66458` keeping up/down
+  field navigation active during blocked or needs-choice address states.
+- Recorded Fly release version `28`, release ID
+  `3Ao2wbV00g5oQUDOb1wqJ7Zoe`, and image
+  `registry.fly.io/snailmail-staging:deployment-01KT4AET5R0E2KEMNCDC5DBJ3S`.
+- Verified API health `ok`, Fly machine checks for `api` and `sshd`, public
+  SSH TCP `23234` reaching the Go/Wish auth boundary before expected publickey
+  rejection, `payment_read_model=order_attempt`, `address_provider=lob`,
+  `LOB_API_KEY_MODE=test`, `STRIPE_SECRET_KEY_MODE=test`, and fulfillment
+  guardrails disabled.
+- No production resources were created, no DNS was changed, no production
+  secrets or payment settings were changed, no provider secrets were changed,
+  no fulfillment enablement was changed, no live Lob sends were enabled, no
+  worker loop was started, and no backfill `--apply` was run.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
