@@ -598,6 +598,55 @@ func TestSenderStructuredFieldsUseArrowNavigation(t *testing.T) {
 	}
 }
 
+func TestAccountSenderProfileFieldsUseArrowNavigation(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	addressValidation := app.NewAddressValidationService(store, addressvalidation.NewFakeProvider())
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithReturnAddressService(app.NewReturnAddressService(store, addressValidation)),
+	)
+	openAccountMenuSection(t, m, accountSectionSettings)
+	if m.step != stepAccount || m.accountFocus != accountFocusReturnAddress || m.returnField != returnAddressFieldName {
+		t.Fatalf("account sender profile focus = step %v focus %v field %d, want name field", m.step, m.accountFocus, m.returnField)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.returnField != returnAddressFieldName || !strings.Contains(m.returnAddressStatus, "sender name") {
+		t.Fatalf("down from empty account sender name = field %d status %q, want missing-name state", m.returnField, m.returnAddressStatus)
+	}
+	m.returnName.SetValue("QA Sender")
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.returnField != returnAddressFieldAddress {
+		t.Fatalf("down from account sender name = field %d, want street 1", m.returnField)
+	}
+	if status := m.statusText(); !strings.Contains(status, "up/down fields") {
+		t.Fatalf("account sender profile footer should expose arrow field movement: %q", status)
+	}
+
+	updateForTest(t, m, runeKey('q'))
+	if got := m.returnStreet1.Value(); got != "q" {
+		t.Fatalf("printable q in account sender street 1 = %q, want typed text", got)
+	}
+	m.returnStreet1.SetValue("1 Return Way")
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.returnField != returnAddressFieldStreet2 {
+		t.Fatalf("down from account sender street 1 = field %d, want street 2", m.returnField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyUp))
+	if m.returnField != returnAddressFieldAddress {
+		t.Fatalf("up from account sender street 2 = field %d, want street 1", m.returnField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyUp))
+	if m.returnField != returnAddressFieldName {
+		t.Fatalf("up from account sender street 1 = field %d, want name", m.returnField)
+	}
+}
+
 func TestRecipientStructuredFieldsUseArrowNavigation(t *testing.T) {
 	m := newTestModel()
 	m.step = stepTo
