@@ -1636,6 +1636,13 @@ false promises:
   list/detail/inspect-provider checks ran against staging, no attention-state
   fulfillment rows existed, the existing Lob test-mode row was inspectable, and
   live sends/worker loop remained disabled.
+- Support-safe pre-provider cancellation is available through
+  `snailmail-admin fulfillment submissions cancel-before-submission` and
+  documented in `docs/fulfillment-support-cancel-before-submission.md`: it
+  accepts one internal order or submission id, defaults to dry-run, requires
+  `--apply --confirm-pre-provider-cancel`, refuses leased/provider-submitted/
+  accepted/unknown rows, writes a local cancelled fulfillment/letter state with
+  redacted output only, and does not touch worker loop or live-send guards.
 - Lob verification: `cmd/snailmail-admin fulfillment lob verify-test-submit`
   can create a synthetic Lob test-mode letter with a `test_...` key while
   rejecting live keys and avoiding storage/worker queues.

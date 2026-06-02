@@ -46,6 +46,11 @@
   exact-commit checks passed, Lob test-mode verification passed, routed alert
   smoke delivered, admin list/detail/inspect-provider checks ran, and live
   sends remained disabled.
+- Added `snailmail-admin fulfillment submissions cancel-before-submission` and
+  `docs/fulfillment-support-cancel-before-submission.md` so support can dry-run
+  and explicitly apply a pre-provider cancellation for one internal paid
+  order/submission without DB edits, raw provider ids, worker loop changes, or
+  live-send guard changes.
 
 ### Changed
 
