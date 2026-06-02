@@ -60,6 +60,44 @@ func TestRenderTextLetterWrapsAndPaginates(t *testing.T) {
 	}
 }
 
+func TestRenderTextLetterDoesNotIncludeEnvelopeAddressContent(t *testing.T) {
+	letter := domain.NewLetterDraft(
+		"Private Sender",
+		"Private Recipient",
+		domain.NewAddress("123 Private Lane\nArlington, VA 22201"),
+		"Body text only.",
+	)
+
+	artifact := RenderTextLetter(letter, TextOptions{LineWidth: 40, LinesPerPage: 10})
+	text := string(artifact.Content)
+	for _, leaked := range []string{
+		"Private Sender",
+		"Private Recipient",
+		"123 Private Lane",
+		"Arlington",
+		"22201",
+		"From:",
+		"To:",
+		"Address:",
+	} {
+		if strings.Contains(text, leaked) {
+			t.Fatalf("text artifact duplicated envelope content %q: %q", leaked, text)
+		}
+	}
+	if text != "Body text only." {
+		t.Fatalf("text artifact content = %q", text)
+	}
+}
+
+func TestRenderTextLetterNormalizesUnsupportedControlCharacters(t *testing.T) {
+	letter := domain.NewLetterDraft("Ada", "Grace", domain.NewAddress("123 Main St"), "Hello\tthere\x00friend")
+
+	artifact := RenderTextLetter(letter, TextOptions{LineWidth: 80, LinesPerPage: 10})
+	if got := string(artifact.Content); got != "Hello there friend" {
+		t.Fatalf("content = %q", got)
+	}
+}
+
 func TestPreviewLinesTruncates(t *testing.T) {
 	letter := domain.NewLetterDraft("Ada", "Grace", domain.NewAddress("123 Main St"), "one two three four five six")
 	artifact := RenderTextLetter(letter, TextOptions{LineWidth: 8, LinesPerPage: 2})

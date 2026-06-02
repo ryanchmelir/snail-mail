@@ -23,8 +23,10 @@ import (
 )
 
 const (
-	FulfillmentProviderLob = "lob"
-	lobAPIBaseURL          = "https://api.lob.com"
+	FulfillmentProviderLob          = "lob"
+	LobAddressPlacementTopFirstPage = "top_first_page"
+	lobAPIBaseURL                   = "https://api.lob.com"
+	lobAddressPlacement             = LobAddressPlacementTopFirstPage
 )
 
 var ErrLiveFulfillmentDisabled = errors.New("live fulfillment sends disabled")
@@ -144,6 +146,7 @@ func (p *LobFulfillmentProvider) submitLetterRaw(ctx context.Context, request Fu
 	writeLobAddressFields(writer, "to", toAddress)
 	writeLobAddressFields(writer, "from", fromAddress)
 	_ = writer.WriteField("description", "stamps.sh letter")
+	_ = writer.WriteField("address_placement", lobAddressPlacement)
 	_ = writer.WriteField("color", "false")
 	_ = writer.WriteField("double_sided", "false")
 	_ = writer.WriteField("mail_type", "usps_first_class")

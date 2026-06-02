@@ -22,6 +22,8 @@ type LobTestSubmissionVerificationResult struct {
 	LiveSendsAllowed     bool
 	IdempotencyKey       string
 	ProviderSubmissionID string
+	MailpieceRenderer    string
+	AddressPlacement     string
 	RawStatus            string
 	Status               domain.FulfillmentSubmissionStatus
 	RawStatusValidated   bool
@@ -85,6 +87,8 @@ func VerifyLobTestSubmission(ctx context.Context, provider *LobFulfillmentProvid
 		LiveSendsAllowed:     false,
 		IdempotencyKey:       idempotencyKey,
 		ProviderSubmissionID: rawResponse.ID,
+		MailpieceRenderer:    "deterministic_app_pdf",
+		AddressPlacement:     lobAddressPlacement,
 		RawStatus:            rawStatus,
 		Status:               status,
 		RawStatusValidated:   true,
@@ -125,11 +129,12 @@ func lobTestVerificationRequest(now time.Time) FulfillmentRequest {
 	artifact := domain.NewRenderedArtifact(letter, pdf.Format, pdf.ContentHash, pdf.PageCount, pdf.Content, render.PreviewLines(pdf, 6))
 	artifact.ID = artifactID
 	return FulfillmentRequest{
-		LetterID:  letter.ID,
-		UserID:    letter.UserID,
-		FromName:  letter.FromName,
-		ToName:    letter.ToName,
-		ToAddress: letter.ToAddress,
-		Artifact:  artifact,
+		LetterID:    letter.ID,
+		UserID:      letter.UserID,
+		FromName:    letter.FromName,
+		FromAddress: domain.NewAddress("1 Return Way\nNew York, NY 10001"),
+		ToName:      letter.ToName,
+		ToAddress:   letter.ToAddress,
+		Artifact:    artifact,
 	}
 }

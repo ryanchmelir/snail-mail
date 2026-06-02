@@ -31,6 +31,11 @@ future work can resume without reconstructing the whole conversation.
 - Keep business truth outside the TUI. The TUI should call application services;
   payment, rendering, fulfillment, persistence, and lifecycle state should live
   behind tested domain boundaries.
+- Production Lob letters use a deterministic app-generated PDF from
+  `internal/render`, not a hand-authored Lob Dashboard template. The PDF body
+  contains only user letter content; Lob owns the envelope-window recipient
+  address from the Letter API `to` fields, and fulfillment sends the approved
+  sender/return address through the Letter API `from` fields.
 - Use fake providers before real providers so Stripe and Lob integrations can be
   tested without moving money or mail.
 - Treat privacy as table stakes, not the lead marketing angle. The product can

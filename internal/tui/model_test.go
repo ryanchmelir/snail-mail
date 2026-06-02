@@ -3533,6 +3533,19 @@ func TestPreviewScrollsWithinSingleRenderedPage(t *testing.T) {
 	m.height = 24
 	m.step = stepPreview
 	fillCompleteDraft(m)
+	m.body.SetValue(strings.Join([]string{
+		"preview filler 01",
+		"preview filler 02",
+		"preview filler 03",
+		"preview filler 04",
+		"preview filler 05",
+		"preview filler 06",
+		"preview filler 07",
+		"preview filler 08",
+		"preview filler 09",
+		"preview filler 10",
+		"Hello from the terminal.",
+	}, "\n"))
 
 	if got := m.draftPreview().Artifact.PageCount; got != 1 {
 		t.Fatalf("test draft page count = %d, want 1", got)

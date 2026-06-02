@@ -50,6 +50,8 @@ key_mode: test
 live_sends_allowed: false
 response_shape_valid: true
 provider_submission_id: ltr_...
+mailpiece_renderer: deterministic_app_pdf
+address_placement: top_first_page
 raw_status: rendered
 status: accepted
 idempotency_key: lob-test-...
@@ -90,6 +92,8 @@ key_mode: test
 live_sends_allowed: false
 response_shape_valid: true
 provider_submission_id: ltr_...c7f
+mailpiece_renderer: deterministic_app_pdf
+address_placement: top_first_page
 raw_status: processed
 status: submitted
 idempotency_key: lob-test-operator-20260530T032826Z
@@ -112,13 +116,36 @@ existing `LobFulfillmentProvider.SubmitLetter` adapter. The request includes:
 - Basic Auth using the Lob test key
 - `Idempotency-Key`
 - parsed `to[...]` and `from[...]` address fields
+- `address_placement=top_first_page`
 - a `letter.pdf` multipart upload
 - fulfillment metadata for letter, user, rendered artifact, and artifact hash
+
+The synthetic verification request supplies both `FromName` and `FromAddress`
+on the fulfillment request. Runtime-configured return address remains a safety
+fallback for malformed requests, not the normal launch behavior.
 
 The response is accepted only when Lob returns a non-empty letter id and a raw
 status in the explicit verification allowlist. Unknown raw statuses fail the
 command instead of being treated as `submitted` by the normal fulfillment
 fallback mapping.
+
+## Rendered Proof Acceptance
+
+For the launch mailpiece proof, use the redacted Lob test-mode letter id from
+the command output to inspect Lob's rendered preview or downloaded PDF in the
+operator environment. Do not copy full addresses, letter body text, checkout
+URLs, or provider secrets into shared notes.
+
+Record only:
+
+- target commit and command idempotency key;
+- redacted provider id;
+- `mailpiece_renderer: deterministic_app_pdf`;
+- `address_placement: top_first_page`;
+- raw Lob status and page count;
+- whether the top address/window/barcode area is clear of body content;
+- whether the PDF body avoids duplicated recipient address lines;
+- whether typography and pagination are visually acceptable at printed scale.
 
 ## Troubleshooting
 

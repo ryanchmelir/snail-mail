@@ -44,7 +44,7 @@ func RenderTextLetter(letter domain.Letter, opts TextOptions) Artifact {
 
 	lines := letterLines(letter, opts.LineWidth)
 	pages := paginate(lines, opts.LinesPerPage)
-	body := strings.TrimSpace(letter.Body)
+	body := normalizedLetterBody(letter.Body)
 	content := []byte(strings.Join(lines, "\n"))
 
 	return Artifact{
@@ -70,24 +70,12 @@ func normalizeTextOptions(opts TextOptions) TextOptions {
 }
 
 func letterLines(letter domain.Letter, width int) []string {
-	var lines []string
-	if letter.FromName != "" {
-		lines = append(lines, wrapLine("From: "+letter.FromName, width)...)
-	}
-	if letter.ToName != "" {
-		lines = append(lines, wrapLine("To: "+letter.ToName, width)...)
-	}
-	if !letter.ToAddress.Empty() {
-		lines = append(lines, "Address:")
-		for _, line := range letter.ToAddress.Lines() {
-			lines = append(lines, wrapLine(line, width)...)
-		}
-	}
-	if len(lines) > 0 {
-		lines = append(lines, "")
-	}
+	return bodyLines(letter.Body, width)
+}
 
-	body := strings.TrimSpace(letter.Body)
+func bodyLines(body string, width int) []string {
+	var lines []string
+	body = normalizedLetterBody(body)
 	if body == "" {
 		return lines
 	}
@@ -110,6 +98,21 @@ func letterLines(letter domain.Letter, width int) []string {
 		}
 	}
 	return lines
+}
+
+func normalizedLetterBody(body string) string {
+	body = strings.ReplaceAll(body, "\r\n", "\n")
+	body = strings.ReplaceAll(body, "\r", "\n")
+	body = strings.Map(func(r rune) rune {
+		if r == '\n' {
+			return r
+		}
+		if r == '\t' || unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, body)
+	return strings.TrimSpace(body)
 }
 
 func wrapLine(line string, width int) []string {

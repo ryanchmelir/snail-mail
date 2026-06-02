@@ -120,8 +120,11 @@ func TestAdminFulfillmentLobVerifyTestSubmit(t *testing.T) {
 		if got := r.FormValue("to[name]"); got != "Lob Test Recipient" {
 			t.Fatalf("to name = %q", got)
 		}
-		if got := r.FormValue("from[name]"); got != "Snail Mail" {
+		if got := r.FormValue("from[name]"); got != "Snail Mail Verification" {
 			t.Fatalf("from name = %q", got)
+		}
+		if got := r.FormValue("address_placement"); got != "top_first_page" {
+			t.Fatalf("address placement = %q", got)
 		}
 		if got := r.FormValue("metadata[user_id]"); got != "user_lob_verify" {
 			t.Fatalf("metadata user id = %q", got)
@@ -160,6 +163,8 @@ func TestAdminFulfillmentLobVerifyTestSubmit(t *testing.T) {
 		"key_mode: test",
 		"live_sends_allowed: false",
 		"response_shape_valid: true",
+		"mailpiece_renderer: deterministic_app_pdf",
+		"address_placement: top_first_page",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("output = %q, missing %q", text, want)
@@ -955,6 +960,18 @@ func TestAdminFulfillmentSubmitLobTestTargetsOneSubmissionAndRedactsProviderID(t
 		if r.Header.Get("Idempotency-Key") == "" {
 			t.Fatalf("missing idempotency key")
 		}
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Fatalf("parse multipart: %v", err)
+		}
+		if got := r.FormValue("address_placement"); got != "top_first_page" {
+			t.Fatalf("address placement = %q", got)
+		}
+		if got := r.FormValue("from[name]"); got != "Sensitive Sender" {
+			t.Fatalf("from name = %q", got)
+		}
+		if got := r.FormValue("to[name]"); got != "Sensitive Recipient" {
+			t.Fatalf("to name = %q", got)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"id":"ltr_secret_dashboard_123456","status":"rendered"}`))
 	}))
@@ -993,6 +1010,8 @@ func TestAdminFulfillmentSubmitLobTestTargetsOneSubmissionAndRedactsProviderID(t
 		"after_status: accepted",
 		"provider_submission_id_present: true",
 		"provider_submission_id_redacted: ltr_...3456",
+		"mailpiece_renderer: deterministic_app_pdf",
+		"address_placement: top_first_page",
 		"rendered_artifact_id: " + string(fixture.artifact.ID),
 		"rendered_artifact_hash: " + fixture.artifact.ContentHash,
 	} {
