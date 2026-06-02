@@ -1609,6 +1609,32 @@ Slice P25: staging deploy/update for main commit 859e09d.
   token was recorded, no support cancel `--apply` was run, no
   `submit-lob-test` command was run, and no backfill `--apply` was run.
 
+Slice P26: staging deploy/update for main commit 5291e87.
+
+- Preserved `docs/staging-main-5291e87-deploy-2026-06-02.md`.
+- Deployed integrated `main` commit `5291e87` (`Add staging checkout PDF
+  preview proof v34`) to `snailmail-staging`, including the tiny PDF footer
+  brand mark, TUI payment-screen `top gap = mailing window` copy,
+  first-page-only Lob reserve and page 2+ margin renderer tests, Launch Ops
+  access/monitoring gates, and v34 Address/Web proof docs.
+- Recorded Fly release version `35`, release ID
+  `p2xOXzMKKYnx1C1aRBjL4ZDl`, and image
+  `registry.fly.io/snailmail-staging:deployment-01KT51DT18MJQDZJ4JRE7JF4SR`.
+- Verified API health `ok`, public pages `200`, Fly machine checks for `api`
+  and `sshd`, public SSH TCP `23234` reaching the Go/Wish auth boundary before
+  expected publickey rejection, `payment_read_model=order_attempt`,
+  `address_provider=lob`, `LOB_API_KEY_MODE=test`, `STRIPE_SECRET_KEY_MODE=test`,
+  and fulfillment guardrails disabled.
+- Verified `/pay/not-a-real-token/preview` returns `410` with
+  `Cache-Control: no-store`, no-index/no-referrer/nosniff headers, and
+  unavailable/expired copy.
+- No production resources were created, no DNS was changed, no production
+  secrets or payment settings were changed, no provider secrets were changed,
+  no fulfillment enablement was changed, no live Lob sends were enabled, no
+  worker loop was started, no PDF bytes were fetched or recorded, no checkout
+  token was recorded, no support cancel `--apply` was run, no
+  `submit-lob-test` command was run, and no backfill `--apply` was run.
+
 Slice Address-v34-canonical-normalization-proof: staging evidence for the
 canonical address normalization fix.
 
