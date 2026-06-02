@@ -1501,6 +1501,31 @@ Slice P21: production observability and owner-access proof.
   created, no fulfillment enablement was changed, no live Lob sends were
   enabled, and no worker loop was started.
 
+Slice P22: staging deploy/update for main commit 4d23fda.
+
+- Preserved `docs/staging-main-4d23fda-deploy-2026-06-02.md`.
+- Deployed integrated `main` commit `4d23fda` (`Merge TUI v28 launch QA copy
+  polish`) to `snailmail-staging`, including `mail_...` support lookup,
+  address-validation support summaries, pre-provider fulfillment cancellation,
+  final public copy, and TUI v28 polish.
+- Recorded Fly release version `29`, release ID
+  `YgoYklRLL8Xo3f0Bn8LkjOPJ`, and image
+  `registry.fly.io/snailmail-staging:deployment-01KT4CSEWJ4NEKSGF79A31J860`.
+- Verified API health `ok`, public pages `200`, Fly machine checks for `api`
+  and `sshd`, public SSH TCP `23234` reaching the Go/Wish auth boundary before
+  expected publickey rejection, `payment_read_model=order_attempt`,
+  `address_provider=lob`, `LOB_API_KEY_MODE=test`, `STRIPE_SECRET_KEY_MODE=test`,
+  and fulfillment guardrails disabled.
+- Ran the real Postgres store contract at the exact deployed commit against a
+  local Docker Postgres scratch database
+  `snailmail_contract_20260602_4d23fda`, with the database URL redacted. The
+  contract passed. Live staging and production Postgres data were not used.
+- No production resources were created, no DNS was changed, no production
+  secrets or payment settings were changed, no provider secrets were changed,
+  no fulfillment enablement was changed, no live Lob sends were enabled, no
+  worker loop was started, no support cancel `--apply` was run, and no backfill
+  `--apply` was run.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
