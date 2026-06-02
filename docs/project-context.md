@@ -1484,13 +1484,15 @@ false promises:
   fields for sender return address and recipient address instead of primary
   multiline address blobs. The visible fields are name, street 1, optional
   street 2, city, state, and ZIP; country is hidden/defaulted to `US` for the
-  current launch scope. `tab` moves field-to-field, missing required fields keep
-  focus on the exact field, and validation runs only after required fields are
-  present. The TUI still composes these fields into the normal letter-format
-  address string before calling app services; it does not classify provider
-  evidence or bypass the app address decision boundary. The compact labels and
-  input widths are tuned for a default macOS Terminal-sized window so first-send
-  sender/recipient fields remain visible at roughly 80x24.
+  current launch scope. `tab` remains the forward Write progression key, while
+  `up/down` move between single-line Sender/Recipient structured fields as a
+  local field-navigation affordance. Missing required fields keep focus on the
+  exact field, and validation runs only after required fields are present. The
+  TUI still composes these fields into the normal letter-format address string
+  before calling app services; it does not classify provider evidence or bypass
+  the app address decision boundary. The compact labels and input widths are
+  tuned for a default macOS Terminal-sized window so first-send sender/recipient
+  fields remain visible at roughly 80x24.
 - First-send recovery: saving the sender profile from `write / sender` uses the
   visible receipt email field together with sender name and return address, and
   does not run address validation. `tab` from the receipt field calls the app
@@ -1602,12 +1604,15 @@ false promises:
   follows the minimal-keystroke Write flow documented in
   `docs/tui-address-validation-minimal-keystroke-plan.md`: `tab` from Sender
   and Recipient checks or reuses validation and continues when safe, material
-  corrections stay in-place with `enter use suggested`/`e edit`, and Preview
-  shows final selected address state instead of becoming the ordinary validation
-  work screen. Blocked or provider-unavailable Sender/Recipient checks leave the
-  address field focused and editable; retry, when available, uses `ctrl+r` so
-  printable keys keep typing into the field. `o keep original` remains hidden
-  until the app layer exposes an explicit keep-original decision.
+  corrections stay in-place with `enter use suggested` while ordinary typing
+  edits the focused field immediately, and Preview shows final selected address
+  state instead of becoming the ordinary validation work screen. Blocked or
+  provider-unavailable Sender/Recipient checks leave the address field focused
+  and editable; retry, when available, uses `ctrl+r` so printable keys keep
+  typing into the field. TUI reflects app-owned saved-recipient enrichment or
+  safe standardization through `ContactService.AttachApprovedAddressValidation`
+  and does not fall back to mutating saved recipients itself. `o keep original`
+  remains hidden until the app layer exposes an explicit keep-original decision.
 - Checkout/payment navigation: Checkout is not a true top-level tab. Payment is
   contextual to a completed draft, active payment attempt, or relevant Account
   order. Ambient `c checkout` behavior has been removed from the TUI nav and

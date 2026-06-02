@@ -108,21 +108,29 @@ contacts persist across reconnects.
 4. Expect focus to stay on `name` with clear missing-field copy.
 5. Fill the sender name, then press `tab` through street 1, optional street 2,
    city, state, ZIP, and receipt email.
-6. Leave a required field empty and press `tab`.
-7. Expect focus to stay on that exact field. `street 2` is the only optional
+6. Repeat the same field movement with `down`; expect it to move to the next
+   single-line structured field. Press `up`; expect it to move to the previous
+   structured field without leaving Write.
+7. Leave a required field empty and press `tab` or `down`.
+8. Expect focus to stay on that exact field. `street 2` is the only optional
    address field.
-8. Complete the sender return address and press `tab` from receipt email.
-9. Expect the app to check/reuse the return-address validation and continue
-   only when safe.
-10. In `write / recipient`, repeat the same field flow: name, street 1,
+9. Complete the sender return address and press `tab` from receipt email.
+10. Expect the app to check/reuse the return-address validation and continue
+    only when safe.
+11. In `write / recipient`, repeat the same field flow: name, street 1,
     optional street 2, city, state, ZIP.
-11. Press printable shortcut-looking letters such as `a`, `c`, `e`, `l`, `r`,
+12. Use `down` and `up` in recipient structured fields as previous/next field
+    navigation. In the saved-recipient picker, expect `up/down` to keep moving
+    through saved recipients instead.
+13. Press printable shortcut-looking letters such as `a`, `c`, `e`, `l`, `r`,
     or `w` while a structured field is focused.
-12. Expect those letters to type into the field, not trigger navigation.
-13. Press `tab` from ZIP once all required recipient fields are present.
-14. Expect the app to check/reuse recipient validation and continue to the
+14. Expect those letters to type into the field, not trigger navigation.
+15. Press `tab` from ZIP once all required recipient fields are present.
+16. Expect the app to check/reuse recipient validation and continue to the
     letter body only when safe.
-15. In Preview, expect the selected sender/recipient address to render in
+17. In the letter body, expect `up/down` to stay with the multiline editor
+    rather than move Write steps.
+18. In Preview, expect the selected sender/recipient address to render in
     normal letter format:
     street line, optional unit line, then `City, ST ZIP`.
 
@@ -188,15 +196,18 @@ contacts persist across reconnects.
 4. Expect the app to reuse an existing checked saved-recipient address without a
    provider call, or run one address check if no reusable metadata exists.
 5. If a suggested address appears, expect to stay on `write / recipient` with
-   `enter use suggested` and `e edit`; press `enter` only when the suggested
-   address is the intended mailing address.
+   `enter use suggested` and editable fields; press `enter` only when the
+   suggested address is the intended mailing address. To edit instead, type
+   directly in the focused field.
 6. If the address is undeliverable or unavailable, expect to stay on
    `write / recipient` with the relevant structured address field still
    editable. Type a correction immediately; do not expect to press `e` first.
    If retry is available, expect `ctrl+r retry` because printable `r` must
    still type into the address.
-7. Expect the checked address to continue to the letter body, then Preview
-   should show `Address check: address checked`.
+7. Expect the resolved address to continue to the letter body, then Preview
+   should show only final state such as `Address check: address checked`,
+   `Address check: address standardized for mailing`, or
+   `Address check: address updated for this letter`.
 8. Return to Account or the saved-recipient picker.
 9. Expect the saved recipient metadata to show `address check: checked` when the
    approved address still matches the recipient; do not expect a second inline
@@ -273,25 +284,28 @@ contract yet. The required backend contract is:
 12. Expect focus to move to recipient street 1. `tab` moves through street 1,
     optional street 2, city, state, and ZIP; `enter` should not progress the
     flow or insert a newline in these single-line fields.
-13. Press `ctrl+n` in any recipient address field.
-14. Expect focus to stay on the address field. Press `tab`.
-15. For an undeliverable or provider-unavailable result, expect the address
+13. Press `down` and `up` in the structured sender/recipient fields.
+14. Expect them to move to the next or previous single-line field. Press
+    `ctrl+n` in any recipient address field.
+15. Expect focus to stay on the address field. Press `tab`.
+16. For an undeliverable or provider-unavailable result, expect the address
     field to remain editable. Type normally and confirm printable action keys
     like `r`, `e`, and `l` enter text instead of stealing focus. If retry is
     available, use `ctrl+r`.
-16. Go to the letter body and press `enter`.
-17. Expect a newline in the body. Press `ctrl+n`.
-18. Expect to stay in the body. The footer should not advertise `ctrl+s save`
+17. Go to the letter body and press `enter`.
+18. Expect a newline in the body. Press `up/down`; expect normal multiline
+    editor movement, not field/step navigation. Press `ctrl+n`.
+19. Expect to stay in the body. The footer should not advertise `ctrl+s save`
     while draft recovery/resume/discard is not a visible workflow. Press `tab`.
-19. Expect Preview to open after the recipient address has already been checked
+20. Expect Preview to open after the recipient address has already been checked
     or resolved. Preview should not advertise `v check address` or
     `y use address`.
-20. `enter` and `ctrl+n` should not advance to Review.
-21. The footer should show `tab review` only when the letter is complete and
+21. `enter` and `ctrl+n` should not advance to Review.
+22. The footer should show `tab review` only when the letter is complete and
     address checks allow review.
-22. Press `tab` from Preview once review is allowed.
-23. Expect Review to open.
-24. On the payment screen, expect no `enter close` footer action; `esc` should
+23. Press `tab` from Preview once review is allowed.
+24. Expect Review to open.
+25. On the payment screen, expect no `enter close` footer action; `esc` should
     explain where it returns and that changing the letter creates a fresh payment
     link.
 
@@ -314,7 +328,8 @@ contract yet. The required backend contract is:
 9. Press `tab` to move to receipt email, then `tab` again.
 10. Expect Write to check or reuse the return address before leaving Sender.
     A safe result continues to Recipient. A suggested return address stays on
-    `write / sender` with `enter use suggested` and `e edit`.
+    `write / sender` with `enter use suggested` and editable fields. To edit
+    instead, type directly in the focused field.
 11. If the return address is blocked or unavailable, expect to stay on
     `write / sender` with the return-address field still editable. Type a
     correction immediately; do not expect to press `e` first. If retry is

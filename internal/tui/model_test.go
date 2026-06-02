@@ -534,6 +534,144 @@ func TestWriteProgressionUsesTabOnlyForOrdinarySteps(t *testing.T) {
 	}
 }
 
+func TestSenderStructuredFieldsUseArrowNavigation(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	addressValidation := app.NewAddressValidationService(store, addressvalidation.NewFakeProvider())
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithReturnAddressService(app.NewReturnAddressService(store, addressValidation)),
+	)
+	m.next()
+
+	updateForTest(t, m, controlKey(tea.KeyUp))
+	if m.step != stepFrom || m.senderField != senderFieldName {
+		t.Fatalf("up from sender name = step %v field %d, want sender name", m.step, m.senderField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.step != stepFrom || m.senderField != senderFieldName || !strings.Contains(m.returnAddressStatus, "sender name") {
+		t.Fatalf("down from empty sender name = step %v field %d status %q, want missing-name state", m.step, m.senderField, m.returnAddressStatus)
+	}
+	m.fromName.SetValue("Ada Lovelace")
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.senderField != senderFieldReturnAddress {
+		t.Fatalf("down from sender name = field %d, want street 1", m.senderField)
+	}
+	if status := m.statusText(); !strings.Contains(status, "up/down fields") || strings.Contains(status, "ctrl+n") {
+		t.Fatalf("sender structured footer should expose arrows without ctrl+n: %q", status)
+	}
+
+	m.returnStreet1.SetValue("1 Return Way")
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.senderField != senderFieldReturnStreet2 {
+		t.Fatalf("down from sender street 1 = field %d, want street 2", m.senderField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyUp))
+	if m.senderField != senderFieldReturnAddress {
+		t.Fatalf("up from sender street 2 = field %d, want street 1", m.senderField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.senderField != senderFieldReturnCity {
+		t.Fatalf("down from optional sender street 2 = field %d, want city", m.senderField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.senderField != senderFieldReturnCity || !strings.Contains(m.returnAddressStatus, "city") {
+		t.Fatalf("down from empty sender city = field %d status %q, want missing-city state", m.senderField, m.returnAddressStatus)
+	}
+	m.returnCity.SetValue("New York")
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	m.returnState.SetValue("NY")
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	m.returnZip.SetValue("10001")
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.senderField != senderFieldReceipt {
+		t.Fatalf("down from sender ZIP = field %d, want receipt email", m.senderField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyUp))
+	if m.senderField != senderFieldReturnZip {
+		t.Fatalf("up from receipt email = field %d, want ZIP", m.senderField)
+	}
+}
+
+func TestRecipientStructuredFieldsUseArrowNavigation(t *testing.T) {
+	m := newTestModel()
+	m.step = stepTo
+	m.focusRecipientName()
+
+	updateForTest(t, m, controlKey(tea.KeyUp))
+	if m.step != stepTo || m.recipientField != recipientFieldName {
+		t.Fatalf("up from recipient name = step %v field %d, want recipient name", m.step, m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.step != stepTo || m.recipientField != recipientFieldName || !strings.Contains(m.addressStatus, "recipient name") {
+		t.Fatalf("down from empty recipient name = step %v field %d status %q, want missing-name state", m.step, m.recipientField, m.addressStatus)
+	}
+	m.toName.SetValue("Grace Hopper")
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.recipientField != recipientFieldAddress {
+		t.Fatalf("down from recipient name = field %d, want street 1", m.recipientField)
+	}
+	if status := m.statusText(); !strings.Contains(status, "up/down fields") || strings.Contains(status, "ctrl+n") || strings.Contains(status, "shift+tab") {
+		t.Fatalf("recipient structured footer should expose arrows without duplicate progress keys: %q", status)
+	}
+
+	updateForTest(t, m, runeKey('l'))
+	if got := m.recipientStreet1.Value(); got != "l" {
+		t.Fatalf("printable l in recipient street 1 = %q, want typed text", got)
+	}
+	m.recipientStreet1.SetValue("123 Main St")
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.recipientField != recipientFieldStreet2 {
+		t.Fatalf("down from recipient street 1 = field %d, want street 2", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyUp))
+	if m.recipientField != recipientFieldAddress {
+		t.Fatalf("up from recipient street 2 = field %d, want street 1", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.recipientField != recipientFieldCity {
+		t.Fatalf("down from optional recipient street 2 = field %d, want city", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.recipientField != recipientFieldCity || !strings.Contains(m.addressStatus, "city") {
+		t.Fatalf("down from empty recipient city = field %d status %q, want missing-city state", m.recipientField, m.addressStatus)
+	}
+}
+
+func TestArrowsKeepExistingEditorAndListBehavior(t *testing.T) {
+	m := newTestModel()
+	m.step = stepBody
+	m.body.Focus()
+	m.body.SetValue("line one\nline two")
+
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.step != stepBody || strings.Contains(m.statusText(), "up/down fields") {
+		t.Fatalf("down in letter body should stay in body editor, step=%v status=%q", m.step, m.statusText())
+	}
+	updateForTest(t, m, controlKey(tea.KeyUp))
+	if m.step != stepBody {
+		t.Fatalf("up in letter body should stay in body editor, got step %v", m.step)
+	}
+
+	m.accountContacts = []domain.Contact{
+		{ID: "c1", Name: "One", Address: domain.NewAddress("1 Main St\nArlington, VA 22201")},
+		{ID: "c2", Name: "Two", Address: domain.NewAddress("2 Main St\nArlington, VA 22201")},
+	}
+	m.step = stepTo
+	m.recipientField = recipientFieldSaved
+	m.selectedContact = 0
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.selectedContact != 1 || m.recipientField != recipientFieldSaved {
+		t.Fatalf("down in saved-recipient picker should move selection, selected=%d field=%d", m.selectedContact, m.recipientField)
+	}
+}
+
 func TestTabFromPreviewTransitionsToReview(t *testing.T) {
 	m := newTestModel()
 	m.step = stepPreview
@@ -578,8 +716,8 @@ func TestRecipientTabChecksAndContinuesSafeAddress(t *testing.T) {
 	if m.step != stepPreview {
 		t.Fatalf("tab from letter body = %v, want preview", m.step)
 	}
-	if view := m.View(); !strings.Contains(view, "Address check: address checked") || !strings.Contains(view, "tab review") || strings.Contains(view, "v check address") || strings.Contains(view, "y use address") {
-		t.Fatalf("preview should confirm checked address without validation work: %q", view)
+	if view := m.View(); !strings.Contains(view, "Address check: address standardized") || !strings.Contains(view, "for mailing") || !strings.Contains(view, "tab review") || strings.Contains(view, "Suggested address") || strings.Contains(view, "enter use suggested") || strings.Contains(view, "v check address") || strings.Contains(view, "y use address") {
+		t.Fatalf("preview should confirm resolved standardized address without validation work: %q", view)
 	}
 	updateForTest(t, m, controlKey(tea.KeyTab))
 	if m.step != stepReview {
@@ -626,8 +764,23 @@ func TestRecipientTabShowsMaterialCorrectionInPlace(t *testing.T) {
 		t.Fatalf("material correction should stay on recipient address, step=%v field=%d", m.step, m.recipientField)
 	}
 	view := m.View()
-	if !strings.Contains(view, "Address needs a choice.") || !strings.Contains(view, "Suggested address: 123 NEEDS-") || !strings.Contains(view, "CORRECTION ST / ARLINGTON, VA 22201") || !strings.Contains(view, "enter use suggested") || strings.Contains(view, "y use address") || strings.Contains(view, "v check address") {
+	if !strings.Contains(view, "Address needs a choice.") || !strings.Contains(view, "Suggested address: 123 NEEDS-") || !strings.Contains(view, "CORRECTION ST / ARLINGTON, VA 22201") || !strings.Contains(view, "enter use suggested") || strings.Contains(view, "e edit") || strings.Contains(view, "y use address") || strings.Contains(view, "v check address") {
 		t.Fatalf("corrected address view missing in-place decision: %q", view)
+	}
+	updateForTest(t, m, controlKey(tea.KeyUp))
+	if m.recipientField != recipientFieldState {
+		t.Fatalf("up during material decision = field %d, want state", m.recipientField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.recipientField != recipientFieldZip || !m.recipientAddressDecisionActive() {
+		t.Fatalf("down during material decision = field %d active=%v, want ZIP with decision", m.recipientField, m.recipientAddressDecisionActive())
+	}
+	updateForTest(t, m, runeKey('e'))
+	if !strings.Contains(m.recipientZip.Value(), "e") {
+		t.Fatalf("typing e during material decision should edit focused field, ZIP=%q", m.recipientZip.Value())
+	}
+	if m.recipientAddressDecisionActive() || m.recipientValidationKey != "" {
+		t.Fatalf("typing during material decision should clear pending decision, key=%q review=%#v", m.recipientValidationKey, m.recipientValidation)
 	}
 }
 
@@ -704,7 +857,7 @@ func TestUsingSuggestedRecipientAddressCanonicalizesAndContinues(t *testing.T) {
 	}
 
 	updateForTest(t, m, controlKey(tea.KeyTab))
-	if view := m.View(); !strings.Contains(view, "Addr: 123 NEEDS-CORRECTION ST") || !strings.Contains(view, "tab review") {
+	if view := m.View(); !strings.Contains(view, "Addr: 123 NEEDS-CORRECTION ST") || !strings.Contains(view, "Address check: address updated") || !strings.Contains(view, "this letter") || !strings.Contains(view, "tab review") || strings.Contains(view, "Suggested address") || strings.Contains(view, "enter use suggested") {
 		t.Fatalf("preview should rerender with canonical address and unlock review: %q", view)
 	}
 	updateForTest(t, m, controlKey(tea.KeyTab))
@@ -713,7 +866,7 @@ func TestUsingSuggestedRecipientAddressCanonicalizesAndContinues(t *testing.T) {
 	}
 }
 
-func TestPassiveAddressValidationReviewDoesNotCallProvider(t *testing.T) {
+func TestBodyTabResolvesAddressBeforePreviewAndPreviewIsPassive(t *testing.T) {
 	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
 	m := newAddressValidationTestModelWithProvider(t, provider)
 	fillCompleteDraft(m)
@@ -721,26 +874,27 @@ func TestPassiveAddressValidationReviewDoesNotCallProvider(t *testing.T) {
 	m.body.Focus()
 
 	cmd := updateForTest(t, m, controlKey(tea.KeyTab))
-	updateForTest(t, m, runCmdForTest(t, cmd))
-	if provider.calls != 0 {
-		t.Fatalf("preview refresh provider calls = %d, want 0", provider.calls)
+	if m.step != stepTo || m.recipientField != recipientFieldZip {
+		t.Fatalf("body tab with unresolved address should return to recipient ZIP, step=%v field=%d", m.step, m.recipientField)
 	}
-
-	m.step = stepTo
-	m.recipientField = recipientFieldAddress
-	m.focusRecipientAddressField(recipientFieldZip)
-	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyTab))))
+	updateForTest(t, m, runCmdForTest(t, cmd))
 	if provider.calls != 1 {
-		t.Fatalf("recipient continue provider calls = %d, want 1", provider.calls)
+		t.Fatalf("body guard recipient continue provider calls = %d, want 1", provider.calls)
+	}
+	if m.step != stepBody || !m.recipientAddressValidationReady() {
+		t.Fatalf("resolved body guard should return to body with ready validation, step=%v review=%#v", m.step, m.recipientValidation)
 	}
 	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.step != stepPreview {
+		t.Fatalf("tab after resolved body guard = step %v, want preview", m.step)
+	}
 	_ = m.View()
 	if provider.calls != 1 {
 		t.Fatalf("preview render provider calls = %d, want still 1", provider.calls)
 	}
 }
 
-func TestSavedRecipientApprovalPersistsCheckedAddressForReuse(t *testing.T) {
+func TestSavedRecipientMaterialApprovalDoesNotMutateSavedRecord(t *testing.T) {
 	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
 	store := memory.NewStore()
 	user, err := store.CreateUser(context.Background())
@@ -801,18 +955,18 @@ func TestSavedRecipientApprovalPersistsCheckedAddressForReuse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get updated contact: %v", err)
 	}
-	if updated.Address.String() != "123 NEEDS-CORRECTION ST\nARLINGTON, VA 22201" {
-		t.Fatalf("saved recipient address = %q, want approved canonical address", updated.Address.String())
+	if updated.Address.String() != "123 Needs-Correction St\nArlington, VA 22201" {
+		t.Fatalf("saved recipient address = %q, want original material-correction address", updated.Address.String())
 	}
-	if updated.AddressValidationID == "" || !updated.HasReusableRecipientAddressValidation() {
-		t.Fatalf("saved recipient validation metadata = %#v, want reusable approved metadata", updated)
+	if updated.AddressValidationID != "" || updated.HasReusableRecipientAddressValidation() {
+		t.Fatalf("saved recipient validation metadata = %#v, want no user-choice mutation", updated)
 	}
-	if status := m.contactAddressCheckLabel(updated); status != "checked" {
-		t.Fatalf("saved recipient check status = %q, want checked", status)
+	if status := m.contactAddressCheckLabel(updated); status != "needs check" {
+		t.Fatalf("saved recipient check status = %q, want needs check", status)
 	}
 	updateForTest(t, m, controlKey(tea.KeyTab))
-	if view := m.View(); !strings.Contains(view, "Address check: address checked") {
-		t.Fatalf("preview should show checked address state: %q", view)
+	if view := m.View(); !strings.Contains(view, "Address check: address updated") || !strings.Contains(view, "this letter") || strings.Contains(view, "Suggested address") || strings.Contains(view, "enter use suggested") {
+		t.Fatalf("preview should show current-letter address update only: %q", view)
 	}
 
 	next := newModel(
@@ -831,13 +985,13 @@ func TestSavedRecipientApprovalPersistsCheckedAddressForReuse(t *testing.T) {
 	updateForTest(t, next, controlKey(tea.KeyRight))
 	updateForTest(t, next, controlKey(tea.KeyEnter))
 	if provider.calls != 1 {
-		t.Fatalf("reusing checked saved recipient should not call provider, got %d", provider.calls)
+		t.Fatalf("using an unchanged saved recipient should not call provider before continue, got %d", provider.calls)
 	}
-	if !next.recipientAddressValidationReady() {
-		t.Fatalf("reused saved recipient should carry checked address state: %#v", next.recipientValidation)
+	if next.recipientAddressValidationReady() {
+		t.Fatalf("user-choice saved recipient should not silently reuse current-letter approval: %#v", next.recipientValidation)
 	}
-	if view := next.View(); !strings.Contains(view, "checked") {
-		t.Fatalf("saved-recipient picker should show checked state after reuse: %q", view)
+	if view := next.View(); strings.Contains(view, "checked") {
+		t.Fatalf("saved-recipient picker should not show checked state after user-choice-only approval: %q", view)
 	}
 }
 
@@ -1208,6 +1362,14 @@ func TestSenderTabShowsMaterialReturnAddressDecisionInPlace(t *testing.T) {
 	if !strings.Contains(view, "Return address needs a choice.") || !strings.Contains(view, "Suggested address: 1 NEEDS-CORRECTION WAY /") || !strings.Contains(view, "enter use suggested") || strings.Contains(view, "ctrl+y use address") || strings.Contains(view, "ctrl+v check address") {
 		t.Fatalf("sender correction should use in-place decision copy: %q", view)
 	}
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.senderField != senderFieldReturnStreet2 {
+		t.Fatalf("down during return-address decision = field %d, want street 2", m.senderField)
+	}
+	updateForTest(t, m, controlKey(tea.KeyUp))
+	if m.senderField != senderFieldReturnAddress || !m.returnAddressDecisionActive() {
+		t.Fatalf("up during return-address decision = field %d active=%v, want street 1 with decision", m.senderField, m.returnAddressDecisionActive())
+	}
 
 	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyEnter))))
 	if m.step != stepTo || !m.returnAddressView.Ready {
@@ -1244,8 +1406,16 @@ func TestSenderProviderUnavailableKeepsReturnAddressEditable(t *testing.T) {
 		t.Fatalf("provider-unavailable return address should refocus return address, step=%v field=%d", m.step, m.senderField)
 	}
 	view := m.View()
-	if !strings.Contains(view, "Address check: return address check") || !strings.Contains(view, "unavailable; try again") || !strings.Contains(view, "ctrl+r retry") || !strings.Contains(view, "edit field, then tab") || strings.Contains(view, "e edit") {
+	if !strings.Contains(view, "Address check: return address check") || !strings.Contains(view, "unavailable; keep editing or retry") || !strings.Contains(view, "ctrl+r retry") || !strings.Contains(view, "edit field, then tab") || strings.Contains(view, "e edit") {
 		t.Fatalf("sender provider-unavailable view should keep retry visible without modal edit trap: %q", view)
+	}
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.senderField != senderFieldReturnStreet2 || provider.calls != 1 {
+		t.Fatalf("down during blocked return address = field %d calls=%d, want street 2 without retry", m.senderField, provider.calls)
+	}
+	updateForTest(t, m, controlKey(tea.KeyUp))
+	if m.senderField != senderFieldReturnAddress {
+		t.Fatalf("up during blocked return address = field %d, want street 1", m.senderField)
 	}
 
 	cmd = updateForTest(t, m, controlKey(tea.KeyCtrlR))
@@ -1494,12 +1664,15 @@ func TestPreviewRequiresSenderProfileBeforePayment(t *testing.T) {
 	m.refreshReturnAddress()
 
 	view := m.View()
-	if !strings.Contains(view, "Sender profile: return address not") || !strings.Contains(view, "e edit sender") || !strings.Contains(view, "esc edit") || strings.Contains(view, "enter sender profile") || strings.Contains(view, "tab sender profile") || strings.Contains(view, "tab review") {
-		t.Fatalf("preview should route missing sender profile before payment while keeping edit escape: %q", view)
+	if !strings.Contains(view, "Sender profile: return address not") || !strings.Contains(view, "esc edit") || strings.Contains(view, "e edit sender") || strings.Contains(view, "enter sender profile") || strings.Contains(view, "tab sender profile") || strings.Contains(view, "tab review") {
+		t.Fatalf("preview should not offer review or modal edit for missing sender profile: %q", view)
 	}
-	updateForTest(t, m, runeKey('e'))
+
+	m.step = stepBody
+	m.body.Focus()
+	updateForTest(t, m, controlKey(tea.KeyTab))
 	if m.step != stepFrom || m.senderField != senderFieldReturnAddress {
-		t.Fatalf("edit from preview should focus sender return address, step=%v sender=%d", m.step, m.senderField)
+		t.Fatalf("tab from body with missing sender profile should return to sender field, step=%v sender=%d", m.step, m.senderField)
 	}
 }
 
@@ -1514,7 +1687,7 @@ func TestPreviewAddressValidationBlocksUndeliverable(t *testing.T) {
 	cmd := updateForTest(t, m, controlKey(tea.KeyTab))
 	updateForTest(t, m, runCmdForTest(t, cmd))
 	view := m.View()
-	if m.step != stepTo || !strings.Contains(view, "Address check: address cannot be") || !strings.Contains(view, "mailed; edit before payment") || !strings.Contains(view, "edit field, then tab") || strings.Contains(view, "e edit") || strings.Contains(view, "tab review") || strings.Contains(view, "enter review") || strings.Contains(view, "use suggested") {
+	if m.step != stepTo || !strings.Contains(view, "Address check: address could not be") || !strings.Contains(view, "verified; edit before payment") || !strings.Contains(view, "edit field, then tab") || strings.Contains(view, "e edit") || strings.Contains(view, "tab review") || strings.Contains(view, "enter review") || strings.Contains(view, "use suggested") {
 		t.Fatalf("undeliverable address check should block in recipient: %q", view)
 	}
 
@@ -1542,8 +1715,16 @@ func TestRecipientProviderUnavailableBlocksWithRetryAndEdit(t *testing.T) {
 		t.Fatalf("initial provider-unavailable check calls = %d, want 1", provider.calls)
 	}
 	view := m.View()
-	if m.step != stepTo || !strings.Contains(view, "Address check: address check") || !strings.Contains(view, "unavailable; try again") || !strings.Contains(view, "ctrl+r retry") || !strings.Contains(view, "edit field, then tab") || strings.Contains(view, "e edit") || strings.Contains(view, "tab review") || strings.Contains(view, "use suggested") {
+	if m.step != stepTo || !strings.Contains(view, "Address check: address check") || !strings.Contains(view, "unavailable; keep editing or retry") || !strings.Contains(view, "ctrl+r retry") || !strings.Contains(view, "edit field, then tab") || strings.Contains(view, "e edit") || strings.Contains(view, "tab review") || strings.Contains(view, "use suggested") {
 		t.Fatalf("provider-unavailable address should block with retry/edit: %q", view)
+	}
+	updateForTest(t, m, controlKey(tea.KeyUp))
+	if m.recipientField != recipientFieldState || provider.calls != 1 {
+		t.Fatalf("up during blocked recipient address = field %d calls=%d, want state without retry", m.recipientField, provider.calls)
+	}
+	updateForTest(t, m, controlKey(tea.KeyDown))
+	if m.recipientField != recipientFieldZip {
+		t.Fatalf("down during blocked recipient address = field %d, want ZIP", m.recipientField)
 	}
 
 	cmd = updateForTest(t, m, controlKey(tea.KeyCtrlR))
@@ -1582,8 +1763,15 @@ func TestRecipientEditClearsApprovedAddressValidation(t *testing.T) {
 
 	m.step = stepPreview
 	view := m.View()
-	if !strings.Contains(view, "Address check: not checked") || !strings.Contains(view, "e edit recipient") || strings.Contains(view, "v check address") || strings.Contains(view, "y use address") || strings.Contains(view, "tab review") || strings.Contains(view, "enter review") {
-		t.Fatalf("edited address should require a fresh address check: %q", view)
+	if !strings.Contains(view, "Address check: not checked") || strings.Contains(view, "e edit recipient") || strings.Contains(view, "v check address") || strings.Contains(view, "y use address") || strings.Contains(view, "tab review") || strings.Contains(view, "enter review") || strings.Contains(view, "Suggested address") {
+		t.Fatalf("edited address should not expose preview review or unresolved suggestion: %q", view)
+	}
+
+	m.step = stepBody
+	m.body.Focus()
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.step != stepTo || m.recipientField != recipientFieldZip {
+		t.Fatalf("tab from body with edited recipient should return to recipient ZIP, step=%v field=%d", m.step, m.recipientField)
 	}
 }
 
