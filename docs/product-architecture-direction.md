@@ -814,10 +814,10 @@ Support intake checklist:
   `support@stamps.sh`.
 - [ ] Support owner can escalate payment, fulfillment, data, and abuse cases to
   the launch owner without copying private letter content into shared channels.
-- [ ] Support owner can map a `mail_...` reference to internal evidence through
-  a support-safe lookup or a documented owner-only fallback. Current gap:
-  normal TUI surfaces show `mail_...`, but the admin lookup path is still
-  internal-ID oriented.
+- [x] Support owner can map a `mail_...` reference to internal evidence through
+  a support-safe lookup. Staging proof on 2026-06-02 found a paid staging order
+  by `mail_...` and returned redacted payment, checkout, address-summary,
+  fulfillment, and next-action evidence.
 
 #### Evidence And Redaction
 
@@ -1127,29 +1127,30 @@ Template walkthrough:
 
 - Paid not queued: template is usable. Operator can give a high-level
   "checking mailing queue" response without asking for private content.
-  Blocked on support-safe `mail_...` lookup, hold/cancel-before-submission
-  tooling when queueing must stop, and local refund/support outcome recording
-  if the paid letter cannot be mailed.
+  Support-safe `mail_...` lookup is available in staging. Remaining gaps are
+  successful pre-provider cancellation apply proof on an owner-approved pending
+  target and local refund/support outcome recording if the paid letter cannot
+  be mailed.
 - Queued/submitted/accepted: template is usable. Operator can reply with
   high-level queue/provider state. Depends on owner access to Lob and local
-  fulfillment detail; no new missing support surface beyond `mail_...` lookup
-  for ordinary status response.
+  fulfillment detail.
 - Provider rejected/unknown: template is usable. Operator must inspect provider
   state before retry and must not expose raw provider identifiers. Blocked on
-  provider cancellation/reconciliation record and support-safe lookup; unknown
-  recovery commands exist once an internal submission ID is known.
+  provider cancellation/reconciliation record; unknown recovery commands exist
+  once an internal submission ID is known.
 - Duplicate or failed payment: template is usable. Stripe dashboard can verify
-  payment state and manual refunds, but support still needs support-safe lookup
-  and local refund/support outcome recording without DB edits.
+  payment state and manual refunds, but support still needs local
+  refund/support outcome recording without DB edits.
 - Cancel/refund before provider submission: template is usable. Blocked on
-  hold/cancel-before-submission tooling, support-safe lookup, and local refund
-  outcome recording.
+  successful pre-provider cancellation apply proof on an owner-approved pending
+  target and local refund outcome recording.
 - Cancel/refund after provider submission: template is usable and correctly
   frames cancellation as best-effort. Blocked on provider cancellation attempt
-  recording, local refund outcome recording, and support-safe lookup.
+  recording and local refund outcome recording.
 - Address blocked: template is usable and avoids full-address collection.
-  Blocked on support-safe address-validation detail that shows category and
-  next action without printing full entered or normalized addresses.
+  Redacted address-validation support summaries are available in staging.
+  Remaining gap is production proof across the full set of possible summary
+  states.
 - Deletion/data request: template is usable and avoids overpromising deletion.
   Blocked on owner/legal-approved retention/deletion workflow and
   operator-safe export/delete/redact tooling.
@@ -1157,34 +1158,41 @@ Template walkthrough:
   Blocked on abuse/manual-review hold tooling and owner/legal escalation
   process for high-risk cases.
 
-Cases that still require missing admin surfaces:
+Cases that still require missing or partially proven admin surfaces:
 
-- `mail_...` support lookup: every case.
-- Support-safe order/search view: every case where the customer lacks an
-  internal order/submission ID.
-- Hold/cancel-before-submission command or dashboard action: paid not queued,
-  cancel/refund before submission, abuse/report, and active blocked-mail review.
+- Support-safe order/search view beyond exact `mail_...` lookup: cases where
+  the customer lacks a usable mail reference.
+- Successful hold/cancel-before-submission apply proof on an owner-approved
+  pending unsubmitted target: paid not queued, cancel/refund before submission,
+  abuse/report, and active blocked-mail review. The command exists and unsafe
+  rows are refused in staging.
 - Local refund/support outcome record: duplicate payment, refund request,
   failed/blocked mail, cancel before submission, and cancel after submission.
 - Provider cancellation/reconciliation record: provider rejected/unknown and
   cancel/refund after provider submission.
 - Data request workflow: deletion/data request.
 - Abuse/manual-review hold: abuse/report and prohibited/high-risk mail review.
-- Support-safe address-validation detail: address blocked.
+- Broader support-safe address-validation proof across all summary states:
+  address blocked.
 
 Dry-run go/no-go note:
 
 - Private production proof: no-go until `support@stamps.sh` receipt/reply and
   owner backup access are verified, owners are named for support/payment/
-  fulfillment/platform/policy, and the `mail_...` lookup gap is either closed
-  or an owner-only fallback is tested with redacted notes.
+  fulfillment/platform/policy, and production/release-candidate support lookup
+  is verified against the proof environment.
 - Public launch: no-go until the private-proof blockers are resolved, owner
   dashboard access is verified for live Stripe/Lob/log/uptime/support surfaces,
   refund/cancel/deletion/abuse policies are approved, and the missing support
   admin surfaces are implemented or explicitly accepted as launch risks by the
   owner.
 
-#### Owner-Reviewable Policy Drafts
+#### Owner-Approved Operational Support Policies
+
+Status: operationally owner-approved for launch readiness by the
+2026-06-02 Launch Operations / Trust instruction. These policies govern support
+operations, but they are not a substitute for final legal review before public
+Privacy or Terms publication.
 
 Refunds:
 
@@ -1246,7 +1254,8 @@ Support response expectations:
 > and avoid requesting private letter content unless a specific redacted detail
 > is necessary.
 
-Owner/legal review is required before these drafts become final public policy.
+Owner/legal review is still required before these policies become final public
+legal terms.
 
 #### Owner Dashboard Access Checklist
 
@@ -1308,14 +1317,71 @@ Launch-day ownership map:
 - Policy/legal owner: owns refund/cancel exceptions, deletion/data requests,
   abuse/high-risk-mail decisions, and final Privacy/Terms approval.
 
+#### Owner Launch Readiness Record - 2026-06-02
+
+This record captures what could be verified from the local repo/operator
+environment without recording secrets or raw customer/provider identifiers.
+
+Support inbox:
+
+- Domain-level mail routing: pass. `stamps.sh` MX resolves to Porkbun
+  forwarding hosts and SPF includes Porkbun.
+- `support@stamps.sh` mailbox/forwarding rule: not verified. Requires owner
+  confirmation from the mail provider or support tool.
+- Receipt proof: not verified. Requires an external test email to
+  `support@stamps.sh` and receipt in the support inbox/tool.
+- Reply proof: not verified. Requires a reply from the approved support
+  identity.
+- Backup-owner access: not verified. Requires backup owner login/access check
+  without sharing credentials in docs or chat.
+
+Dashboard/access proof:
+
+- Fly: partial pass. Local `flyctl` auth can see the `stamps-sh` org and
+  staging resources. Production Fly app and production Managed Postgres are not
+  visible in the org as of this check, so production Fly app/MPG dashboard
+  access is not complete.
+- Stripe: not verified. Stripe CLI is installed locally, but account/dashboard
+  access, live/test Payments, Checkout Sessions, webhooks, refunds, disputes,
+  branding, and payment-method settings were not verified.
+- Lob: not verified. Live/test Letters, Address Verification logs, webhooks,
+  billing, postage/account settings, and provider status access require owner
+  dashboard/API access.
+- DNS registrar: not verified. Public DNS can be queried, but registrar access
+  for `stamps.sh` records, TTLs, mail routing, and rollback controls requires
+  owner dashboard access.
+- GitHub: partial local evidence only. The local repo remote points at the
+  expected GitHub repository, but owner dashboard access, security settings,
+  release evidence, and rollback permissions were not verified.
+- Central logs: not verified. Production log sink, retention, search, redaction
+  sampling, and owner access remain unproven.
+- Uptime checks: not verified. No owner monitor dashboard/access proof exists.
+  Ad hoc HTTPS `/healthz` check did not pass during this run, so this remains a
+  public-launch blocker until production HTTPS and monitoring are green.
+- Support inbox/tool: not verified beyond public DNS mail routing.
+- Incident channel: not verified. Named responders and owner-accessible
+  incident channel/paging target remain unproven.
+
+Readiness result:
+
+- Private production proof: no-go. Required blockers are support inbox
+  receipt/reply proof, support backup-owner access, named proof-window owners,
+  production dashboard subset access, and production/release-candidate
+  `mail_...` lookup proof.
+- Public launch: no-go. Required blockers are production Fly/MPG creation and
+  access, live Stripe/Lob dashboard access, central logs, uptime monitoring,
+  incident channel, support inbox proof, final legal review of public terms and
+  privacy, and support/admin surfaces or owner-accepted manual-risk exceptions.
+
 #### Missing Support/Admin Surfaces
 
 These are launch blockers or explicit owner-accepted manual-work risks because
 support should not touch the production database manually.
 
-- Support-safe lookup by `mail_...`, approximate timestamp, and visible
-  terminal status. Current admin detail commands require internal order or
-  submission IDs, while customers see `mail_...`.
+- Broader support search for cases without a usable `mail_...` reference.
+  Exact `mail_...` lookup exists and has staging acceptance evidence; support
+  still needs a safe way to handle customers who provide only approximate time,
+  receipt email, and visible terminal status.
 - Support-safe order/search view that lists recent orders by redacted reference,
   payment state, mail state, created/paid timestamps, and issue flags without
   letter body, full addresses, checkout URLs, or raw provider IDs.
@@ -1389,8 +1455,8 @@ Private production proof go/no-go:
   support inbox, and incident channel.
 - [ ] The proof invitation and runbook disclose any proof-mode limits to the
   invited tester without changing public product copy.
-- [ ] Support-safe `mail_...` lookup exists, or an owner-only fallback is
-  documented and tested without exposing private content in shared notes.
+- [x] Support-safe `mail_...` lookup exists and has staging acceptance evidence
+  without exposing private content in shared notes.
 - [ ] Support owner, payment owner, fulfillment owner, platform owner, and
   policy/legal escalation owner are named for the proof window.
 - [ ] Redaction rules are accepted and every proof note uses only allowed
@@ -1403,8 +1469,7 @@ Private production proof go/no-go:
 Public launch go/no-go:
 
 - [ ] `support@stamps.sh` is live, monitored, and has owner backup access.
-- [ ] Support-safe `mail_...` lookup exists or the owner explicitly accepts the
-  documented manual fallback risk for launch.
+- [x] Support-safe `mail_...` lookup exists and has staging acceptance evidence.
 - [ ] Launch-day operator checklist and first-response templates above are
   accepted by the owner and available during launch.
 - [ ] Refund, cancellation, failed/blocked mail, duplicate charge, address
@@ -1428,19 +1493,22 @@ Public launch go/no-go:
 
 - Confirm `support@stamps.sh` ownership, tool/inbox, backup owner, response
   window, and escalation channel.
-- Approve public refund and cancellation policy, including duplicate charges,
-  provider failures, blocked mail, user address mistakes, and post-submission
-  best-effort cancellation. Legal review required.
-- Approve retention/deletion policy for drafts, sent letters, rendered
-  artifacts, addresses, validation snapshots, logs, support tickets,
-  payment/order records, and provider evidence. Legal review required.
-- Approve abuse/high-risk-mail policy, including whether blocked mail is
-  refunded, held for manual review, refused without refund, or escalated.
-  Legal review required.
+- Complete legal review and final public wording for refund, cancellation,
+  duplicate-charge, provider-failure, blocked-mail, user-address-mistake, and
+  post-submission best-effort cancellation policy.
+- Complete legal review and final public wording for retention/deletion policy
+  covering drafts, sent letters, rendered artifacts, addresses, validation
+  snapshots, logs, support tickets, payment/order records, and provider
+  evidence.
+- Complete legal review and final public wording for abuse/high-risk-mail
+  policy, including whether blocked mail is refunded, held for manual review,
+  refused without refund, or escalated.
 - Confirm final pricing/tax/fee posture and Stripe Checkout payment-method
   settings.
 - Approve central log sink, retention period, uptime monitor, and owner
   dashboard access before public launch.
+- Decide whether missing support/admin surfaces must be implemented before
+  launch or explicitly accepted as manual owner-risk exceptions.
 
 ## 17. Strong Recommendations
 
