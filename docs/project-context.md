@@ -1677,6 +1677,14 @@ false promises:
   list rows, and the primary first-party payment link. Do not use it for
   success, warning, error, paid, checked, blocked, provider, payment, or
   fulfillment status, and do not use accent as decorative panel trim.
+- TUI exact PDF preview direction: terminal Preview/Review remain summary and
+  confirmation surfaces. Exact visual inspection should be exposed through a
+  contextual `v view pdf` action only when an app read model supplies a
+  first-party, short-lived, no-store URL for the exact generated PDF artifact
+  tied to payment and fulfillment. Do not render PDFs/images in the terminal as
+  the launch source of truth, and do not let the TUI construct storage/provider
+  URLs. The behavior plan is preserved in
+  `docs/tui-exact-pdf-preview-plan.md`.
 - Write customer-copy polish: Sender profile copy now presents one saved sender
   profile for outgoing mail, with save/check actions separated: saving stores
   defaults, while checking verifies the return address. Preview uses
