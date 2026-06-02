@@ -1413,6 +1413,7 @@ func (m *Model) accountActions() []tuiAction {
 
 func (m *Model) returnAddressActions() []tuiAction {
 	actions := []tuiAction{}
+	actions = append(actions, m.returnAddressFieldNavigationAction())
 	if m.returnField == returnAddressFieldReceipt {
 		actions = append(actions,
 			action("shift+tab address", []string{"shift+tab"}, func(m *Model, _ string) tea.Cmd {
@@ -1455,6 +1456,43 @@ func (m *Model) returnAddressActions() []tuiAction {
 		return nil
 	}))
 	return actions
+}
+
+func (m *Model) returnAddressFieldNavigationAction() tuiAction {
+	return action("up/down fields", []string{"up", "down"}, func(m *Model, key string) tea.Cmd {
+		if key == "down" {
+			return m.moveAccountReturnAddressFieldForward()
+		}
+		m.moveAccountReturnAddressFieldBackward()
+		return nil
+	})
+}
+
+func (m *Model) moveAccountReturnAddressFieldForward() tea.Cmd {
+	switch {
+	case m.returnField == returnAddressFieldName:
+		if strings.TrimSpace(m.returnName.Value()) == "" {
+			m.returnAddressStatus = "Add sender name."
+			m.focusReturnAddressName()
+			return nil
+		}
+		m.focusReturnAddressAddress()
+		return nil
+	case accountReturnAddressField(m.returnField):
+		m.advanceAccountReturnAddressField()
+		return nil
+	case m.returnField == returnAddressFieldReceipt:
+		return nil
+	default:
+		return nil
+	}
+}
+
+func (m *Model) moveAccountReturnAddressFieldBackward() {
+	if m.returnField == returnAddressFieldName {
+		return
+	}
+	m.backAccountReturnAddressField()
 }
 
 func (m *Model) returnAddressPersistenceActions() []tuiAction {
