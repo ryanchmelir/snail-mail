@@ -1105,6 +1105,85 @@ abuse/high-risk-mail policy and take action when needed to protect users,
 recipients, providers, or the service.
 ```
 
+#### Launch-Day Support Drill - 2026-06-02
+
+Scope: owner-facing dry run of support operations using the support intake,
+redaction rules, launch-day operator checklist, and first-response templates
+above. Public product copy was not changed and no staging/private-proof
+disclaimers were added.
+
+Support inbox confirmation:
+
+- Domain-level mail routing: pass. `stamps.sh` resolves MX records to Porkbun
+  forwarding hosts and publishes SPF that includes Porkbun.
+- `support@stamps.sh` mailbox or forwarding rule exists: not confirmed from
+  this repo run.
+- External receipt test to `support@stamps.sh`: not confirmed from this repo
+  run.
+- Reply from approved support identity: not confirmed from this repo run.
+- Owner backup access to support inbox/tool: not confirmed from this repo run.
+
+Template walkthrough:
+
+- Paid not queued: template is usable. Operator can give a high-level
+  "checking mailing queue" response without asking for private content.
+  Blocked on support-safe `mail_...` lookup, hold/cancel-before-submission
+  tooling when queueing must stop, and local refund/support outcome recording
+  if the paid letter cannot be mailed.
+- Queued/submitted/accepted: template is usable. Operator can reply with
+  high-level queue/provider state. Depends on owner access to Lob and local
+  fulfillment detail; no new missing support surface beyond `mail_...` lookup
+  for ordinary status response.
+- Provider rejected/unknown: template is usable. Operator must inspect provider
+  state before retry and must not expose raw provider identifiers. Blocked on
+  provider cancellation/reconciliation record and support-safe lookup; unknown
+  recovery commands exist once an internal submission ID is known.
+- Duplicate or failed payment: template is usable. Stripe dashboard can verify
+  payment state and manual refunds, but support still needs support-safe lookup
+  and local refund/support outcome recording without DB edits.
+- Cancel/refund before provider submission: template is usable. Blocked on
+  hold/cancel-before-submission tooling, support-safe lookup, and local refund
+  outcome recording.
+- Cancel/refund after provider submission: template is usable and correctly
+  frames cancellation as best-effort. Blocked on provider cancellation attempt
+  recording, local refund outcome recording, and support-safe lookup.
+- Address blocked: template is usable and avoids full-address collection.
+  Blocked on support-safe address-validation detail that shows category and
+  next action without printing full entered or normalized addresses.
+- Deletion/data request: template is usable and avoids overpromising deletion.
+  Blocked on owner/legal-approved retention/deletion workflow and
+  operator-safe export/delete/redact tooling.
+- Abuse/report: template is usable and avoids asking for private content.
+  Blocked on abuse/manual-review hold tooling and owner/legal escalation
+  process for high-risk cases.
+
+Cases that still require missing admin surfaces:
+
+- `mail_...` support lookup: every case.
+- Support-safe order/search view: every case where the customer lacks an
+  internal order/submission ID.
+- Hold/cancel-before-submission command or dashboard action: paid not queued,
+  cancel/refund before submission, abuse/report, and active blocked-mail review.
+- Local refund/support outcome record: duplicate payment, refund request,
+  failed/blocked mail, cancel before submission, and cancel after submission.
+- Provider cancellation/reconciliation record: provider rejected/unknown and
+  cancel/refund after provider submission.
+- Data request workflow: deletion/data request.
+- Abuse/manual-review hold: abuse/report and prohibited/high-risk mail review.
+- Support-safe address-validation detail: address blocked.
+
+Dry-run go/no-go note:
+
+- Private production proof: no-go until `support@stamps.sh` receipt/reply and
+  owner backup access are verified, owners are named for support/payment/
+  fulfillment/platform/policy, and the `mail_...` lookup gap is either closed
+  or an owner-only fallback is tested with redacted notes.
+- Public launch: no-go until the private-proof blockers are resolved, owner
+  dashboard access is verified for live Stripe/Lob/log/uptime/support surfaces,
+  refund/cancel/deletion/abuse policies are approved, and the missing support
+  admin surfaces are implemented or explicitly accepted as launch risks by the
+  owner.
+
 #### Owner-Reviewable Policy Drafts
 
 Refunds:
