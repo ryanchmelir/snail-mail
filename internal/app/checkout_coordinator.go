@@ -296,6 +296,7 @@ func (c *CheckoutCoordinator) completeProviderCheckout(ctx context.Context, revi
 		PageCount:      stored.PageCount,
 		SuccessURL:     linkView.ShortURL + "/success",
 		CancelURL:      linkView.ShortURL + "/cancel",
+		PreviewURL:     linkView.ShortURL + "/preview",
 	})
 	if err != nil {
 		return CheckoutReview{}, err

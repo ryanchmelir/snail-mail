@@ -56,9 +56,22 @@
 - Added a first-party exact PDF preview surface at `/pay/{token}/preview` plus
   `docs/first-party-pdf-preview-surface.md`. The route reuses the short-lived
   checkout token, serves the exact persisted PDF artifact bytes tied to the
-  payment intent, sets `Cache-Control: no-store` and no-index headers, and is
-  surfaced in the TUI beside the first-party payment link without changing
-  Stripe Checkout Session creation.
+  payment intent, and sets `Cache-Control: no-store` and no-index headers.
+- Added `docs/staging-pdf-preview-proof-blocked-2026-06-02.md`: Fly staging
+  release `v30` still returned a plain 404 for `/pay/{token}/preview`, while
+  `/pay/{token}` remained deployed, so the preview acceptance proof is blocked
+  until staging includes the preview-route commit.
+
+### Changed
+
+- Added the first-party `/pay/{token}/preview` URL to Stripe Checkout
+  `custom_text.submit.message` so the exact-PDF preview affordance lives in
+  hosted Checkout, and removed the duplicate exact PDF preview link plus
+  mailing-window hint from the TUI payment screen.
+- Added `docs/stripe-checkout-preview-link-proof-plan-2026-06-02.md` for the
+  post-deploy proof that the user can review order facts in the TUI, open
+  Stripe Checkout, preview the exact PDF in a new tab, return to Checkout, pay,
+  and still converge first-party payment state.
 
 ## 2026-06-01
 

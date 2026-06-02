@@ -56,19 +56,29 @@ Content-Type: application/pdf
 Content-Disposition: inline; filename="stamps-letter-preview.pdf"
 ```
 
-## Terminal Surface
+## Checkout Surface
 
-When the TUI has a first-party short checkout link, it shows:
+The TUI keeps a lightweight Review screen with order facts before payment:
+sender/recipient summary, page count, price, and customer-visible mail
+reference. It does not provide the exact PDF preview affordance.
+
+When the TUI has a first-party short checkout link, the payment screen shows
+only the payment link:
 
 ```text
 Payment link:
 https://stamps.sh/pay/{token}
-
-Exact PDF preview:
-https://stamps.sh/pay/{token}/preview
 ```
 
-Raw Stripe Checkout URLs remain fallback transport detail only.
+When Stripe Checkout is created from that first-party link, the hosted submit
+area includes the exact preview link:
+
+```text
+Preview the exact PDF before paying: open preview
+```
+
+Raw Stripe Checkout URLs remain fallback transport detail only, and the TUI
+does not duplicate the preview link on the payment screen.
 
 ## Privacy
 
@@ -82,6 +92,7 @@ support notes or rollout evidence.
 
 ## Scope
 
-This slice does not change Stripe Checkout Session creation, Stripe webhook
-handling, payment read-model settings, fulfillment behavior, migrations, or
-`/pay/{token}` redirect behavior.
+This slice only adds Stripe Checkout custom text for the first-party preview
+link and removes the duplicate TUI preview link. It does not change Stripe
+payment methods, Stripe webhook handling, payment read-model settings,
+fulfillment behavior, migrations, or `/pay/{token}` redirect behavior.

@@ -38,6 +38,7 @@ func TestStripeCheckoutProviderCreatesHostedSession(t *testing.T) {
 		assertFormValue(t, r, "line_items[0][price_data][unit_amount]", "348")
 		assertFormValue(t, r, "line_items[0][price_data][product_data][name]", "stamps.sh letter")
 		assertFormValue(t, r, "line_items[0][price_data][product_data][description]", "2 page letter")
+		assertFormMissing(t, r, "custom_text[submit][message]")
 		productCopy := r.PostForm.Get("line_items[0][price_data][product_data][name]") + " " + r.PostForm.Get("line_items[0][price_data][product_data][description]")
 		for _, internalTerm := range []string{"usps", "render", "lob"} {
 			if strings.Contains(strings.ToLower(productCopy), internalTerm) {
@@ -115,6 +116,39 @@ func TestStripeCheckoutProviderUsesRequestReturnURLs(t *testing.T) {
 		PageCount:      1,
 		SuccessURL:     "https://stamps.sh/pay/token/success",
 		CancelURL:      "https://stamps.sh/pay/token/cancel",
+	}); err != nil {
+		t.Fatalf("create checkout session: %v", err)
+	}
+}
+
+func TestStripeCheckoutProviderAddsPreviewCustomText(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Fatalf("parse form: %v", err)
+		}
+		assertFormValue(t, r, "custom_text[submit][message]", "Preview the exact PDF before paying: [open preview](https://stamps.sh/pay/token/preview)")
+		assertFormValue(t, r, "success_url", "https://stamps.sh/pay/token/success")
+		assertFormValue(t, r, "cancel_url", "https://stamps.sh/pay/token/cancel")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"cs_test_preview_text","status":"open","payment_status":"unpaid","currency":"usd","amount_total":348,"url":"https://checkout.stripe.com/c/pay/cs_test_preview_text"}`))
+	}))
+	defer server.Close()
+
+	provider := NewStripeCheckoutProvider(StripeCheckoutConfig{
+		SecretKey:  "sk_test_secret",
+		SuccessURL: "https://example.test/success",
+		CancelURL:  "https://example.test/cancel",
+		BaseURL:    server.URL,
+	})
+
+	if _, err := provider.CreatePaymentIntent(context.Background(), PaymentIntentRequest{
+		Amount:         Money{Currency: "USD", Cents: 348},
+		IdempotencyKey: "checkout-key",
+		ArtifactHash:   "hash_123",
+		PageCount:      1,
+		SuccessURL:     "https://stamps.sh/pay/token/success",
+		CancelURL:      "https://stamps.sh/pay/token/cancel",
+		PreviewURL:     "https://stamps.sh/pay/token/preview",
 	}); err != nil {
 		t.Fatalf("create checkout session: %v", err)
 	}

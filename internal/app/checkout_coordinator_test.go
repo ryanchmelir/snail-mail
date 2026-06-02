@@ -38,6 +38,12 @@ func TestCheckoutCoordinatorCreatesTokenBeforeProviderSession(t *testing.T) {
 				t.Fatalf("cancel url = %q", request.CancelURL)
 			}
 			token := strings.TrimSuffix(strings.TrimPrefix(request.SuccessURL, "https://stamps.sh/pay/"), "/success")
+			if request.CancelURL != "https://stamps.sh/pay/"+token+"/cancel" {
+				t.Fatalf("cancel url = %q, want same token %q", request.CancelURL, token)
+			}
+			if request.PreviewURL != "https://stamps.sh/pay/"+token+"/preview" {
+				t.Fatalf("preview url = %q, want same token %q", request.PreviewURL, token)
+			}
 			resolution, err := links.Lookup(ctx, token)
 			if err != nil {
 				t.Fatalf("checkout link should exist before provider create: %v", err)
@@ -189,6 +195,10 @@ func TestCheckoutServiceWithCoordinatorDelegatesToCoordinator(t *testing.T) {
 			}
 			if !strings.HasPrefix(request.CancelURL, "https://stamps.sh/pay/") || !strings.HasSuffix(request.CancelURL, "/cancel") {
 				t.Fatalf("cancel url = %q", request.CancelURL)
+			}
+			token := strings.TrimSuffix(strings.TrimPrefix(request.SuccessURL, "https://stamps.sh/pay/"), "/success")
+			if request.PreviewURL != "https://stamps.sh/pay/"+token+"/preview" {
+				t.Fatalf("preview url = %q, want same token %q", request.PreviewURL, token)
 			}
 		},
 	}
@@ -352,6 +362,10 @@ func TestCheckoutServiceRetryCreatesNewAttemptForCanceledPayment(t *testing.T) {
 	}
 	if len(provider.requests) != 2 || !strings.Contains(provider.requests[1].SuccessURL, "/pay/") || !strings.HasSuffix(provider.requests[1].SuccessURL, "/success") {
 		t.Fatalf("retry success url = %q", provider.requests[1].SuccessURL)
+	}
+	retryToken := strings.TrimSuffix(strings.TrimPrefix(provider.requests[1].SuccessURL, "https://stamps.sh/pay/"), "/success")
+	if provider.requests[1].PreviewURL != "https://stamps.sh/pay/"+retryToken+"/preview" {
+		t.Fatalf("retry preview url = %q, want same token %q", provider.requests[1].PreviewURL, retryToken)
 	}
 
 	oldLink, err := store.GetCheckoutLinkByPaymentIntent(ctx, first.StoredPaymentIntent.ID)

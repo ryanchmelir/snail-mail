@@ -77,6 +77,7 @@ func (p *StripeCheckoutProvider) CreatePaymentIntent(ctx context.Context, reques
 	form.Set("line_items[0][price_data][unit_amount]", strconv.Itoa(request.Amount.Cents))
 	form.Set("line_items[0][price_data][product_data][name]", "stamps.sh letter")
 	form.Set("line_items[0][price_data][product_data][description]", checkoutDescription(request.PageCount))
+	setStripeCheckoutPreviewText(form, request.PreviewURL)
 	setStripeMetadata(form, "metadata", request)
 	setStripeMetadata(form, "payment_intent_data[metadata]", request)
 	setStripeCheckoutBranding(form, p.Branding)
@@ -192,6 +193,14 @@ func setStripeCheckoutBranding(form url.Values, branding StripeCheckoutBranding)
 	setStripeFormIfNotEmpty(form, "branding_settings[button_color]", branding.ButtonColor)
 	setStripeFormIfNotEmpty(form, "branding_settings[border_style]", branding.BorderStyle)
 	setStripeFormIfNotEmpty(form, "branding_settings[font_family]", branding.FontFamily)
+}
+
+func setStripeCheckoutPreviewText(form url.Values, previewURL string) {
+	previewURL = strings.TrimSpace(previewURL)
+	if previewURL == "" {
+		return
+	}
+	form.Set("custom_text[submit][message]", "Preview the exact PDF before paying: [open preview]("+previewURL+")")
 }
 
 func setStripeFormIfNotEmpty(form url.Values, key, value string) {

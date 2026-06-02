@@ -30,6 +30,7 @@ type PaymentIntentRequest struct {
 	PageCount      int
 	SuccessURL     string
 	CancelURL      string
+	PreviewURL     string
 }
 
 type PaymentIntent struct {
