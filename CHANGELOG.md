@@ -5,6 +5,12 @@
 ### Added
 
 - Added
+  `docs/fulfillment-lob-test-rendered-letter-proof-v35-blocked-2026-06-02.md`
+  to preserve the staging v35 Lob rendered-letter proof attempt: the explicit
+  Web Checkout order remained unqueued, queue dry-run refused with
+  `artifact_letter_render_mismatch`, the artifact was only one page, and no Lob
+  request or live-send behavior was attempted.
+- Added
   `docs/fulfillment-owner-controlled-physical-proof-runbook-2026-06-02.md`
   for the future one-letter owner-controlled physical proof using the accepted
   deterministic PDF renderer and `address_placement=top_first_page`. The
