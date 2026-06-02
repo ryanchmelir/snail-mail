@@ -3790,6 +3790,10 @@ func (m *Model) sentText() string {
 	if checkoutURL := m.shortCheckoutURL(); checkoutURL != "" {
 		lines = append(lines, "", "Payment link:")
 		lines = append(lines, m.checkoutLinkLine(checkoutURL))
+		if previewURL := m.checkoutPreviewURL(); previewURL != "" {
+			lines = append(lines, "", "Exact PDF preview:")
+			lines = append(lines, m.checkoutLinkLine(previewURL))
+		}
 	} else if m.rawCheckoutURL() != "" {
 		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Payment link unavailable. Press R for backup link."))
 	}
@@ -3961,6 +3965,14 @@ func (m *Model) rawCheckoutURL() string {
 		return terminalSafeURL(m.checkoutReview.Presentation.RawProviderURL)
 	}
 	return terminalSafeURL(m.currentPaymentIntent().CheckoutURL)
+}
+
+func (m *Model) checkoutPreviewURL() string {
+	checkoutURL := m.shortCheckoutURL()
+	if checkoutURL == "" {
+		return ""
+	}
+	return strings.TrimRight(checkoutURL, "/") + "/preview"
 }
 
 func (m *Model) copyCheckoutURL() string {

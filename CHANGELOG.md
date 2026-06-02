@@ -19,6 +19,12 @@
   customer-visible `mail_...`, approximate-time filtering, receipt-filtered
   no-result behavior, plain no-result behavior, payment/latest-attempt state,
   fulfillment state, address support summaries, and next-action flags.
+- Added a first-party exact PDF preview surface at `/pay/{token}/preview` plus
+  `docs/first-party-pdf-preview-surface.md`. The route reuses the short-lived
+  checkout token, serves the exact persisted PDF artifact bytes tied to the
+  payment intent, sets `Cache-Control: no-store` and no-index headers, and is
+  surfaced in the TUI beside the first-party payment link without changing
+  Stripe Checkout Session creation.
 
 ## 2026-06-01
 

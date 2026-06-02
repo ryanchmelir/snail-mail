@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -64,6 +65,7 @@ func NewHandler(store storage.Store, opts Options) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", server.healthz)
 	mux.HandleFunc("GET /pay/{token}", server.checkoutRedirect)
+	mux.HandleFunc("GET /pay/{token}/preview", server.checkoutPreview)
 	mux.HandleFunc("GET /pay/{token}/success", server.checkoutSuccess)
 	mux.HandleFunc("GET /pay/{token}/cancel", server.checkoutCancel)
 	mux.HandleFunc("GET /payments/stripe/success", server.stripePaymentSuccess)
@@ -168,6 +170,25 @@ func (s *server) checkoutCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeCheckoutPage(w, http.StatusOK, "Payment Canceled", "Your letter was not sent. Return to the terminal to continue.")
+}
+
+func (s *server) checkoutPreview(w http.ResponseWriter, r *http.Request) {
+	setCheckoutNoStore(w)
+	token := strings.TrimSpace(r.PathValue("token"))
+	if !s.allowCheckoutRequest(r, token) {
+		writeCheckoutPage(w, http.StatusTooManyRequests, "Try Again Soon", "This preview link is receiving too many requests. Wait a moment and try again.")
+		return
+	}
+	if s.checkoutLinks == nil {
+		writeCheckoutPage(w, http.StatusServiceUnavailable, "Preview Unavailable", "PDF previews are temporarily unavailable. Return to the terminal to continue.")
+		return
+	}
+	preview, err := s.checkoutLinks.PreviewArtifact(r.Context(), token)
+	if err != nil {
+		writeCheckoutPage(w, http.StatusGone, "PDF Preview Unavailable", "This preview link is expired or unavailable. Return to the terminal to continue.")
+		return
+	}
+	writeCheckoutPDFPreview(w, preview.Artifact.Content)
 }
 
 func (s *server) lookupCheckoutReturn(r *http.Request) (app.CheckoutLinkResolution, error) {
@@ -479,6 +500,17 @@ func writeError(w http.ResponseWriter, status int, message string) {
 
 func setCheckoutNoStore(w http.ResponseWriter) {
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow, noarchive")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+}
+
+func writeCheckoutPDFPreview(w http.ResponseWriter, content []byte) {
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", `inline; filename="stamps-letter-preview.pdf"`)
+	w.Header().Set("Content-Length", strconv.Itoa(len(content)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(content)
 }
 
 func writeCheckoutPage(w http.ResponseWriter, status int, title string, message string) {
