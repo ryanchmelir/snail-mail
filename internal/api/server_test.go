@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -216,6 +217,88 @@ func TestCheckoutLinkRedirectsToProviderURL(t *testing.T) {
 	}
 	if rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("cache control = %q", rec.Header().Get("Cache-Control"))
+	}
+}
+
+func TestCheckoutLinkPreviewServesExactPDFArtifact(t *testing.T) {
+	store := memory.NewStore()
+	links, token, _ := createLinkedCheckout(t, store, "cs_test_bridge_preview")
+	link, err := store.GetCheckoutLinkByTokenHash(context.Background(), links.TokenHash(token))
+	if err != nil {
+		t.Fatalf("get checkout link: %v", err)
+	}
+	intent, err := store.GetPaymentIntent(context.Background(), link.PaymentIntentID)
+	if err != nil {
+		t.Fatalf("get payment intent: %v", err)
+	}
+	artifact, err := store.GetRenderedArtifact(context.Background(), intent.ArtifactID)
+	if err != nil {
+		t.Fatalf("get artifact: %v", err)
+	}
+	handler := NewHandler(store, Options{CheckoutLinks: links})
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/pay/"+token+"/preview", nil)
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d, body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	if !bytes.Equal(rec.Body.Bytes(), artifact.Content) {
+		t.Fatal("preview response bytes differ from stored artifact")
+	}
+	for _, tc := range []struct {
+		name string
+		want string
+	}{
+		{name: "Content-Type", want: "application/pdf"},
+		{name: "Cache-Control", want: "no-store"},
+		{name: "X-Robots-Tag", want: "noindex, nofollow, noarchive"},
+		{name: "Referrer-Policy", want: "no-referrer"},
+		{name: "X-Content-Type-Options", want: "nosniff"},
+		{name: "Content-Disposition", want: `inline; filename="stamps-letter-preview.pdf"`},
+	} {
+		if got := rec.Header().Get(tc.name); got != tc.want {
+			t.Fatalf("%s = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	if rec.Header().Get("Location") != "" {
+		t.Fatalf("preview should not redirect, location = %q", rec.Header().Get("Location"))
+	}
+
+	link, err = store.GetCheckoutLinkByTokenHash(context.Background(), links.TokenHash(token))
+	if err != nil {
+		t.Fatalf("get checkout link after preview: %v", err)
+	}
+	if link.VisitCount != 0 {
+		t.Fatalf("preview should not mark checkout visited, visit count = %d", link.VisitCount)
+	}
+}
+
+func TestCheckoutLinkPreviewRejectsExpiredLink(t *testing.T) {
+	store := memory.NewStore()
+	links, token, _ := createLinkedCheckout(t, store, "cs_test_bridge_preview_expired")
+	link, err := store.GetCheckoutLinkByTokenHash(context.Background(), links.TokenHash(token))
+	if err != nil {
+		t.Fatalf("get checkout link: %v", err)
+	}
+	if _, err := store.UpdateCheckoutLinkStatus(context.Background(), link.ID, domain.CheckoutLinkExpired); err != nil {
+		t.Fatalf("expire link: %v", err)
+	}
+	handler := NewHandler(store, Options{CheckoutLinks: links})
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/pay/"+token+"/preview", nil)
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusGone || !strings.Contains(rec.Body.String(), "PDF Preview Unavailable") {
+		t.Fatalf("expired preview status = %d body = %s", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("expired preview cache control = %q", rec.Header().Get("Cache-Control"))
+	}
+	if rec.Header().Get("X-Robots-Tag") != "noindex, nofollow, noarchive" {
+		t.Fatalf("expired preview robots = %q", rec.Header().Get("X-Robots-Tag"))
 	}
 }
 

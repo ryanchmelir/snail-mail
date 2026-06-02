@@ -33,6 +33,12 @@
   `snailmail-admin fulfillment submissions cancel-before-submission`: command
   discovery, dry-run default behavior, unsafe submitted/provider row refusal,
   post-check unchanged state, support-safe output, and no cancellation applied.
+- Added a first-party exact PDF preview surface at `/pay/{token}/preview` plus
+  `docs/first-party-pdf-preview-surface.md`. The route reuses the short-lived
+  checkout token, serves the exact persisted PDF artifact bytes tied to the
+  payment intent, sets `Cache-Control: no-store` and no-index headers, and is
+  surfaced in the TUI beside the first-party payment link without changing
+  Stripe Checkout Session creation.
 
 ## 2026-06-01
 

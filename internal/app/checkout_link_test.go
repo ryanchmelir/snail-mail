@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"strings"
@@ -86,6 +87,46 @@ func TestCheckoutLinkServiceResolveRedirectsAndTracksVisits(t *testing.T) {
 	}
 }
 
+func TestCheckoutLinkServicePreviewArtifactUsesCheckoutTokenBoundary(t *testing.T) {
+	store := memory.NewStore()
+	ctx := context.Background()
+	user, intent := createCheckoutLinkPayment(t, store, "cs_test_preview")
+	artifact, err := store.GetRenderedArtifact(ctx, intent.ArtifactID)
+	if err != nil {
+		t.Fatalf("get artifact: %v", err)
+	}
+	links := NewCheckoutLinkService(store, CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			return "preview00112233445566778899aabbcc", nil
+		},
+	})
+	view, err := links.CreateOrReuseForPaymentIntent(ctx, user.ID, intent.ID, time.Now().UTC().Add(time.Hour))
+	if err != nil {
+		t.Fatalf("create checkout link: %v", err)
+	}
+
+	preview, err := links.PreviewArtifact(ctx, view.Token)
+	if err != nil {
+		t.Fatalf("preview artifact: %v", err)
+	}
+	if preview.Payment.ID != intent.ID || preview.Artifact.ID != artifact.ID {
+		t.Fatalf("preview boundary = payment %s artifact %s, want %s/%s", preview.Payment.ID, preview.Artifact.ID, intent.ID, artifact.ID)
+	}
+	if !bytes.Equal(preview.Artifact.Content, artifact.Content) {
+		t.Fatal("preview bytes differ from stored rendered artifact")
+	}
+
+	storedLink, err := store.GetCheckoutLinkByTokenHash(ctx, links.TokenHash(view.Token))
+	if err != nil {
+		t.Fatalf("get checkout link: %v", err)
+	}
+	if storedLink.VisitCount != 0 {
+		t.Fatalf("preview should not mark checkout visited, visit count = %d", storedLink.VisitCount)
+	}
+}
+
 func TestCheckoutLinkServiceTreatsPaidAndExpiredLinksAsTerminal(t *testing.T) {
 	store := memory.NewStore()
 	ctx := context.Background()
@@ -126,6 +167,30 @@ func TestCheckoutLinkServiceTreatsPaidAndExpiredLinksAsTerminal(t *testing.T) {
 	}
 	if resolution.State != CheckoutLinkResolutionPaid {
 		t.Fatalf("paid resolution = %s", resolution.State)
+	}
+}
+
+func TestCheckoutLinkServicePreviewArtifactRejectsExpiredToken(t *testing.T) {
+	store := memory.NewStore()
+	ctx := context.Background()
+	user, intent := createCheckoutLinkPayment(t, store, "cs_test_preview_expired")
+	links := NewCheckoutLinkService(store, CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			return "preview-expired-00112233445566", nil
+		},
+		Now: func() time.Time {
+			return time.Unix(1_700_000_100, 0).UTC()
+		},
+	})
+	view, err := links.CreateOrReuseForPaymentIntent(ctx, user.ID, intent.ID, time.Unix(1_700_000_000, 0).UTC())
+	if err != nil {
+		t.Fatalf("create checkout link: %v", err)
+	}
+
+	if _, err := links.PreviewArtifact(ctx, view.Token); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("preview expired error = %v, want ErrNotFound", err)
 	}
 }
 

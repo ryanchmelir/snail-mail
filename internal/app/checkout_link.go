@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ryanchmelir/snail-mail/internal/domain"
+	"github.com/ryanchmelir/snail-mail/internal/render"
 	"github.com/ryanchmelir/snail-mail/internal/storage"
 )
 
@@ -61,6 +62,12 @@ type CheckoutLinkResolution struct {
 	Payment     domain.PaymentIntent
 	State       CheckoutLinkResolutionState
 	RedirectURL string
+}
+
+type CheckoutArtifactPreview struct {
+	Link     domain.CheckoutLink
+	Payment  domain.PaymentIntent
+	Artifact domain.RenderedArtifact
 }
 
 type CheckoutPresentation struct {
@@ -220,6 +227,40 @@ func (s *CheckoutLinkService) Resolve(ctx context.Context, token string) (Checko
 	resolution.State = CheckoutLinkResolutionRedirect
 	resolution.RedirectURL = resolution.Payment.CheckoutURL
 	return resolution, nil
+}
+
+func (s *CheckoutLinkService) PreviewArtifact(ctx context.Context, token string) (CheckoutArtifactPreview, error) {
+	resolution, err := s.Lookup(ctx, token)
+	if err != nil {
+		return CheckoutArtifactPreview{}, err
+	}
+	if !s.now().Before(resolution.Link.ExpiresAt) {
+		return CheckoutArtifactPreview{}, storage.ErrNotFound
+	}
+	switch resolution.State {
+	case CheckoutLinkResolutionOpen, CheckoutLinkResolutionPaid:
+	default:
+		return CheckoutArtifactPreview{}, storage.ErrNotFound
+	}
+	artifact, err := s.store.GetRenderedArtifact(ctx, resolution.Payment.ArtifactID)
+	if err != nil {
+		return CheckoutArtifactPreview{}, err
+	}
+	if artifact.ID != resolution.Payment.ArtifactID ||
+		artifact.UserID != resolution.Payment.UserID ||
+		artifact.LetterID != resolution.Payment.LetterID ||
+		(resolution.Payment.ArtifactHash != "" && artifact.ContentHash != resolution.Payment.ArtifactHash) ||
+		(resolution.Payment.PageCount > 0 && artifact.PageCount != resolution.Payment.PageCount) {
+		return CheckoutArtifactPreview{}, storage.ErrNotFound
+	}
+	if artifact.Format != render.FormatPDF || len(artifact.Content) == 0 {
+		return CheckoutArtifactPreview{}, ErrCheckoutLinkUnavailable
+	}
+	return CheckoutArtifactPreview{
+		Link:     resolution.Link,
+		Payment:  resolution.Payment,
+		Artifact: artifact.Clone(),
+	}, nil
 }
 
 func (s *CheckoutLinkService) ExpireForPaymentIntent(ctx context.Context, paymentIntentID domain.PaymentIntentID) error {

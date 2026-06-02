@@ -1858,6 +1858,15 @@ false promises:
   address support summaries, and next-action flags. Existing staging data did
   not expose an ambiguous `mail_...` through read-only operator surfaces, so
   ambiguous behavior remains covered by the committed admin command test.
+- Web Checkout added the first-party exact PDF preview surface:
+  `/pay/{token}/preview`. The route reuses the existing short-lived checkout
+  token, validates that the persisted PDF artifact matches the payment intent's
+  user, letter, artifact, hash, and page-count boundary, and serves the exact
+  artifact bytes with `Cache-Control: no-store`, no-index, no-referrer, and
+  `nosniff` headers. The TUI now shows the preview URL beside the first-party
+  payment link before payment. Stripe Checkout Session creation, webhooks,
+  payment read-model settings, `/pay/{token}` redirect behavior, fulfillment,
+  migrations, and apply paths were not changed.
 - The first Lob test-mode paid-order preflight record is
   `docs/fulfillment-lob-test-paid-order-preflight-record-2026-05-31.md`:
   queueing one explicit paid order succeeded, but explicit Lob submit returned
