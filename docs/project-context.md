@@ -1736,6 +1736,14 @@ false promises:
   `--apply --confirm-pre-provider-cancel`, refuses leased/provider-submitted/
   accepted/unknown rows, writes a local cancelled fulfillment/letter state with
   redacted output only, and does not touch worker loop or live-send guards.
+- Staging acceptance for the support-safe pre-provider cancellation command is
+  recorded in
+  `docs/fulfillment-support-cancel-staging-acceptance-2026-06-02.md`: Fly
+  release `v29` includes the command, dry-run is default, explicit apply against
+  the existing submitted/provider-backed Lob test row is refused with no state
+  mutation, output avoids raw provider/payment/address/body data, and no
+  cancellation was applied because no owner-approved pending target was
+  provided.
 - Lob verification: `cmd/snailmail-admin fulfillment lob verify-test-submit`
   can create a synthetic Lob test-mode letter with a `test_...` key while
   rejecting live keys and avoiding storage/worker queues.
