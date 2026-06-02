@@ -422,6 +422,50 @@ func TestAddressValidationApprovalGate(t *testing.T) {
 	}
 }
 
+func TestAddressValidationApprovalGateAcceptsEquivalentStructuredCanonicalFormat(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	service := NewAddressValidationService(store, supportSummaryProvider{result: supportSummaryProviderResult{
+		status:            domain.AddressValidationDeliverable,
+		correction:        domain.AddressCorrectionNone,
+		decisionOutcome:   domain.AddressValidationDecisionAutoContinue,
+		correctionClass:   domain.AddressValidationCorrectionClassSafeStandardization,
+		approvalKind:      domain.AddressValidationApprovalAutoStandardized,
+		selectedSource:    domain.AddressValidationSelectedAddressProviderNormalized,
+		normalizedAddress: domain.NewAddress("1 TELEGRAPH HILL BLVD\nSAN FRANCISCO CA 94133-3106"),
+	}})
+
+	review, err := service.ContinueStructuredRecipientAddress(
+		ctx,
+		user.ID,
+		"Grace Hopper",
+		domain.NewStructuredAddress("deliverable", "", "Test", "CA", "11111", "US"),
+	)
+	if err != nil {
+		t.Fatalf("continue fixture address: %v", err)
+	}
+	if !review.CanUseForMail || review.ApprovalID == "" {
+		t.Fatalf("review = %#v, want ready approval", review)
+	}
+
+	view, err := service.CheckApprovedAddress(ctx, AddressValidationInput{
+		UserID:            user.ID,
+		Purpose:           domain.AddressValidationPurposeRecipient,
+		Name:              "Grace Hopper",
+		StructuredAddress: domain.NewStructuredAddress("1 TELEGRAPH HILL BLVD", "", "SAN FRANCISCO", "CA", "94133-3106", "US"),
+	})
+	if err != nil {
+		t.Fatalf("check structured canonical address: %v", err)
+	}
+	if !view.Ready || view.Reason != AddressValidationGateOK || view.ValidationID != review.ValidationID || view.ApprovalID != review.ApprovalID {
+		t.Fatalf("view = %#v, want ready canonical approval", view)
+	}
+}
+
 func TestAddressValidationServiceProviderErrorOverridesDeliverableResult(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()

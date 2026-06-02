@@ -1404,7 +1404,10 @@ func addressValidationApprovalMatchesInput(approval domain.AddressValidationAppr
 	if approval.UserID != input.UserID || approval.Purpose != input.Purpose {
 		return false
 	}
-	return strings.TrimSpace(approval.SelectedAddressFingerprint) == addressValidationInputFingerprint(input)
+	if strings.TrimSpace(approval.SelectedAddressFingerprint) == addressValidationInputFingerprint(input) {
+		return true
+	}
+	return addressValidationSelectedAddressMatchesInput(approval.SelectedName, approval.SelectedAddress, approval.SelectedCountry, input)
 }
 
 func addressValidationInputFingerprint(input AddressValidationInput) string {
@@ -1446,7 +1449,18 @@ func addressValidationMatchesCanonicalInput(validation domain.AddressValidation,
 	if normalizeValidationCountry(canonical.Country) != normalizeValidationCountry(input.Country) {
 		return false
 	}
-	return addressLinesEqual(canonical.Address, input.Address)
+	return addressLinesEquivalentForValidation(canonical.Address, input.Address, canonical.Country)
+}
+
+func addressValidationSelectedAddressMatchesInput(name string, address domain.Address, country string, input AddressValidationInput) bool {
+	input = normalizeAddressValidationInput(input)
+	if strings.TrimSpace(name) != strings.TrimSpace(input.Name) {
+		return false
+	}
+	if normalizeValidationCountry(country) != normalizeValidationCountry(input.Country) {
+		return false
+	}
+	return addressLinesEquivalentForValidation(address, input.Address, country)
 }
 
 func ApprovedCanonicalAddress(validation domain.AddressValidation) (AddressValidationCanonicalAddress, bool) {
@@ -1490,4 +1504,16 @@ func addressLinesEqual(left, right domain.Address) bool {
 		}
 	}
 	return true
+}
+
+func addressLinesEquivalentForValidation(left, right domain.Address, country string) bool {
+	if addressLinesEqual(left, right) {
+		return true
+	}
+	leftStructured, leftOK := domain.StructuredAddressFromLegacyLines(left, country)
+	rightStructured, rightOK := domain.StructuredAddressFromLegacyLines(right, country)
+	if !leftOK || !rightOK {
+		return false
+	}
+	return addressLinesEqual(leftStructured.MailingAddress(), rightStructured.MailingAddress())
 }

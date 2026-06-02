@@ -3513,6 +3513,119 @@ func TestEnterFromReviewPersistsPaymentIntentForIdentifiedUser(t *testing.T) {
 	}
 }
 
+func TestLaunchPathCheckoutAfterStructuredAddressAutoContinue(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	addressProvider := &countingTUIAddressProvider{delegate: canonicalNoCommaTUIAddressProvider{}}
+	addressValidation := app.NewAddressValidationService(store, addressProvider)
+	checkoutLinks := app.NewCheckoutLinkService(store, app.CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			return "launch-path-checkout-nonce", nil
+		},
+	})
+	payments := &retryTuiCheckoutProvider{ids: []string{"cs_test_launch_path"}}
+	checkout := app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), app.NewFakePaymentProvider()).
+		WithAddressValidationService(addressValidation).
+		WithCheckoutLinkService(checkoutLinks).
+		WithCheckoutCoordinator(app.NewCheckoutCoordinator(store, app.DefaultPricingPolicy(), payments, checkoutLinks, app.PaymentProviderStripe))
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithAddressValidationService(addressValidation),
+		WithReturnAddressService(app.NewReturnAddressService(store, addressValidation)),
+		WithCheckoutService(checkout),
+		WithPaymentStatusService(app.NewPaymentStatusServiceWithCheckoutLinks(store, checkoutLinks)),
+	)
+	m.returnAddressView = app.ReturnAddressView{Configured: true, Ready: true}
+	m.fromName.SetValue("Ada Lovelace")
+	m.toName.SetValue("Grace Hopper")
+	m.setRecipientAddressString("deliverable\nTest, CA 11111")
+	m.body.SetValue("Launch path checkout should survive address auto-standardization.")
+	m.step = stepTo
+	m.recipientField = recipientFieldAddress
+	m.focusRecipientAddressField(recipientFieldZip)
+
+	cmd := updateForTest(t, m, controlKey(tea.KeyTab))
+	updateForTest(t, m, runCmdForTest(t, cmd))
+	if m.step != stepBody || !m.recipientAddressValidationReady() {
+		t.Fatalf("recipient auto-continue = step %v ready=%v status=%q", m.step, m.recipientAddressValidationReady(), m.addressStatus)
+	}
+	if got := m.recipientAddressString(); got != "1 TELEGRAPH HILL BLVD\nSAN FRANCISCO, CA 94133-3106" {
+		t.Fatalf("recipient address after auto-continue = %q, want canonical", got)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.step != stepPreview {
+		t.Fatalf("tab from body = step %v, want preview", m.step)
+	}
+	updateForTest(t, m, controlKey(tea.KeyTab))
+	if m.step != stepReview {
+		t.Fatalf("tab from preview = step %v, want review", m.step)
+	}
+	updateForTest(t, m, controlKey(tea.KeyEnter))
+
+	if m.checkoutStatus != "" {
+		t.Fatalf("checkout status = %q, want success", m.checkoutStatus)
+	}
+	if m.step != stepSent {
+		t.Fatalf("enter payment step = %v, want sent", m.step)
+	}
+	if m.checkoutReview.StoredPaymentIntent.ID == "" {
+		t.Fatal("checkout did not create a stored payment intent")
+	}
+	if payments.calls != 1 {
+		t.Fatalf("provider calls = %d, want 1", payments.calls)
+	}
+	if _, err := store.GetPaymentIntent(ctx, m.checkoutReview.StoredPaymentIntent.ID); err != nil {
+		t.Fatalf("get stored payment intent: %v", err)
+	}
+	if _, err := store.GetCheckoutLinkByPaymentIntent(ctx, m.checkoutReview.StoredPaymentIntent.ID); err != nil {
+		t.Fatalf("get checkout link: %v", err)
+	}
+}
+
+func TestReviewPaymentWithUnresolvedRecipientReturnsToEditableRecipientFields(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	addressValidation := app.NewAddressValidationService(store, addressvalidation.NewFakeProvider())
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithAddressValidationService(addressValidation),
+		WithCheckoutService(app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), app.NewFakePaymentProvider()).WithAddressValidationService(addressValidation)),
+	)
+	m.fromName.SetValue("Ada Lovelace")
+	m.toName.SetValue("Grace Hopper")
+	m.setRecipientAddressString("123 Changed St\nArlington, VA 22201")
+	m.body.SetValue("Payment should send unresolved addresses back to the editable form.")
+	m.step = stepReview
+	m.sendReview = m.buildSendReview()
+
+	cmd := updateForTest(t, m, controlKey(tea.KeyEnter))
+	if m.step != stepTo || m.recipientField != recipientFieldZip {
+		t.Fatalf("unresolved recipient payment gate step=%v field=%d, want recipient ZIP", m.step, m.recipientField)
+	}
+	if m.checkoutStatus != "check recipient address before payment" {
+		t.Fatalf("checkout status = %q", m.checkoutStatus)
+	}
+	if !m.recipientZip.Focused() {
+		t.Fatal("recipient ZIP should be focused and editable")
+	}
+	if cmd == nil {
+		t.Fatal("unresolved recipient gate should refresh validation state")
+	}
+}
+
 func TestPreviewUsesRenderArtifactMetadata(t *testing.T) {
 	m := newTestModel()
 	m.step = stepPreview
@@ -3845,6 +3958,46 @@ func (p *countingTUIAddressProvider) ValidateAddress(ctx context.Context, reques
 		p.delegate = addressvalidation.NewFakeProvider()
 	}
 	return p.delegate.ValidateAddress(ctx, request)
+}
+
+type canonicalNoCommaTUIAddressProvider struct{}
+
+func (canonicalNoCommaTUIAddressProvider) ProviderName() string {
+	return addressvalidation.ProviderLob
+}
+
+func (canonicalNoCommaTUIAddressProvider) ValidateAddress(_ context.Context, request addressvalidation.ValidationRequest) (addressvalidation.ValidationResult, error) {
+	normalized := domain.NewAddress("1 TELEGRAPH HILL BLVD\nSAN FRANCISCO CA 94133-3106")
+	return addressvalidation.ValidationResult{
+		NormalizedName:      request.Name,
+		NormalizedAddress:   normalized,
+		Country:             "US",
+		Status:              domain.AddressValidationDeliverable,
+		Deliverability:      "deliverable",
+		CorrectionRequired:  domain.AddressCorrectionNone,
+		Provider:            addressvalidation.ProviderLob,
+		ProviderRawStatus:   "deliverable",
+		ProviderReferenceID: "us_ver_no_comma",
+		Evidence: addressvalidation.AddressValidationEvidence{
+			Provider:          addressvalidation.ProviderLob,
+			ProviderMode:      "test",
+			ProviderFixture:   true,
+			Country:           "US",
+			Deliverability:    "deliverable",
+			ValidAddress:      addressvalidation.EvidenceYes,
+			NormalizedName:    request.Name,
+			NormalizedAddress: normalized,
+		},
+		Decision: addressvalidation.ValidationDecision{
+			Outcome:               addressvalidation.ValidationDecisionAutoContinue,
+			CorrectionClass:       addressvalidation.ValidationCorrectionSafeStandardization,
+			ApprovalKind:          addressvalidation.ValidationApprovalAutoStandardized,
+			SelectedAddressSource: addressvalidation.ValidationSelectedAddressProviderNormalized,
+			Reasons:               []string{"lob_test_fixture_deliverable"},
+			EvidenceVersion:       addressvalidation.AddressValidationEvidenceVersion,
+		},
+		ConfidenceScore: 0.99,
+	}, nil
 }
 
 func (p *retryTuiCheckoutProvider) CreatePaymentIntent(_ context.Context, request app.PaymentIntentRequest) (app.PaymentIntent, error) {

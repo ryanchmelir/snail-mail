@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"strconv"
@@ -1591,7 +1592,8 @@ func (m *Model) createPaymentIntentCmd() tea.Cmd {
 	if m.recipientAddressValidationRequired() && !m.recipientAddressValidationReady() {
 		m.addressStatus = m.recipientAddressValidationBlockMessage()
 		m.checkoutStatus = "check recipient address before payment"
-		m.step = stepPreview
+		m.step = stepTo
+		m.focusRecipientAddressField(recipientFieldZip)
 		return m.refreshRecipientAddressValidationCmd()
 	}
 
@@ -1602,7 +1604,7 @@ func (m *Model) createPaymentIntentCmd() tea.Cmd {
 		m.draftInput(),
 	)
 	if err != nil {
-		m.checkoutStatus = "payment failed"
+		m.applyCheckoutCreateError(err)
 		return nil
 	}
 	m.applyCheckoutReview(review)
@@ -1611,6 +1613,50 @@ func (m *Model) createPaymentIntentCmd() tea.Cmd {
 	m.paymentFromAccount = false
 	m.step = stepSent
 	return tea.Batch(m.refreshPaymentStatusCmd(), m.paymentStatusTickCmd())
+}
+
+func (m *Model) applyCheckoutCreateError(err error) {
+	var gate app.AddressValidationGateError
+	if errors.As(err, &gate) {
+		switch gate.Purpose {
+		case domain.AddressValidationPurposeRecipient:
+			m.checkoutStatus = "check recipient address before payment"
+			m.addressStatus = checkoutAddressGateMessage(gate)
+			m.step = stepTo
+			m.focusRecipientAddressField(recipientFieldZip)
+		case domain.AddressValidationPurposeReturn:
+			m.checkoutStatus = "check sender profile before payment"
+			m.returnAddressStatus = returnAddressCheckMessage(checkoutAddressGateMessage(gate))
+			m.step = stepFrom
+			m.focusSenderReturnAddress()
+		default:
+			m.checkoutStatus = "check address before payment"
+		}
+		return
+	}
+	if errors.Is(err, app.ErrIncompleteDraft) {
+		m.checkoutStatus = "complete letter before payment"
+		m.step = stepPreview
+		return
+	}
+	m.checkoutStatus = "payment failed"
+}
+
+func checkoutAddressGateMessage(gate app.AddressValidationGateError) string {
+	switch gate.Reason {
+	case app.AddressValidationGateMissing:
+		return "check address before payment"
+	case app.AddressValidationGateStale:
+		return "address changed; check again"
+	case app.AddressValidationGateUnapproved:
+		return "review suggested address"
+	case app.AddressValidationGateUndeliverable:
+		return "address could not be verified; edit before payment"
+	case app.AddressValidationGateProviderUnavailable:
+		return "address check unavailable; keep editing or retry"
+	default:
+		return "check address before payment"
+	}
 }
 
 func (m *Model) focusSenderName() {
