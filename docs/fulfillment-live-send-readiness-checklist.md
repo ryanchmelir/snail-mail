@@ -73,8 +73,9 @@ Known blockers:
   routed alert smoke passed, admin list/detail/inspect-provider commands ran,
   and live sends remained disabled.
 - Remaining blockers are production Lob account/webhook/secret review,
-  production webhook smoke, central log retention posture, and explicit
-  principal/product approval for real physical mail.
+  production webhook smoke, central log retention posture, accepted
+  Lob-rendered mailpiece layout, and explicit principal/product approval for
+  real physical mail.
 - Principal/product approval for live mail has not been granted.
 
 ## Non-Negotiable Gates
@@ -211,6 +212,31 @@ Run these before requesting final live-send approval:
   is green for one safe staging target row.
 - [x] Admin list/detail/inspect-provider commands are verified in the target
   environment.
+
+### Lob Letter Rendering And Mailpiece Quality
+
+Use `docs/lob-letter-rendering-contract.md` as the source of truth for this
+gate. This is a launch blocker because the physical received letter is the
+product.
+
+- [ ] The launch mailpiece renderer is versioned in the repository, not hand
+  edited in the Lob Dashboard.
+- [ ] The chosen launch path is explicit: deterministic app-generated PDF, or
+  Lob API-created template with `template_id` and `merge_variables`.
+- [ ] If using Lob templates, Handlebars templates are created through the Lob
+  Templates API with `engine=handlebars`; Dashboard-authored templates are not
+  accepted as the production source of truth.
+- [ ] Letter API requests send `address_placement=top_first_page` explicitly, or
+  an owner-approved alternative is documented with pricing impact.
+- [ ] First-page body content starts below the Lob address/window/barcode
+  reserve and is not covered by Lob's address block.
+- [ ] The PDF body does not duplicate recipient address lines that Lob already
+  prints in the envelope-window address block.
+- [ ] Typography, margins, wrapping, pagination, and blank/long-letter behavior
+  have automated render tests.
+- [ ] Lob test-mode rendered proof is visually inspected and accepted.
+- [ ] One owner-approved physical live proof is received and inspected before
+  public live send.
 
 Use `docs/fulfillment-live-send-preflight-runbook-2026-05-30.md` for the exact
 operator commands, stop conditions, and rollback posture. Passing that runbook
