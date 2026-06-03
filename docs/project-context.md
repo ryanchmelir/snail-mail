@@ -2093,6 +2093,21 @@ false promises:
   path advances paid letters to `payment_authorized` but does not create a
   fulfillment submission; the worker can only submit pending rows created by
   the explicit queue boundary or a future app-owned auto-queue slice.
+- Platform deployed integrated `main` commit `a6de8b9` to Fly staging release
+  `v40` and recorded
+  `docs/staging-main-a6de8b9-auto-lob-deploy-2026-06-03.md`. This release
+  includes the paid-webhook-to-fulfillment-queue boundary, Lob test-mode worker
+  submission path, staging Lob fulfillment runtime config, finalized launch
+  Write flow, and Stripe-owned Letter Preview. API/SSHD/worker Machines were
+  healthy, runtime posture remained Stripe test, Lob test, fulfillment provider
+  `lob`, fulfillment enabled, worker loop enabled, and live sends disabled.
+  Worker logs showed clean zero-claim outcomes with empty error fields. Better
+  Stack Log Shipper was not created because the owner-provided
+  `BETTER_STACK_SOURCE_TOKEN`, `BETTER_STACK_INGESTING_HOST`, and Better Stack
+  search/dashboard proof path were not available in this environment; the
+  staging log-shipper config is prepared at
+  `deploy/fly/staging-log-shipper/fly.toml` with org slug `stamps-sh` and
+  subject filter `logs.snailmail-staging.>`.
 - Live sends: not approved. The readiness checklist requires address
   validation cost/usage observability, exact-release preflight, Lob test-mode
   paid-order preflight, alert routing or an explicit operational exception,
