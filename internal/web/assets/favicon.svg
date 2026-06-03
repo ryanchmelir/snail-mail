@@ -23,7 +23,7 @@
      inkscape:pagecheckerboard="0"
      inkscape:deskcolor="#d1d1d1"
      inkscape:zoom="9.5680737"
-     inkscape:cx="27.957561"
+     inkscape:cx="28.062075"
      inkscape:cy="34.646472"
      inkscape:window-width="1712"
      inkscape:window-height="1040"
@@ -35,7 +35,10 @@
      width="64"
      height="64"
      fill="#050505"
-     id="rect1" />
+     id="rect1"
+     x="0"
+     y="0"
+     rx="12" />
   <rect
      x="12"
      y="12"

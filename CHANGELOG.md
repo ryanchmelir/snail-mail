@@ -54,6 +54,9 @@
   fulfillment provider, fulfillment enabled, live sends enabled, and a
   production worker loop. Stripe remains controlled by secrets and is expected
   to stay in test mode for the owner proof.
+- Regenerated favicon, app icons, and Stripe icon assets from the updated
+  `internal/web/assets/favicon.svg`, and recorded the redacted production
+  invite-secret repair for the owner proof.
 - Fixed the staging Lob worker submit path so `FulfillmentWorker` uses stored
   approved address-validation evidence, passes the account return
   `MailingAddress()` into fulfillment, and accepts common one-line

@@ -14,9 +14,9 @@ reserved for owner-controlled real-letter use.
 
 ```text
 app: snailmail-production
-release_version: 8
-release_id: 1RNM1g3ppxjNQHovKyVvXXaBe
-image: registry.fly.io/snailmail-production:deployment-01KT6ZMH4CZVF5Y70R1HX4J2TV
+release_version: 10
+release_id: wkDoezBKKpMDguwXYGon6QLo
+image: registry.fly.io/snailmail-production:deployment-01KT705ZWQQKG6Y6S893VX5RR1
 api_machine: started, 1/1 checks passing
 sshd_machine: started, 1/1 checks passing
 worker_machine: started
@@ -75,6 +75,19 @@ fulfillment submissions pending/submitted/accepted/problem list: no matches
 worker log: claimed=0 submitted=0 submit_errors=0
 ```
 
+Production invite-secret update after deploy:
+
+```text
+SNAILMAIL_INVITE_CODES: present
+owner_proof_invite_code_present: true
+release_version_after_secret_update: 10
+api_machine: started, 1/1 checks passing
+sshd_machine: started, 1/1 checks passing
+worker_machine: started
+```
+
+The invite value is intentionally not recorded in this repository.
+
 ## Owner Proof Rule
 
 The owner may send one production letter through the normal app flow while the
@@ -84,4 +97,3 @@ production worker to submit the live Lob letter.
 
 Do not have AI agents or engineers create production orders. Use staging for
 all test traffic.
-
