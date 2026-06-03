@@ -107,6 +107,52 @@ func TestReturnAddressServiceCanonicalizesApprovedCorrection(t *testing.T) {
 	}
 }
 
+func TestReturnAddressServiceApprovalPreservesEnteredNameWhenProviderNormalizesName(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	validationService := NewAddressValidationService(store, supportSummaryProvider{result: supportSummaryProviderResult{
+		status:            domain.AddressValidationDeliverable,
+		correction:        domain.AddressCorrectionNone,
+		decisionOutcome:   domain.AddressValidationDecisionAutoContinue,
+		correctionClass:   domain.AddressValidationCorrectionClassSafeStandardization,
+		approvalKind:      domain.AddressValidationApprovalAutoStandardized,
+		selectedSource:    domain.AddressValidationSelectedAddressProviderNormalized,
+		normalizedName:    "ADA LOVELACE",
+		normalizedAddress: domain.NewAddress("1 RETURN WAY\nNEW YORK, NY 10001"),
+	}})
+	service := NewReturnAddressService(store, validationService)
+
+	if _, err := service.SaveReturnAddress(ctx, user.ID, ReturnAddressInput{
+		Name:    "Ada Lovelace",
+		Address: "1 Return Way\nNew York, NY 10001",
+		Country: "US",
+	}); err != nil {
+		t.Fatalf("save return address: %v", err)
+	}
+	validated, err := service.ValidateReturnAddressForReview(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("validate return address: %v", err)
+	}
+	if validated.Validation.NormalizedName != "ADA LOVELACE" {
+		t.Fatalf("normalized name = %q, want provider value", validated.Validation.NormalizedName)
+	}
+
+	approved, err := service.ApproveReturnAddressValidationForReview(ctx, user.ID, validated.Validation.ValidationID)
+	if err != nil {
+		t.Fatalf("approve return address: %v", err)
+	}
+	if approved.ReturnAddress.Name != "Ada Lovelace" {
+		t.Fatalf("return name = %q, want entered name", approved.ReturnAddress.Name)
+	}
+	if approved.ReturnAddress.Address.String() != "1 RETURN WAY\nNEW YORK, NY 10001" {
+		t.Fatalf("return address = %q, want provider-normalized address", approved.ReturnAddress.Address.String())
+	}
+}
+
 func TestReturnAddressServiceUpgradesLegacyValidationMetadataWithoutProviderCall(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()

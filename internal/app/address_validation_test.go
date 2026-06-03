@@ -466,6 +466,49 @@ func TestAddressValidationApprovalGateAcceptsEquivalentStructuredCanonicalFormat
 	}
 }
 
+func TestAddressValidationApprovalPreservesEnteredNameWhenProviderNormalizesName(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	service := NewAddressValidationService(store, supportSummaryProvider{result: supportSummaryProviderResult{
+		status:            domain.AddressValidationDeliverable,
+		correction:        domain.AddressCorrectionNone,
+		decisionOutcome:   domain.AddressValidationDecisionAutoContinue,
+		correctionClass:   domain.AddressValidationCorrectionClassSafeStandardization,
+		approvalKind:      domain.AddressValidationApprovalAutoStandardized,
+		selectedSource:    domain.AddressValidationSelectedAddressProviderNormalized,
+		normalizedName:    "GRACE HOPPER",
+		normalizedAddress: domain.NewAddress("123 MAIN ST\nARLINGTON, VA 22201"),
+	}})
+
+	review, err := service.ContinueRecipientAddress(ctx, user.ID, "Grace Hopper", domain.NewAddress("123 Main St\nArlington, VA 22201"), "US")
+	if err != nil {
+		t.Fatalf("continue recipient address: %v", err)
+	}
+	if !review.CanUseForMail || review.ApprovalID == "" {
+		t.Fatalf("review = %#v, want ready approval", review)
+	}
+	if review.NormalizedName != "GRACE HOPPER" {
+		t.Fatalf("normalized name = %q, want provider value", review.NormalizedName)
+	}
+	if review.CanonicalName != "Grace Hopper" {
+		t.Fatalf("canonical name = %q, want entered name", review.CanonicalName)
+	}
+	approval, err := store.GetAddressValidationApprovalByValidation(ctx, review.ValidationID)
+	if err != nil {
+		t.Fatalf("get approval: %v", err)
+	}
+	if approval.SelectedName != "Grace Hopper" {
+		t.Fatalf("selected name = %q, want entered name", approval.SelectedName)
+	}
+	if approval.SelectedAddress.String() != "123 MAIN ST\nARLINGTON, VA 22201" {
+		t.Fatalf("selected address = %q, want provider-normalized address", approval.SelectedAddress.String())
+	}
+}
+
 func TestAddressValidationServiceProviderErrorOverridesDeliverableResult(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
@@ -1155,6 +1198,7 @@ type supportSummaryProviderResult struct {
 	correctionClass   domain.AddressValidationCorrectionClass
 	approvalKind      domain.AddressValidationApprovalKind
 	selectedSource    domain.AddressValidationSelectedAddressSource
+	normalizedName    string
 	normalizedAddress domain.Address
 }
 
@@ -1195,8 +1239,12 @@ func (p supportSummaryProvider) ValidateAddress(_ context.Context, request valid
 	if selectedSource == "" && status == domain.AddressValidationDeliverable {
 		selectedSource = domain.AddressValidationSelectedAddressProviderNormalized
 	}
+	normalizedName := p.result.normalizedName
+	if normalizedName == "" {
+		normalizedName = request.Name
+	}
 	return validationprovider.ValidationResult{
-		NormalizedName:     request.Name,
+		NormalizedName:     normalizedName,
 		NormalizedAddress:  normalized,
 		Country:            request.Country,
 		Status:             status,
@@ -1210,7 +1258,7 @@ func (p supportSummaryProvider) ValidateAddress(_ context.Context, request valid
 			Country:           request.Country,
 			Deliverability:    string(status),
 			ValidAddress:      validationprovider.EvidenceYes,
-			NormalizedName:    request.Name,
+			NormalizedName:    normalizedName,
 			NormalizedAddress: normalized,
 		},
 		Decision: validationprovider.ValidationDecision{

@@ -95,7 +95,7 @@ func (s *ContactService) applyApprovedContactAddressValidation(ctx context.Conte
 		Country:           approval.SelectedCountry,
 	}
 	if !addressValidationApprovalMatchesInput(approval, input) &&
-		!addressValidationApprovalCanSilentlyUpdateSavedRecord(validation, approval, input) {
+		!addressValidationApprovalCanUpdateSavedRecord(validation, approval, input) {
 		return storage.ErrConflict
 	}
 

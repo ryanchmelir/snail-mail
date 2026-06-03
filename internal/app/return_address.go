@@ -98,7 +98,7 @@ func (s *ReturnAddressService) ApproveReturnAddressValidationForReview(ctx conte
 	matchesCurrent := addressValidationMatchesInput(validation, currentInput)
 	if approval, approvalErr := s.store.GetAddressValidationApprovalByValidation(ctx, validation.ID); approvalErr == nil {
 		matchesCurrent = addressValidationApprovalMatchesInput(approval, currentInput) ||
-			addressValidationApprovalCanSilentlyUpdateSavedRecord(validation, approval, currentInput)
+			addressValidationApprovalCanUpdateSavedRecord(validation, approval, currentInput)
 	} else if approvalErr != nil && !errors.Is(approvalErr, storage.ErrNotFound) {
 		return ReturnAddressView{}, approvalErr
 	}

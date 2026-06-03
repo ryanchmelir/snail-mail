@@ -235,12 +235,15 @@ func TestContactServiceAttachSilentlyAppliesSafeStandardizationToUnchangedSavedR
 	if contact.Address.String() != "123 DELIVERABLE ST\nARLINGTON, VA 22201" {
 		t.Fatalf("contact address = %q, want provider-normalized safe standardization", contact.Address.String())
 	}
+	if contact.Name != "Grace Hopper" {
+		t.Fatalf("contact name = %q, want entered name", contact.Name)
+	}
 	if contact.AddressValidationApprovalID != review.ApprovalID || !contact.HasReusableRecipientAddressValidation() {
 		t.Fatalf("attached contact = %#v, want reusable approval metadata", contact)
 	}
 }
 
-func TestContactServiceAttachDoesNotOverwriteSavedRecipientWithMaterialCorrection(t *testing.T) {
+func TestContactServiceAttachAppliesAcceptedMaterialSuggestionToUnchangedSavedRecipient(t *testing.T) {
 	store := memory.NewStore()
 	contacts := NewContactService(store)
 	validationService := NewAddressValidationService(store, nil)
@@ -265,9 +268,49 @@ func TestContactServiceAttachDoesNotOverwriteSavedRecipientWithMaterialCorrectio
 		t.Fatalf("save contact: %v", err)
 	}
 
+	contact, err = contacts.AttachApprovedAddressValidation(ctx, user.ID, contact.ID, validation.ID)
+	if err != nil {
+		t.Fatalf("attach accepted material correction: %v", err)
+	}
+	if contact.Name != "Grace Hopper" {
+		t.Fatalf("contact name = %q, want entered name", contact.Name)
+	}
+	if contact.Address.String() != "123 NEEDS-CORRECTION ST\nARLINGTON, VA 22201" {
+		t.Fatalf("contact address = %q, want accepted provider suggestion", contact.Address.String())
+	}
+	if contact.AddressValidationApprovalID == "" || contact.AddressValidationID != validation.ID || !contact.HasReusableRecipientAddressValidation() {
+		t.Fatalf("contact validation metadata = %#v, want reusable accepted material suggestion", contact)
+	}
+}
+
+func TestContactServiceAttachRejectsMaterialSuggestionAfterManualDivergence(t *testing.T) {
+	store := memory.NewStore()
+	contacts := NewContactService(store)
+	validationService := NewAddressValidationService(store, nil)
+	ctx := context.Background()
+
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	validation, err := validationService.ValidateRecipientAddress(ctx, user.ID, "Grace Hopper", domain.NewAddress("123 Needs-Correction St\nArlington, VA 22201"), "US")
+	if err != nil {
+		t.Fatalf("validate recipient: %v", err)
+	}
+	if _, err := validationService.ApproveAddressValidation(ctx, user.ID, validation.ID); err != nil {
+		t.Fatalf("approve recipient: %v", err)
+	}
+	contact, err := contacts.SaveContact(ctx, user.ID, "", ContactInput{
+		Name:    "Grace Hopper",
+		Address: "124 Edited St\nArlington, VA 22201",
+	})
+	if err != nil {
+		t.Fatalf("save manually diverged contact: %v", err)
+	}
+
 	_, err = contacts.AttachApprovedAddressValidation(ctx, user.ID, contact.ID, validation.ID)
 	if !errors.Is(err, storage.ErrConflict) {
-		t.Fatalf("attach material correction error = %v, want ErrConflict", err)
+		t.Fatalf("attach material correction after divergence error = %v, want ErrConflict", err)
 	}
 	unchanged, err := store.GetContact(ctx, contact.ID)
 	if err != nil {

@@ -954,7 +954,7 @@ func TestBodyTabResolvesAddressBeforeReview(t *testing.T) {
 	}
 }
 
-func TestSavedRecipientMaterialApprovalDoesNotMutateSavedRecord(t *testing.T) {
+func TestSavedRecipientMaterialApprovalUpdatesSourceSavedRecord(t *testing.T) {
 	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
 	store := memory.NewStore()
 	user, err := store.CreateUser(context.Background())
@@ -1015,14 +1015,14 @@ func TestSavedRecipientMaterialApprovalDoesNotMutateSavedRecord(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get updated contact: %v", err)
 	}
-	if updated.Address.String() != "123 Needs-Correction St\nArlington, VA 22201" {
-		t.Fatalf("saved recipient address = %q, want original material-correction address", updated.Address.String())
+	if updated.Address.String() != "123 NEEDS-CORRECTION ST\nARLINGTON, VA 22201" {
+		t.Fatalf("saved recipient address = %q, want accepted material suggestion", updated.Address.String())
 	}
-	if updated.AddressValidationID != "" || updated.HasReusableRecipientAddressValidation() {
-		t.Fatalf("saved recipient validation metadata = %#v, want no user-choice mutation", updated)
+	if updated.AddressValidationID == "" || !updated.HasReusableRecipientAddressValidation() {
+		t.Fatalf("saved recipient validation metadata = %#v, want reusable accepted material suggestion", updated)
 	}
-	if status := m.contactAddressCheckLabel(updated); status != "needs check" {
-		t.Fatalf("saved recipient check status = %q, want needs check", status)
+	if status := m.contactAddressCheckLabel(updated); status != "checked" {
+		t.Fatalf("saved recipient check status = %q, want checked", status)
 	}
 	updateForTest(t, m, controlKey(tea.KeyTab))
 	if view := m.View(); !strings.Contains(view, "Address check: address updated") || !strings.Contains(view, "this letter") || strings.Contains(view, "Suggested address") || strings.Contains(view, "enter use suggested") {
@@ -1047,11 +1047,11 @@ func TestSavedRecipientMaterialApprovalDoesNotMutateSavedRecord(t *testing.T) {
 	if provider.calls != 1 {
 		t.Fatalf("using an unchanged saved recipient should not call provider before continue, got %d", provider.calls)
 	}
-	if next.recipientAddressValidationReady() {
-		t.Fatalf("user-choice saved recipient should not silently reuse current-letter approval: %#v", next.recipientValidation)
+	if !next.recipientAddressValidationReady() {
+		t.Fatalf("accepted saved-recipient suggestion should reuse approval: %#v", next.recipientValidation)
 	}
-	if view := next.View(); strings.Contains(view, "checked") {
-		t.Fatalf("saved-recipient picker should not show checked state after user-choice-only approval: %q", view)
+	if view := next.View(); !strings.Contains(view, "checked") {
+		t.Fatalf("saved-recipient picker should show checked state after accepted saved-record update: %q", view)
 	}
 }
 
