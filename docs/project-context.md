@@ -1686,6 +1686,33 @@ Slice P28: staging deploy/update for main commit 1db209d.
   checkout token was recorded, no support cancel `--apply` was run, no
   `submit-lob-test` command was run, and no backfill `--apply` was run.
 
+Slice P29: staging deploy/update for main commit 41485bd.
+
+- Preserved `docs/staging-main-41485bd-deploy-2026-06-03.md`.
+- Deployed integrated `main` commit `41485bd` (`Finalize launch write flow`) to
+  `snailmail-staging`, including the finalized TUI launch Write flow,
+  Stripe-owned `Letter Preview`, production public route smoke coverage,
+  address Postgres regression evidence, Web Checkout v37 preview proof
+  evidence, and Launch Ops refined private-proof blockers.
+- Recorded Fly release version `38`, release ID
+  `nRqjnzJmmaOq8HpKjAQz9oyp5`, and image
+  `registry.fly.io/snailmail-staging:deployment-01KT5J276Z0Q0MTHKSWMN7Z51X`.
+- Verified API health `ok`, public pages `200`, Fly machine checks for `api`
+  and `sshd`, public SSH TCP `23234` reaching the Go/Wish auth boundary before
+  expected publickey rejection, `payment_read_model=order_attempt`,
+  `address_provider=lob`, `LOB_API_KEY_MODE=test`, `STRIPE_SECRET_KEY_MODE=test`,
+  and fulfillment guardrails disabled.
+- Verified `/pay/not-a-real-token/preview` returns `410` with
+  `Cache-Control: no-store`, no-index/no-referrer/nosniff headers, and
+  unavailable/expired copy.
+- No production resources were created, no DNS was changed, no production
+  secrets or payment settings were changed, no provider secrets were changed,
+  no runtime code/config or provider behavior was edited by Platform in this
+  deploy-evidence slice, no fulfillment enablement was changed, no live Lob
+  sends were enabled, no worker loop was started, no PDF bytes were fetched or
+  recorded, no checkout token was recorded, no support cancel `--apply` was
+  run, no `submit-lob-test` command was run, and no backfill `--apply` was run.
+
 Slice Address-v34-canonical-normalization-proof: staging evidence for the
 canonical address normalization fix.
 
