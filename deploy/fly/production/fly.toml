@@ -63,6 +63,9 @@ kill_timeout = "5s"
   min_machines_running = 1
 
   [[services.ports]]
+    port = 22
+
+  [[services.ports]]
     port = 23234
 
   [[services.tcp_checks]]

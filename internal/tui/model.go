@@ -954,7 +954,12 @@ func (m *Model) recipientActions() []tuiAction {
 			}),
 		)
 	} else if recipientAddressField(m.recipientField) {
-		if m.recipientAddressDecisionActive() {
+		if m.recipientAddressNeedsValidation() {
+			actions = append(actions, action("tab check", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
+				m.addressStatus = "checking address"
+				return m.retryRecipientAddressCmd()
+			}))
+		} else if m.recipientAddressDecisionActive() {
 			actions = append(actions, m.recipientAddressDecisionActions()...)
 		} else if m.recipientAddressBlocked() {
 			if m.recipientAddressCanRetry() {
@@ -3105,6 +3110,12 @@ func (m *Model) recipientAddressNeedsDecision() bool {
 func (m *Model) recipientAddressCanRetry() bool {
 	return m.recipientValidationMatchesCurrent() &&
 		m.recipientValidation.State == app.AddressValidationReviewBlocked &&
+		m.recipientValidation.CanValidate
+}
+
+func (m *Model) recipientAddressNeedsValidation() bool {
+	return m.recipientValidationMatchesCurrent() &&
+		m.recipientValidation.State == app.AddressValidationReviewNeedsValidate &&
 		m.recipientValidation.CanValidate
 }
 

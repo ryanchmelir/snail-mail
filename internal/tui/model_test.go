@@ -2508,6 +2508,71 @@ func TestRecipientStaleReviewCanValidateAgain(t *testing.T) {
 	}
 }
 
+func TestRecipientStaleReviewTabForcesFreshValidation(t *testing.T) {
+	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	addressValidation := app.NewAddressValidationService(store, provider)
+	input := app.AddressValidationInput{
+		UserID:  user.ID,
+		Purpose: domain.AddressValidationPurposeRecipient,
+		Name:    "Charles Chmelir",
+		Address: domain.NewAddress("123 Needs-Correction St\nArlington, VA 22201"),
+		Country: "US",
+	}
+	review, err := addressValidation.ContinueAddress(context.Background(), input)
+	if err != nil {
+		t.Fatalf("continue initial correction: %v", err)
+	}
+	if review.State != app.AddressValidationReviewNeedsReview {
+		t.Fatalf("initial correction review = %#v, want needs review", review)
+	}
+	if _, err := addressValidation.ApproveAddressValidationForReview(context.Background(), user.ID, review.ValidationID); err != nil {
+		t.Fatalf("approve initial correction: %v", err)
+	}
+	stale, err := addressValidation.ReviewAddressValidation(context.Background(), input)
+	if err != nil {
+		t.Fatalf("review original address after correction approval: %v", err)
+	}
+	if stale.State != app.AddressValidationReviewNeedsValidate || stale.Reason != app.AddressValidationGateStale || !stale.CanValidate {
+		t.Fatalf("stale review = %#v, want validateable stale", stale)
+	}
+	if provider.calls != 1 {
+		t.Fatalf("setup provider calls = %d, want 1", provider.calls)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithAddressValidationService(addressValidation),
+	)
+	m.step = stepTo
+	m.toName.SetValue(input.Name)
+	m.setRecipientAddressString(input.Address.String())
+	m.focusRecipientAddressField(recipientFieldZip)
+	m.recipientValidation = stale
+	m.recipientValidationKey = m.currentRecipientValidationKey()
+	m.addressStatus = recipientAddressReviewStatus(stale)
+
+	cmd := updateForTest(t, m, controlKey(tea.KeyTab))
+	if cmd == nil {
+		t.Fatal("tab from stale review should force a fresh validation command")
+	}
+	updateForTest(t, m, runCmdForTest(t, cmd))
+	if provider.calls != 2 {
+		t.Fatalf("provider calls after forced stale retry = %d, want 2", provider.calls)
+	}
+	if m.recipientValidation.Reason == app.AddressValidationGateStale || strings.Contains(m.addressStatus, "changed") {
+		t.Fatalf("stale retry should not leave user trapped, status=%q review=%#v", m.addressStatus, m.recipientValidation)
+	}
+	if m.recipientValidation.State != app.AddressValidationReviewNeedsReview {
+		t.Fatalf("fresh correction review = %#v, want suggested-address decision", m.recipientValidation)
+	}
+}
+
 func TestAccountAddressBookReusesCheckedSavedRecipient(t *testing.T) {
 	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
 	store := memory.NewStore()
