@@ -36,7 +36,8 @@ experiment. Staging proved the critical shape:
 - public raw SSH/TCP on Fly with a dedicated IPv4;
 - Fly Managed Postgres attached as `SNAILMAIL_DATABASE_URL`;
 - Stripe webhook delivery to the API;
-- fulfillment disabled and live sends blocked by default.
+- invite-gated Stripe test-mode payment flow;
+- Lob-backed address validation and live fulfillment worker path.
 
 Do not create these resources until the owner explicitly approves production
 provisioning:
@@ -70,7 +71,7 @@ Process groups:
 ```text
 api    -> /app/snailmail-api
 sshd   -> /app/snailmail-sshd
-worker -> /app/snailmail-worker, packaged but not started for initial cutover
+worker -> /app/snailmail-worker
 admin  -> /app/snailmail-admin, one-shot only through flyctl ssh console
 ```
 
@@ -79,13 +80,14 @@ Initial production process posture:
 ```text
 api Machines: 1 always-on shared-cpu-1x 256MB in iad
 sshd Machines: 1 always-on shared-cpu-1x 256MB in iad
-worker Machines: 0
+worker Machines: 1 always-on shared-cpu-1x 256MB in iad
 admin Machines: 0
 ```
 
-This is intentionally the smallest production lane. It is enough to prove the
-public web, SSH/TUI, Stripe checkout, and webhook path with real production
-domains. It is not a high-availability launch posture.
+This is intentionally the smallest production lane that can exercise the real
+product end to end. It is enough to prove the public web, SSH/TUI, Stripe
+checkout, webhook path, address validation, and live Lob fulfillment with real
+production domains. It is not a high-availability launch posture.
 
 Production env defaults:
 
@@ -100,10 +102,14 @@ SNAILMAIL_HOST=0.0.0.0
 SNAILMAIL_PORT=23234
 SNAILMAIL_REQUIRE_INVITE=true
 SNAILMAIL_PAYMENT_PROVIDER=stripe
-SNAILMAIL_FULFILLMENT_PROVIDER=fake
-SNAILMAIL_FULFILLMENT_ENABLED=false
-SNAILMAIL_FULFILLMENT_LIVE_SENDS=false
-SNAILMAIL_FULFILLMENT_WORKER_LOOP=false
+SNAILMAIL_PAYMENT_READ_MODEL=order_attempt
+SNAILMAIL_ADDRESS_VALIDATION_PROVIDER=lob
+SNAILMAIL_FULFILLMENT_PROVIDER=lob
+SNAILMAIL_FULFILLMENT_ENABLED=true
+SNAILMAIL_FULFILLMENT_LIVE_SENDS=true
+SNAILMAIL_FULFILLMENT_WORKER_LOOP=true
+SNAILMAIL_FULFILLMENT_WORKER_OWNER=production-lob-worker
+SNAILMAIL_FULFILLMENT_WORKER_LOOP_INTERVAL_SECONDS=60
 SNAILMAIL_FULFILLMENT_ALERT_SINK=log
 SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TIMEOUT_SECONDS=5
 ```
@@ -128,16 +134,18 @@ SSH host-key posture:
   `/app/.ssh`, or a code-supported secret-managed host key. The current code
   only supports Wish's `.ssh/snailmail_ed25519` file path.
 
-Deferred process:
+Production proof operating rule:
 
 ```text
-worker process group remains absent or scaled to 0.
-SNAILMAIL_FULFILLMENT_WORKER_LOOP=false remains set.
-SNAILMAIL_FULFILLMENT_LIVE_SENDS=false remains set.
+The owner may use production to send real Lob letters while the invite gate is
+enabled and Stripe remains in test mode. AI agents and engineers must use
+staging for testing and must not create production orders during the private
+proof window.
 ```
 
-Fulfillment can get a later production preflight, but this production
-environment plan does not start the loop and does not permit live mail.
+Fulfillment live sends are part of the production proof posture. The remaining
+payment restriction is Stripe test mode until the owner approves switching to a
+live Stripe secret.
 
 ## Postgres Plan
 
@@ -317,9 +325,10 @@ Mode requirements:
   Stripe keys and a matching test-mode webhook endpoint.
 - Keep `SNAILMAIL_FULFILLMENT_ALERT_SINK=log` until the owner approves a real
   production webhook alert target. Do not reuse the staging internal alert sink.
-- Do not set live Lob credentials while `SNAILMAIL_FULFILLMENT_LIVE_SENDS` is
-  false unless the owner approves a read-only/config-only verification.
-- Never set `SNAILMAIL_FULFILLMENT_LIVE_SENDS=true` in this slice.
+- Lob live credentials and `SNAILMAIL_FULFILLMENT_LIVE_SENDS=true` are approved
+  for production because production is the real mail-sending environment. The
+  private proof remains invite-gated and Stripe stays test-mode until the owner
+  approves public launch payment mode.
 
 ## Backup And Restore Posture
 
@@ -331,7 +340,7 @@ Baseline:
   read-model flip, fulfillment enablement, or live-send approval.
 - Record backup IDs in the production run record, not in chat-only handoff.
 - Practice a restore from production backup into a non-production validation
-  cluster before live sends or broad launch.
+  cluster before broad launch.
 
 Prepared commands:
 
@@ -352,9 +361,9 @@ Cleanup: temporary restore cluster deleted only after validation evidence is
 recorded
 ```
 
-Do not make a live-send decision until an operator has demonstrated that a
-production backup can be restored and inspected without exposing secrets or
-customer data.
+For the invite-gated owner proof, record a fresh production backup before
+cutover. Complete the non-production restore drill before removing the invite
+gate for public launch.
 
 ## Log Retention Posture
 
@@ -389,10 +398,9 @@ operational gates:
   verified by external test email and reply, not just DNS/MX records.
 - Public support/FAQ/privacy/terms copy has been checked for production launch
   truth, support readiness, and legal/policy fit.
-- If fulfillment is fake, disabled, or live mail is not approved for a private
-  proof, that caveat belongs in the proof invitation and operator runbook.
-  Public marketing pages describe the production product and should not carry
-  staging-only proof-mode disclaimers.
+- The private proof is a real production mail send with Stripe still in test
+  mode. Public marketing pages describe the production product and should not
+  carry staging-only proof-mode disclaimers.
 - Launch-day support first-response templates and operator checklist are
   accepted by the owner.
 - Support can inspect redacted order/payment/artifact/fulfillment state without
@@ -403,9 +411,9 @@ operational gates:
 - Owner dashboard access is verified for Fly, Stripe, Lob, DNS, GitHub, central
   logs, uptime checks, support inbox/tool, and incident channel before public
   launch.
-- Private production proof is also no-go until owner and backup-owner access for
-  the listed launch-day surfaces is verified, even if the proof run exercises
-  only a subset.
+- Private production proof is owner-approved with the invite gate on and Stripe
+  test mode. Public launch still requires the listed launch-day surfaces and
+  operational access to be green or explicitly owner-accepted.
 
 ## Cost Estimate
 
@@ -471,11 +479,11 @@ the first failed step and preserve a redacted blocker report.
 1. Confirm launch mode.
 
    ```text
-   Stripe mode: test-mode private production smoke, or owner-approved live mode
-   Fulfillment provider: fake
-   Fulfillment enabled: false
-   Fulfillment live sends: false
-   Worker loop: false
+   Stripe mode: test mode for owner proof; live mode only after owner approval
+   Fulfillment provider: lob
+   Fulfillment enabled: true
+   Fulfillment live sends: true
+   Worker loop: true
    Invite gate: true
    ```
 

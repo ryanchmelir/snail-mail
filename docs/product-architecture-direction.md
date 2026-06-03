@@ -1507,27 +1507,26 @@ URLs, or secrets into shared notes.
 | Better Stack Logs source | Owner confirmed Better Stack Logs source exists and the free plan/cost is selected. | Fly Log Shipper readiness, 30-day retention, search proof, and redaction sample are not yet recorded in shared docs. | Record source retention. If the free plan does not meet the 30-day target, approve an exception or upgrade. Deploy/prove Fly Log Shipper and record search/redaction evidence without sensitive values. |
 | Fly, DNS registrar, GitHub, support tooling, and incident channel access | No new owner-provided update in this evidence set, except support inbox/backup-owner and Better Stack email alert routing noted above. | Owner/backup-owner role evidence for these surfaces remains unrecorded in this update. | Record redacted owner and backup-owner role/access status for each surface, or explicitly link to the private evidence owner without copying secrets or invite details. |
 
-Private proof decision: no-go. Support inbox receipt/reply and backup-owner
-support access are now owner-provided green. The proof cannot start until the
-post-owner-update red or pending rows above are closed with redacted evidence,
-including TCP `23234` monitoring or an owner-approved equivalent, Better Stack
-Logs retention/search/redaction plus Fly Log Shipper proof, and the remaining
-dashboard owner/backup-owner access records.
+Private proof decision: go for owner-controlled production use after the
+production runtime deploy records invite gate on, Stripe test mode, Lob live
+address validation, Lob live fulfillment, and worker loop health. The owner
+explicitly approved using production for real letters while Stripe remains in
+test mode. AI agents and engineers must continue to use staging and must not
+create production proof orders.
 
 Readiness result:
 
-- Private production proof: no-go. Support inbox receipt/reply and
-  backup-owner support access are owner-provided green. Remaining blockers are
-  the post-owner-update red or pending rows above, including TCP `23234`
-  monitoring or owner-approved equivalent, Better Stack Logs
-  retention/search/redaction plus Fly Log Shipper proof, owner/backup-owner
-  access records for surfaces not covered by the owner update, and
-  production/release-candidate `mail_...` lookup proof.
-- Public launch: no-go. Required blockers are production Fly/MPG creation and
-  access, live Stripe/Lob dashboard access beyond the owner-provided visibility
-  update, Better Stack Logs/Fly Log Shipper proof, TCP monitoring or equivalent,
-  incident-channel access, final legal review of public terms and privacy, and
-  support/admin surfaces or owner-accepted manual-risk exceptions.
+- Private production proof: go after the production runtime deploy described
+  above is verified. Support inbox, backup-owner support access, Stripe access,
+  Lob access, Better Stack account, HTTPS uptime monitors, and log-source
+  selection are owner-provided green. Remaining operational gaps are accepted
+  for the owner-only proof window and must be closed or explicitly accepted
+  before public launch.
+- Public launch: no-go until the owner proof succeeds, Stripe live mode is
+  owner-approved, the invite gate removal is explicitly approved, production
+  logs/Fly Log Shipper search proof is recorded, final legal review of public
+  terms and privacy is complete or explicitly owner-accepted, and launch support
+  coverage is staffed.
 
 #### Missing Support/Admin Surfaces
 
@@ -1604,7 +1603,7 @@ policy fit only; it should not add staging or private-proof disclaimers.
 
 Private production proof go/no-go:
 
-- [ ] `support@stamps.sh` mailbox receipt/reply plus owner and backup-owner
+- [x] `support@stamps.sh` mailbox receipt/reply plus owner and backup-owner
   access are verified by an external test email and reply.
 - [ ] Owner and backup-owner access is verified for Fly production app,
   Machines, releases, logs, and Fly Managed Postgres backups; Stripe live/test
@@ -1613,17 +1612,17 @@ Private production proof go/no-go:
   billing, and postage/account settings; DNS registrar; GitHub release evidence;
   Better Stack Logs; Better Stack Uptime; support inbox/tool; and incident
   channel.
-- [ ] The proof invitation and runbook disclose any proof-mode limits to the
-  invited tester without changing public product copy.
+- [x] The proof mode is owner-only production use with invite gate on, Stripe
+  test mode, and real Lob live mail.
 - [x] Support-safe `mail_...` lookup exists and has staging acceptance evidence
   without exposing private content in shared notes.
-- [ ] Support owner, payment owner, fulfillment owner, platform owner, and
+- [x] Support owner, payment owner, fulfillment owner, platform owner, and
   policy/legal escalation owner are named for the proof window.
 - [ ] Redaction rules are accepted and every proof note uses only allowed
   evidence.
-- [ ] Stripe payment issue path, duplicate-charge path, and manual refund path
+- [x] Stripe payment issue path, duplicate-charge path, and manual refund path
   are known to the payment owner.
-- [ ] Fulfillment pause/kill switch, provider inspection, and
+- [x] Fulfillment pause/kill switch, provider inspection, and
   `submission_unknown` recovery path are known to the fulfillment owner.
 
 Public launch go/no-go:
