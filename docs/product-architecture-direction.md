@@ -1489,25 +1489,45 @@ Closure update from `codex/launch-ops-private-proof-closure` on 2026-06-03:
 | Better Stack Logs source and Fly Log Shipper readiness | None. | No Better Stack source token/ingest host/API access, production Fly app scope, or Fly Log Shipper app was available; no 30-day retention/search/redaction proof. | Provision Better Stack Logs source, set 30-day retention, deploy Fly Log Shipper scoped to production app logs, verify searchable API/SSHD/future-worker logs, and record a redaction sample without sensitive values. |
 | Better Stack Uptime monitor readiness | None. | No Better Stack API/dashboard access or incident target was available; required HTTPS and TCP endpoints are not green. | After endpoint fixes, create Better Stack monitors for `https://stamps.sh/healthz`, `https://stamps.sh/`, and TCP `stamps.sh:23234`, route alerts to the incident channel, and verify owner/backup-owner access. |
 
-Private proof decision: no-go. The proof cannot start until the blocker rows
-above have real owner/backup-owner evidence and the support receipt/reply,
-Better Stack Logs, and Better Stack Uptime gates are verified with redacted
-evidence.
+Owner-provided launch ops evidence update on 2026-06-03 at 10:25 PM ET:
+
+Scope: owner-provided evidence only. This update supersedes earlier local-only
+red rows where the owner explicitly marked a gate green. Do not paste raw Better
+Stack tokens, Fly tokens, provider IDs, email contents, checkout URLs, database
+URLs, or secrets into shared notes.
+
+| Gate | Green evidence | Red or pending evidence | Exact owner action needed |
+| --- | --- | --- | --- |
+| `support@stamps.sh` receipt proof | Owner marked support inbox green. | Underlying receipt artifact is not copied into shared docs. | Retain the private receipt proof in the support tool and record only redacted timestamp/thread status if needed. |
+| `support@stamps.sh` reply proof | Owner marked support inbox green. | Email contents are not copied into shared docs. | Retain the private reply proof in the support tool and record only redacted timestamp/reply status if needed. |
+| Backup-owner support inbox access | Owner marked backup owner green. | No backup-owner identity or invite details are copied into shared docs. | Retain private role/access evidence; shared notes should say only that backup-owner support access is green. |
+| Lob operational access | Owner confirmed Lob test Letters, Address Verification logs, webhook config, billing, postage, and account settings are visible. | Lob live Letters do not exist yet. Lob webhook event logs have no observed events yet. | After first live Letter or Lob webhook event, record only high-level presence/status/counts, not raw provider IDs, event IDs, or provider URLs. |
+| Stripe access | Owner marked Stripe access green. | No raw Stripe object IDs, Checkout URLs, payment links, or dashboard screenshots are copied into shared docs. | Retain private owner/backup-owner role proof; shared notes should record only high-level access/status. |
+| Better Stack account and Uptime | Owner confirmed Better Stack account exists, HTTPS uptime monitors are created, and email alerts route to `hello@stamps.sh`. | TCP `stamps.sh:23234` monitor is not created because Better Stack TCP monitoring requires an upgrade. | Upgrade Better Stack or approve an equivalent TCP monitor before the TCP monitor gate can go green; verify `hello@stamps.sh` alert receipt and backup-owner access without copying alert contents. |
+| Better Stack Logs source | Owner confirmed Better Stack Logs source exists and the free plan/cost is selected. | Fly Log Shipper readiness, 30-day retention, search proof, and redaction sample are not yet recorded in shared docs. | Record source retention. If the free plan does not meet the 30-day target, approve an exception or upgrade. Deploy/prove Fly Log Shipper and record search/redaction evidence without sensitive values. |
+| Fly, DNS registrar, GitHub, support tooling, and incident channel access | No new owner-provided update in this evidence set, except support inbox/backup-owner and Better Stack email alert routing noted above. | Owner/backup-owner role evidence for these surfaces remains unrecorded in this update. | Record redacted owner and backup-owner role/access status for each surface, or explicitly link to the private evidence owner without copying secrets or invite details. |
+
+Private proof decision: no-go. Support inbox receipt/reply and backup-owner
+support access are now owner-provided green. The proof cannot start until the
+post-owner-update red or pending rows above are closed with redacted evidence,
+including TCP `23234` monitoring or an owner-approved equivalent, Better Stack
+Logs retention/search/redaction plus Fly Log Shipper proof, and the remaining
+dashboard owner/backup-owner access records.
 
 Readiness result:
 
-- Private production proof: no-go. Required blockers are support inbox
-  receipt/reply proof, support backup-owner access, named proof-window owners,
-  owner and backup-owner access for Fly, Stripe, Lob, DNS, GitHub, Better Stack
-  Logs, Better Stack Uptime, support tooling, and incident channel, provisioned
-  Fly Log Shipper/Better Stack Logs with initial 30-day retention, provisioned
-  Better Stack Uptime monitors, and production/release-candidate `mail_...`
-  lookup proof.
+- Private production proof: no-go. Support inbox receipt/reply and
+  backup-owner support access are owner-provided green. Remaining blockers are
+  the post-owner-update red or pending rows above, including TCP `23234`
+  monitoring or owner-approved equivalent, Better Stack Logs
+  retention/search/redaction plus Fly Log Shipper proof, owner/backup-owner
+  access records for surfaces not covered by the owner update, and
+  production/release-candidate `mail_...` lookup proof.
 - Public launch: no-go. Required blockers are production Fly/MPG creation and
-  access, live Stripe/Lob dashboard access, Better Stack Logs, Better Stack
-  Uptime monitoring, incident channel, support inbox proof, final legal review
-  of public terms and privacy, and support/admin surfaces or owner-accepted
-  manual-risk exceptions.
+  access, live Stripe/Lob dashboard access beyond the owner-provided visibility
+  update, Better Stack Logs/Fly Log Shipper proof, TCP monitoring or equivalent,
+  incident-channel access, final legal review of public terms and privacy, and
+  support/admin surfaces or owner-accepted manual-risk exceptions.
 
 #### Missing Support/Admin Surfaces
 
