@@ -1660,6 +1660,31 @@ Slice P27: staging deploy/update for main commit d3d0513.
   token was recorded, no support cancel `--apply` was run, no
   `submit-lob-test` command was run, and no backfill `--apply` was run.
 
+Slice P28: staging deploy/update for main commit 1db209d.
+
+- Preserved `docs/staging-main-1db209d-deploy-2026-06-02.md`.
+- Deployed integrated `main` commit `1db209d` (`Record private proof closure
+  blockers`) to `snailmail-staging`, including the private-proof closure
+  blocking evidence already merged on `main`.
+- Recorded Fly release version `37`, release ID
+  `Nj7oGMlVVpZ7JTo2Q8A8PpVK`, and image
+  `registry.fly.io/snailmail-staging:deployment-01KT5FYDVP84ASHKJTMEE1G4A8`.
+- Verified API health `ok`, public pages `200`, Fly machine checks for `api`
+  and `sshd`, public SSH TCP `23234` reaching the Go/Wish auth boundary before
+  expected publickey rejection, `payment_read_model=order_attempt`,
+  `address_provider=lob`, `LOB_API_KEY_MODE=test`, `STRIPE_SECRET_KEY_MODE=test`,
+  and fulfillment guardrails disabled.
+- Verified `/pay/not-a-real-token/preview` returns `410` with
+  `Cache-Control: no-store`, no-index/no-referrer/nosniff headers, and
+  unavailable/expired copy.
+- No production resources were created, no DNS was changed, no production
+  secrets or payment settings were changed, no provider secrets were changed,
+  no runtime code/config or provider behavior was changed by Platform in this
+  slice, no fulfillment enablement was changed, no live Lob sends were enabled,
+  no worker loop was started, no PDF bytes were fetched or recorded, no
+  checkout token was recorded, no support cancel `--apply` was run, no
+  `submit-lob-test` command was run, and no backfill `--apply` was run.
+
 Slice Address-v34-canonical-normalization-proof: staging evidence for the
 canonical address normalization fix.
 
