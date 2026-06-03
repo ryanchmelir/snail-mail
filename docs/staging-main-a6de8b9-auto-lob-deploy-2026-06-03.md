@@ -1,8 +1,9 @@
 # Staging Main a6de8b9 Auto Lob Deploy - 2026-06-03
 
 Status: integrated `main` commit `a6de8b9` deployed to
-`snailmail-staging`; runtime checks passed. Better Stack Log Shipper remains
-blocked on missing owner-provided sink credentials/search access.
+`snailmail-staging`; runtime checks passed. Better Stack Log Shipper deployed
+and configured with the owner-provided Better Stack source. Better Stack
+searchable query proof still needs read/query access or owner dashboard proof.
 
 This report records the staging deploy that includes the paid webhook to
 fulfillment queue boundary, Lob test-mode worker submission path, staging Lob
@@ -185,80 +186,80 @@ Resolved Fly org:
 flyctl orgs list: stamps.sh uses slug stamps-sh
 ```
 
-Current Fly apps in `stamps-sh` after the staging deploy:
-
-```text
-fly-builder-proud-feather-680
-snailmail-staging
-```
-
-No Fly Log Shipper app exists yet in `stamps-sh`.
-
-Prepared repo config:
-
-```text
-deploy/fly/staging-log-shipper/fly.toml
-```
-
-Prepared staging log shipper footprint:
+Fly Log Shipper app:
 
 ```text
 Fly app: snailmail-staging-log-shipper
 Fly org slug: stamps-sh
 Region: iad
-Image: ghcr.io/superfly/fly-log-shipper:latest
+Config: deploy/fly/staging-log-shipper/fly.toml
 Subject filter: logs.snailmail-staging.>
 Queue: snailmail-staging-log-shipper
 Public exposure: none
 Sink: Better Stack Logs
 ```
 
-Required secrets to set on the Log Shipper app only:
+Log Shipper release:
 
 ```text
-ACCESS_TOKEN
-BETTER_STACK_SOURCE_TOKEN
-BETTER_STACK_INGESTING_HOST
+Release ID: 2wL4Q5033yzLKTV4gne6VYK0
+Release version: 1
+Status: complete
+Image: ghcr.io/superfly/fly-log-shipper:latest
+Created: 2026-06-03T02:35:34Z
 ```
 
-Do not set Better Stack secrets on `snailmail-staging` or any production app.
-
-Implementation remains blocked because this worktree/process did not have:
+Log Shipper machine status:
 
 ```text
-BETTER_STACK_SOURCE_TOKEN
-BETTER_STACK_INGESTING_HOST
-Better Stack dashboard/API/search access for the sample query proof
+app:  version 1, iad, started
+app:  version 1, iad, standby stopped
 ```
 
-The process environment and local env files did not contain Better Stack or
-Logtail secret names. Creating an unconfigured Log Shipper app would not prove
-central log delivery, so Platform did not create or deploy an inert shipper.
+Secrets set on the Log Shipper app only, redacted by name/digest:
 
-Prepared command path after owner provides the missing inputs through an
-approved secret channel:
-
-```bash
-export FLY_ORG_CLI="stamps-sh"
-export LOG_SHIPPER_APP="snailmail-staging-log-shipper"
-
-flyctl apps create "$LOG_SHIPPER_APP" --org "$FLY_ORG_CLI"
-
-flyctl secrets set -a "$LOG_SHIPPER_APP" --stage \
-  ACCESS_TOKEN="<readonly-fly-org-token>" \
-  BETTER_STACK_SOURCE_TOKEN="<better-stack-source-token>" \
-  BETTER_STACK_INGESTING_HOST="<better-stack-ingesting-host>"
-
-flyctl deploy \
-  --config deploy/fly/staging-log-shipper/fly.toml \
-  --app "$LOG_SHIPPER_APP" \
-  --remote-only
+```text
+ORG: deployed
+ACCESS_TOKEN: deployed, value not recorded
+BETTER_STACK_SOURCE_TOKEN: deployed, value not recorded
+BETTER_STACK_INGESTING_HOST: deployed, value not recorded
 ```
 
-The readonly Fly org token should be generated and set without recording it in
-docs, chat, or shell transcripts. Better Stack receipt/search proof should
-capture only redacted app/process labels such as `snailmail-staging`, `api`,
-`sshd`, and `worker`.
+No Better Stack secrets were set on `snailmail-staging` or any production app.
+
+Log Shipper startup evidence:
+
+```text
+Configured sinks:
+better-stack
+Vector healthchecks: passed
+Vector started: true
+Sink error/unauthorized/drop scan: no matches
+```
+
+Fresh post-shipper product logs generated for ingestion proof, redacted:
+
+```text
+api: fulfillment alert webhook received owner=platform-staging-smoke source=admin_smoke code=fulfillment_alert_webhook_smoke severity=info
+sshd: staging connect <redacted-remote> true [] dumb 80 24 SSH-2.0-OpenSSH_9.9
+worker: fulfillment worker outcome owner=staging-lob-worker claimed=0 submitted=0 retry_scheduled=0 retry_exhausted=0 unknown=0 failed=0 skipped=0 lease_conflicts=0 submit_errors=0 error=""
+```
+
+Local limitation:
+
+```text
+Better Stack searchable query proof was not completed from this environment.
+The owner-provided Better Stack source token and ingesting host are ingestion
+credentials, not query credentials. A Better Stack dashboard/API query proof
+requires owner Better Stack access or Query API credentials.
+```
+
+Owner follow-up after dashboard/search proof:
+
+```text
+Rotate the Better Stack source token after ingestion/search proof.
+Rotate the Fly readonly org token if the owner wants a short-lived proof token.
+```
 
 ## Guardrails
 
@@ -277,7 +278,9 @@ Fulfillment enabled: yes, staging only
 Fulfillment worker loop enabled: yes, staging only
 Live Lob sends enabled: no
 Better Stack secrets set on product app: no
-Log Shipper app created: no, blocked on sink credentials/search access
+Log Shipper app created: yes, staging only
+Log Shipper app deployed: yes
+Better Stack searchable query proof: not verified locally; needs owner dashboard/API query access
 PDF bytes fetched or recorded: no
 Checkout token recorded: no
 Backfill --apply: no

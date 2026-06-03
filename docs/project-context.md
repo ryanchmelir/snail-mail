@@ -2101,13 +2101,16 @@ false promises:
   Write flow, and Stripe-owned Letter Preview. API/SSHD/worker Machines were
   healthy, runtime posture remained Stripe test, Lob test, fulfillment provider
   `lob`, fulfillment enabled, worker loop enabled, and live sends disabled.
-  Worker logs showed clean zero-claim outcomes with empty error fields. Better
-  Stack Log Shipper was not created because the owner-provided
-  `BETTER_STACK_SOURCE_TOKEN`, `BETTER_STACK_INGESTING_HOST`, and Better Stack
-  search/dashboard proof path were not available in this environment; the
-  staging log-shipper config is prepared at
-  `deploy/fly/staging-log-shipper/fly.toml` with org slug `stamps-sh` and
-  subject filter `logs.snailmail-staging.>`.
+  Worker logs showed clean zero-claim outcomes with empty error fields.
+  Platform then created and deployed `snailmail-staging-log-shipper` under org
+  slug `stamps-sh` using `deploy/fly/staging-log-shipper/fly.toml`, subject
+  filter `logs.snailmail-staging.>`, a Fly readonly org token, and the
+  owner-provided Better Stack source/ingesting host as Fly secrets on the
+  Log Shipper app only. Vector reported the `better-stack` sink configured and
+  healthchecks passing, and fresh redacted API/SSHD/worker log events were
+  generated after the shipper started. Better Stack searchable query proof still
+  requires owner dashboard access or Query API credentials; the source token is
+  ingestion-only and should be rotated after proof.
 - Live sends: not approved. The readiness checklist requires address
   validation cost/usage observability, exact-release preflight, Lob test-mode
   paid-order preflight, alert routing or an explicit operational exception,
