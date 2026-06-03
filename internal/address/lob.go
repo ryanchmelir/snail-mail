@@ -79,7 +79,7 @@ func (p *LobProvider) ValidateAddress(ctx context.Context, request ValidationReq
 		return ValidationResult{}, err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(lobBaseURL(p.BaseURL), "/")+"/v1/us_verifications?case=upper", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(lobBaseURL(p.BaseURL), "/")+"/v1/us_verifications?case=proper", bytes.NewReader(body))
 	if err != nil {
 		return ValidationResult{}, err
 	}
