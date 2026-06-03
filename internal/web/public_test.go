@@ -85,7 +85,7 @@ func TestPublicBrandAssets(t *testing.T) {
 		wantBody    string
 	}{
 		{path: "/favicon.ico", contentType: "image/x-icon", wantPrefix: []byte{0x00, 0x00, 0x01, 0x00}},
-		{path: "/favicon.svg", contentType: "image/svg+xml; charset=utf-8", wantBody: `<svg xmlns="http://www.w3.org/2000/svg"`},
+		{path: "/favicon.svg", contentType: "image/svg+xml; charset=utf-8", wantBody: `aria-label="stamps.sh"`},
 		{path: "/apple-touch-icon.png", contentType: "image/png", wantPrefix: []byte{0x89, 0x50, 0x4e, 0x47}},
 		{path: "/icon-192.png", contentType: "image/png", wantPrefix: []byte{0x89, 0x50, 0x4e, 0x47}},
 		{path: "/icon-512.png", contentType: "image/png", wantPrefix: []byte{0x89, 0x50, 0x4e, 0x47}},
