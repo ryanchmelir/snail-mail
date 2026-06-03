@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -989,6 +991,148 @@ func TestFulfillmentWorkerLeasePreventsDuplicateProviderSubmission(t *testing.T)
 	}
 }
 
+func TestFulfillmentWorkerSubmitsLobTestModeSubmission(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createPaidOrderFulfillmentFixture(t, store, "fake")
+
+	var sawRequest bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawRequest = true
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/letters" {
+			t.Fatalf("request = %s %s", r.Method, r.URL.Path)
+		}
+		username, password, ok := r.BasicAuth()
+		if !ok || username != "test_lob_key" || password != "" {
+			t.Fatalf("basic auth = %q/%q/%v", username, password, ok)
+		}
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Fatalf("parse multipart: %v", err)
+		}
+		if got := r.FormValue("address_placement"); got != LobAddressPlacementTopFirstPage {
+			t.Fatalf("address placement = %q", got)
+		}
+		if got := r.FormValue("to[name]"); got != fixture.letter.ToName {
+			t.Fatalf("to name = %q, want request recipient", got)
+		}
+		if got := r.FormValue("from[name]"); got != "Ada" {
+			t.Fatalf("from name = %q, want saved return address", got)
+		}
+		if got := r.FormValue("metadata[rendered_artifact_id]"); got != string(fixture.artifact.ID) {
+			t.Fatalf("artifact metadata = %q, want %s", got, fixture.artifact.ID)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"ltr_lob_worker_test","status":"rendered"}`))
+	}))
+	defer server.Close()
+
+	provider := NewLobFulfillmentProvider(LobConfig{
+		APIKey:         "test_lob_key",
+		BaseURL:        server.URL,
+		AllowLiveSends: false,
+		ReturnName:     "Ada",
+		ReturnAddress:  domain.NewAddress("987 RETURN RD\nARLINGTON, VA 22201"),
+	})
+	service := NewFulfillmentService(store, provider).
+		WithAddressValidationService(NewAddressValidationService(store, nil))
+	queued, err := service.QueuePaidOrder(ctx, FulfillmentQueuePaidOrderRequest{OrderID: fixture.order.ID})
+	if err != nil {
+		t.Fatalf("queue paid order: %v", err)
+	}
+	if !queued.Created || queued.Submission.Provider != FulfillmentProviderLob {
+		t.Fatalf("queued = %#v", queued)
+	}
+
+	worker := NewFulfillmentWorker(store, provider, FulfillmentWorkerOptions{
+		Owner:         "lob-test-worker",
+		LeaseDuration: time.Minute,
+		BatchSize:     1,
+	})
+	result, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatalf("worker run: %v", err)
+	}
+	if !sawRequest {
+		t.Fatal("Lob test server did not receive worker request")
+	}
+	if result.Claimed != 1 || result.Submitted != 1 || result.SubmitErrors != 0 {
+		t.Fatalf("result = %#v, want one successful Lob submission", result)
+	}
+	submitted, err := store.GetFulfillmentSubmission(ctx, queued.Submission.ID)
+	if err != nil {
+		t.Fatalf("get submission: %v", err)
+	}
+	if submitted.Status != domain.FulfillmentStatusAccepted || submitted.ProviderSubmissionID != "ltr_lob_worker_test" {
+		t.Fatalf("submitted = %#v", submitted)
+	}
+	if submitted.AttemptCount != 1 || submitted.LeaseOwner != "" || submitted.LeaseExpiresAt != nil {
+		t.Fatalf("submitted worker fields = %#v", submitted)
+	}
+	letter, err := store.GetLetter(ctx, fixture.letter.ID)
+	if err != nil {
+		t.Fatalf("get letter: %v", err)
+	}
+	if letter.State != domain.StateAcceptedByProvider {
+		t.Fatalf("letter state = %s, want accepted_by_provider", letter.State)
+	}
+}
+
+func TestFulfillmentWorkerClaimsOnlyConfiguredProvider(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fakeFixture := createPaidOrderFulfillmentFixture(t, store, "fake")
+	lobFixture := createPaidOrderFulfillmentFixture(t, store, "fake")
+
+	fakeService := NewFulfillmentService(store, NewFakeFulfillmentProvider()).
+		WithAddressValidationService(NewAddressValidationService(store, nil))
+	fakeQueued, err := fakeService.QueuePaidOrder(ctx, FulfillmentQueuePaidOrderRequest{OrderID: fakeFixture.order.ID})
+	if err != nil {
+		t.Fatalf("queue fake order: %v", err)
+	}
+
+	lobProvider := &capturingFulfillmentProvider{providerName: FulfillmentProviderLob}
+	lobService := NewFulfillmentService(store, lobProvider).
+		WithAddressValidationService(NewAddressValidationService(store, nil))
+	lobQueued, err := lobService.QueuePaidOrder(ctx, FulfillmentQueuePaidOrderRequest{OrderID: lobFixture.order.ID})
+	if err != nil {
+		t.Fatalf("queue lob order: %v", err)
+	}
+
+	worker := NewFulfillmentWorker(store, lobProvider, FulfillmentWorkerOptions{
+		Owner:         "lob-worker",
+		LeaseDuration: time.Minute,
+		BatchSize:     10,
+	})
+	result, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatalf("worker run: %v", err)
+	}
+	if result.Claimed != 1 || result.Submitted != 1 {
+		t.Fatalf("result = %#v, want only Lob submission claimed", result)
+	}
+	if got := lobProvider.Count(); got != 1 {
+		t.Fatalf("lob provider submissions = %d, want 1", got)
+	}
+	fakeSubmission, err := store.GetFulfillmentSubmission(ctx, fakeQueued.Submission.ID)
+	if err != nil {
+		t.Fatalf("get fake submission: %v", err)
+	}
+	if fakeSubmission.Status != domain.FulfillmentStatusPending ||
+		fakeSubmission.AttemptCount != 0 ||
+		fakeSubmission.LeaseOwner != "" ||
+		fakeSubmission.LeaseExpiresAt != nil ||
+		fakeSubmission.ProviderSubmissionID != "" {
+		t.Fatalf("fake submission was touched by Lob worker = %#v", fakeSubmission)
+	}
+	lobSubmission, err := store.GetFulfillmentSubmission(ctx, lobQueued.Submission.ID)
+	if err != nil {
+		t.Fatalf("get lob submission: %v", err)
+	}
+	if lobSubmission.Status != domain.FulfillmentStatusSubmitted || lobSubmission.ProviderSubmissionID == "" {
+		t.Fatalf("lob submission = %#v, want submitted", lobSubmission)
+	}
+}
+
 func TestFulfillmentWorkerObservesRunOutcome(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
@@ -1287,7 +1431,7 @@ func createPaidOrderFulfillmentFixture(t *testing.T, store storage.Store, paymen
 		t.Fatalf("save return address: %v", err)
 	}
 	base := createPaidFulfillmentFixtureForUser(t, store, user, address, recipientValidation.ID)
-	order := domain.NewMailOrder(user.ID, base.letter.ID, base.artifact.ID, "order-paid-order")
+	order := domain.NewMailOrder(user.ID, base.letter.ID, base.artifact.ID, "order-paid-order-"+string(base.letter.ID))
 	order.Currency = base.intent.Currency
 	order.AmountCents = base.intent.AmountCents
 	order.ArtifactHash = base.artifact.ContentHash
@@ -1297,7 +1441,7 @@ func createPaidOrderFulfillmentFixture(t *testing.T, store storage.Store, paymen
 	if err != nil {
 		t.Fatalf("create mail order: %v", err)
 	}
-	attempt := domain.NewPaymentAttempt(user.ID, order.ID, 1, "attempt-paid-order")
+	attempt := domain.NewPaymentAttempt(user.ID, order.ID, 1, "attempt-paid-order-"+string(base.letter.ID))
 	attempt.Provider = paymentProvider
 	attempt.ProviderIntentID = base.intent.ProviderIntentID
 	attempt.ProviderCheckoutSessionID = base.intent.ProviderCheckoutSessionID
@@ -1359,10 +1503,10 @@ func createPaidFulfillmentFixtureForUser(t *testing.T, store storage.Store, user
 	if err != nil {
 		t.Fatalf("create artifact: %v", err)
 	}
-	intent := domain.NewPaymentIntent(user.ID, letter.ID, artifact.ID, "checkout-fulfillment")
+	intent := domain.NewPaymentIntent(user.ID, letter.ID, artifact.ID, "checkout-fulfillment-"+string(letter.ID))
 	intent.Provider = "fake"
-	intent.ProviderIntentID = "pi_fake_fulfillment"
-	intent.ProviderPaymentIntentID = "pi_fake_fulfillment"
+	intent.ProviderIntentID = "pi_fake_fulfillment_" + string(letter.ID)
+	intent.ProviderPaymentIntentID = "pi_fake_fulfillment_" + string(letter.ID)
 	intent.Status = domain.PaymentIntentSucceeded
 	intent.Currency = "USD"
 	intent.AmountCents = 299
@@ -1534,15 +1678,21 @@ func (p *countingFailingFulfillmentProvider) Count() int {
 }
 
 type capturingFulfillmentProvider struct {
-	request FulfillmentRequest
+	providerName string
+	request      FulfillmentRequest
+	count        int
 }
 
 func (p *capturingFulfillmentProvider) ProviderName() string {
+	if p.providerName != "" {
+		return p.providerName
+	}
 	return FulfillmentProviderFake
 }
 
 func (p *capturingFulfillmentProvider) SubmitLetter(_ context.Context, request FulfillmentRequest) (FulfillmentProviderSubmission, error) {
 	p.request = request
+	p.count++
 	return FulfillmentProviderSubmission{
 		ProviderSubmissionID: "ltr_capture",
 		Status:               domain.FulfillmentStatusSubmitted,
@@ -1551,4 +1701,8 @@ func (p *capturingFulfillmentProvider) SubmitLetter(_ context.Context, request F
 
 func (p *capturingFulfillmentProvider) ParseWebhook(context.Context, []byte, Header) (FulfillmentProviderEvent, error) {
 	return FulfillmentProviderEvent{}, ErrWebhookEventUnsupported
+}
+
+func (p *capturingFulfillmentProvider) Count() int {
+	return p.count
 }

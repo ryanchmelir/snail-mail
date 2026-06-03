@@ -14,6 +14,34 @@ logs the outcome, and exits:
 SNAILMAIL_FULFILLMENT_ENABLED=true go run ./cmd/snailmail-worker
 ```
 
+### Lob Test-Mode Worker Override
+
+Staging can exercise the worker submission path against Lob test mode without
+turning on production fulfillment. This override is one-shot only and is meant
+for already-queued pending Lob test submissions:
+
+```bash
+SNAILMAIL_FULFILLMENT_ENABLED=false \
+SNAILMAIL_FULFILLMENT_LOB_TEST_WORKER_ENABLED=true \
+SNAILMAIL_FULFILLMENT_PROVIDER=lob \
+SNAILMAIL_FULFILLMENT_LIVE_SENDS=false \
+SNAILMAIL_FULFILLMENT_WORKER_LOOP=false \
+SNAILMAIL_FULFILLMENT_WORKER_LIMIT=1 \
+LOB_API_KEY=test_... \
+go run ./cmd/snailmail-worker
+```
+
+The override fails closed unless all of these are true:
+
+- `SNAILMAIL_FULFILLMENT_PROVIDER=lob`
+- `LOB_API_KEY` begins with `test_`
+- `SNAILMAIL_FULFILLMENT_LIVE_SENDS=false`
+- `SNAILMAIL_FULFILLMENT_WORKER_LOOP=false`
+
+It does not allow `live_...` Lob keys and does not bypass the Lob adapter's
+live-send guard. It also does not queue orders; operators must still create
+pending submissions through the explicit one-order queue command.
+
 Loop mode is opt-in:
 
 ```bash
@@ -50,7 +78,9 @@ backoff is separate from per-submission retry scheduling.
 - Before claiming rows, a worker validates provider submit config when the
   provider implements `FulfillmentSubmitConfigValidator`. Lob return config
   errors and live-send guard failures stop the worker without leasing rows.
-- Workers claim due `pending` fulfillment submissions before submitting them.
+- Workers claim due `pending` fulfillment submissions for the configured
+  provider before submitting them. A Lob worker does not lease fake-provider
+  rows, and a fake worker does not lease Lob rows.
 - A claim writes `lease_owner` and `lease_expires_at` in storage.
 - Memory storage uses its process lock; Postgres uses an atomic
   `FOR UPDATE SKIP LOCKED` claim/update query.

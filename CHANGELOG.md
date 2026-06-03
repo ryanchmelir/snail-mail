@@ -4,6 +4,16 @@
 
 ### Added
 
+- Added a staging-safe Lob test-mode worker path:
+  `SNAILMAIL_FULFILLMENT_LOB_TEST_WORKER_ENABLED=true` lets
+  `cmd/snailmail-worker` process already-pending Lob submissions with a
+  `test_...` key while `SNAILMAIL_FULFILLMENT_ENABLED=false`, live sends false,
+  and worker loop false. Worker claims are now scoped to the configured
+  fulfillment provider, with tests proving Lob test-mode worker submission and
+  fake/Lob pending-row isolation. Added
+  `docs/fulfillment-lob-test-worker-auto-submit-staging-readiness-2026-06-03.md`
+  with the redacted staging readiness check and remaining proof blockers:
+  integrated deploy plus a fresh approved paid Web Checkout order.
 - Added
   `docs/fulfillment-lob-test-rendered-letter-proof-v37-2026-06-03.md`,
   preserving the accepted staging v37 Lob test-mode rendered-letter proof for

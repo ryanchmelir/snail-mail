@@ -6,12 +6,12 @@ paid `mail_order_id` on the deployed exact release.
 
 This runbook replaces the fake-provider-only staging proof as the next
 fulfillment preflight. The goal is to create exactly one pending fulfillment
-submission from exactly one paid, validated staging order, then submit only that
-explicit submission through Lob test mode so the integration is visible in
-Lob's dashboard/logs while remaining unable to generate real mail.
+submission from exactly one paid, validated staging order, then submit it
+through the one-shot worker path with Lob test mode so the integration is
+visible in Lob's dashboard/logs while remaining unable to generate real mail.
 
 This does not approve live sends, does not submit live Lob mail, does not start
-the worker loop, and does not claim a broad queue.
+the worker loop, and does not broaden the order queue boundary.
 
 ## Required Safety Posture
 
@@ -19,15 +19,19 @@ Every command below must run with:
 
 ```text
 SNAILMAIL_FULFILLMENT_ENABLED=false
+SNAILMAIL_FULFILLMENT_LOB_TEST_WORKER_ENABLED=true for the worker step only
 SNAILMAIL_FULFILLMENT_WORKER_LOOP=false
 SNAILMAIL_FULFILLMENT_LIVE_SENDS=false
 SNAILMAIL_FULFILLMENT_PROVIDER=lob
 LOB_API_KEY=test_...
 ```
 
-The admin commands fail closed if fulfillment is enabled, worker loop is
+The admin queue commands fail closed if fulfillment is enabled, worker loop is
 enabled, live sends are enabled, the provider is not `lob`, or the Lob key does
-not begin with `test_`.
+not begin with `test_`. The worker step uses
+`SNAILMAIL_FULFILLMENT_LOB_TEST_WORKER_ENABLED=true`, requires
+`SNAILMAIL_FULFILLMENT_ENABLED=false`, refuses loop mode and live sends, rejects
+`live_...` Lob keys, and claims only pending rows for the configured provider.
 
 ## Operator Variables
 
@@ -198,58 +202,60 @@ preflight_issue_count: 0
 
 Stop if any `preflight_issue` appears.
 
-## 6. Submit Only The Explicit Lob Test Submission
+## 6. Submit Through One-Shot Lob Test Worker
 
 ```bash
 flyctl ssh console -a "$FLY_APP" --process-group "$FLY_PROCESS_GROUP" \
-  --command "sh -lc 'cd /app && SNAILMAIL_RUN_MIGRATIONS=false ./snailmail-admin fulfillment submissions submit-lob-test --submission-id \"$FULFILLMENT_SUBMISSION_ID\" --confirm-lob-test-mode'" \
-  2>&1 | tee "$PREFLIGHT_LOG_DIR/lob-test-submit.txt"
+  --command "sh -lc 'cd /app && SNAILMAIL_RUN_MIGRATIONS=false ./snailmail-admin fulfillment submissions list --status pending --limit 50'" \
+  2>&1 | tee "$PREFLIGHT_LOG_DIR/pending-submissions-before-worker.txt"
+```
+
+Required result before worker submission:
+
+```text
+exactly one pending row with PROVIDER=lob
+that row ID is $FULFILLMENT_SUBMISSION_ID
+```
+
+Stop if there is more than one pending Lob row or if the only pending Lob row is
+not the submission created in step 4.
+
+Run the worker once with batch size 1:
+
+```bash
+flyctl ssh console -a "$FLY_APP" --process-group "$FLY_PROCESS_GROUP" \
+  --command "sh -lc 'cd /app && SNAILMAIL_RUN_MIGRATIONS=false SNAILMAIL_FULFILLMENT_ENABLED=false SNAILMAIL_FULFILLMENT_LOB_TEST_WORKER_ENABLED=true SNAILMAIL_FULFILLMENT_PROVIDER=lob SNAILMAIL_FULFILLMENT_LIVE_SENDS=false SNAILMAIL_FULFILLMENT_WORKER_LOOP=false SNAILMAIL_FULFILLMENT_WORKER_LIMIT=1 ./snailmail-worker'" \
+  2>&1 | tee "$PREFLIGHT_LOG_DIR/lob-test-worker.txt"
 ```
 
 Required result:
 
 ```text
-lob_test_submission_submit=true
-provider: lob
-lob_test_key: true
-fulfillment_enabled: false
-live_sends_enabled: false
-worker_loop_enabled: false
-before_status: pending
-provider_submission_id_present: true
-provider_submission_id_redacted: ltr_...
-fulfillment_attempt_count: 0
-rendered_artifact_id: artifact_...
-rendered_artifact_hash: sha256:...
-rendered_artifact_page_count: 1
-lob_request_attempted: true
-operator_note: Lob test-mode submit path completed; live sends remained disabled
+snail-mail fulfillment worker mode: lob_test
+snail-mail fulfillment provider: lob
+fulfillment worker completed claimed=1 submitted=1
 ```
 
-`after_status` may be `submitted` or `accepted` depending on Lob's test-mode
-response status. Stop if the command returns an error, live sends are reported
-as enabled, the provider submission id is absent, or the output prints a raw
-provider id.
+Then inspect the explicit submission:
 
-If the command fails, it must still print redacted failure evidence before
-returning nonzero:
+```bash
+flyctl ssh console -a "$FLY_APP" --process-group "$FLY_PROCESS_GROUP" \
+  --command "sh -lc 'cd /app && SNAILMAIL_RUN_MIGRATIONS=false ./snailmail-admin payments orders detail --submission-id \"$FULFILLMENT_SUBMISSION_ID\"'" \
+  2>&1 | tee "$PREFLIGHT_LOG_DIR/payment-order-detail-after-worker.txt"
+```
+
+Required result:
 
 ```text
-lob_test_submission_submit=false
-before_status: pending
-after_status: pending
-provider_submission_id_present: false
-fulfillment_attempt_count: 0
-lob_request_attempted: false|true|unknown
-failure_phase: pre_lob_request|lob_response|lob_request_error|unknown
-failure_code:
-failure_message:
+fulfillment_submission_status: submitted|accepted
+fulfillment_submission_provider: lob
+fulfillment_provider_submission_id_present: true
+fulfillment_attempt_count: 1
 ```
 
-`failure_phase=pre_lob_request` means no Lob letter should exist for this
-submission. Address parsing errors include whether the recipient or return
-address could not be converted into Lob's temporary structured request shape;
-do not retry until the underlying readiness data is corrected.
+Stop if the worker reports any submit error, claims zero rows, claims more than
+one row, live sends are reported as enabled, the provider submission id is
+absent, or the output prints a raw provider id.
 
 ## 7. Evidence Record
 

@@ -1442,6 +1442,36 @@ func Run(t *testing.T, factory Factory) {
 		}
 	})
 
+	t.Run("fulfillment claim filters provider", func(t *testing.T) {
+		store := factory(t)
+		ctx := context.Background()
+		fakeSubmission := createStoretestFulfillmentSubmission(t, store, "fake", "fake-provider")
+		lobSubmission := createStoretestFulfillmentSubmission(t, store, "lob", "lob-provider")
+
+		claimed, err := store.ClaimFulfillmentSubmissionsByProvider(ctx, []domain.FulfillmentSubmissionStatus{domain.FulfillmentStatusPending}, "lob", "lob-worker", time.Minute, 10)
+		if err != nil {
+			t.Fatalf("claim Lob fulfillment submissions: %v", err)
+		}
+		if len(claimed) != 1 || claimed[0].ID != lobSubmission.ID || claimed[0].Provider != "lob" {
+			t.Fatalf("claimed submissions = %#v, want only %s", claimed, lobSubmission.ID)
+		}
+		fakeAfter, err := store.GetFulfillmentSubmission(ctx, fakeSubmission.ID)
+		if err != nil {
+			t.Fatalf("get fake submission: %v", err)
+		}
+		if fakeAfter.LeaseOwner != "" || fakeAfter.LeaseExpiresAt != nil || fakeAfter.AttemptCount != 0 {
+			t.Fatalf("fake submission was leased by Lob provider claim = %#v", fakeAfter)
+		}
+
+		claimedAgain, err := store.ClaimFulfillmentSubmissionsByProvider(ctx, []domain.FulfillmentSubmissionStatus{domain.FulfillmentStatusPending}, "fake", "fake-worker", time.Minute, 10)
+		if err != nil {
+			t.Fatalf("claim fake fulfillment submissions: %v", err)
+		}
+		if len(claimedAgain) != 1 || claimedAgain[0].ID != fakeSubmission.ID || claimedAgain[0].Provider != "fake" {
+			t.Fatalf("claimed fake submissions = %#v, want only %s", claimedAgain, fakeSubmission.ID)
+		}
+	})
+
 	t.Run("cross-user draft overwrite rejected", func(t *testing.T) {
 		store := factory(t)
 		ctx := context.Background()
@@ -1493,6 +1523,54 @@ func Run(t *testing.T, factory Factory) {
 			t.Fatalf("error = %v, want ErrConflict", err)
 		}
 	})
+}
+
+func createStoretestFulfillmentSubmission(t *testing.T, store storage.Store, provider string, suffix string) domain.FulfillmentSubmission {
+	t.Helper()
+	ctx := context.Background()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	letter := domain.NewLetterDraft("Ada", "Grace", domain.NewAddress("123 Main St"), "Hello from "+suffix)
+	letter.UserID = user.ID
+	letter.State = domain.StatePaymentAuthorized
+	letter, err = store.SaveLetter(ctx, letter)
+	if err != nil {
+		t.Fatalf("save letter: %v", err)
+	}
+	pdf := render.RenderPDFLetter(letter, render.PDFOptions{})
+	artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedArtifact(
+		letter,
+		pdf.Format,
+		pdf.ContentHash,
+		pdf.PageCount,
+		pdf.Content,
+		render.PreviewLines(pdf, 6),
+	))
+	if err != nil {
+		t.Fatalf("create artifact: %v", err)
+	}
+	intent := domain.NewPaymentIntent(user.ID, letter.ID, artifact.ID, "checkout-"+suffix)
+	intent.Provider = "fake"
+	intent.ProviderIntentID = "pi_" + suffix
+	intent.ProviderPaymentIntentID = "pi_" + suffix
+	intent.Status = domain.PaymentIntentAuthorized
+	intent.Currency = "USD"
+	intent.AmountCents = 299
+	intent.ArtifactHash = artifact.ContentHash
+	intent.PageCount = artifact.PageCount
+	intent, err = store.CreatePaymentIntent(ctx, intent)
+	if err != nil {
+		t.Fatalf("create payment intent: %v", err)
+	}
+	submission := domain.NewFulfillmentSubmission(user.ID, letter.ID, artifact.ID, intent.ID, "fulfill-"+suffix)
+	submission.Provider = provider
+	submission, err = store.CreateFulfillmentSubmission(ctx, submission)
+	if err != nil {
+		t.Fatalf("create fulfillment submission: %v", err)
+	}
+	return submission
 }
 
 func createStoreTestAddressValidation(t *testing.T, ctx context.Context, store storage.Store, userID domain.UserID, purpose domain.AddressValidationPurpose, name string, address domain.Address) domain.AddressValidation {

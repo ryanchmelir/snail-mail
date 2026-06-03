@@ -2220,6 +2220,18 @@ func (s *Store) ListFulfillmentSubmissionsByStatus(ctx context.Context, statuses
 }
 
 func (s *Store) ClaimFulfillmentSubmissions(ctx context.Context, statuses []domain.FulfillmentSubmissionStatus, owner string, leaseDuration time.Duration, limit int) ([]domain.FulfillmentSubmission, error) {
+	return s.claimFulfillmentSubmissions(ctx, statuses, "", owner, leaseDuration, limit)
+}
+
+func (s *Store) ClaimFulfillmentSubmissionsByProvider(ctx context.Context, statuses []domain.FulfillmentSubmissionStatus, provider string, owner string, leaseDuration time.Duration, limit int) ([]domain.FulfillmentSubmission, error) {
+	provider = strings.TrimSpace(provider)
+	if provider == "" {
+		return nil, storage.ErrInvalidArgument
+	}
+	return s.claimFulfillmentSubmissions(ctx, statuses, provider, owner, leaseDuration, limit)
+}
+
+func (s *Store) claimFulfillmentSubmissions(ctx context.Context, statuses []domain.FulfillmentSubmissionStatus, provider string, owner string, leaseDuration time.Duration, limit int) ([]domain.FulfillmentSubmission, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -2241,6 +2253,9 @@ func (s *Store) ClaimFulfillmentSubmissions(ctx context.Context, statuses []doma
 	now := s.now()
 	var candidates []domain.FulfillmentSubmission
 	for _, submission := range s.fulfillmentSubmissions {
+		if provider != "" && submission.Provider != provider {
+			continue
+		}
 		if _, ok := statusSet[submission.Status]; !ok {
 			continue
 		}

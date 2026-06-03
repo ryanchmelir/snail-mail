@@ -22,10 +22,15 @@ func main() {
 	defer stop()
 
 	owner := runtimecfg.String("SNAILMAIL_FULFILLMENT_WORKER_OWNER", "worker")
-	if !runtimecfg.Bool("SNAILMAIL_FULFILLMENT_ENABLED", false) {
-		log.Print("fulfillment disabled; set SNAILMAIL_FULFILLMENT_ENABLED=true to submit mail")
+	gate, err := fulfillmentWorkerGateFromEnv()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if !gate.Enabled {
+		log.Print(gate.Message)
 		return
 	}
+	log.Printf("snail-mail fulfillment worker mode: %s", gate.Mode)
 	alertSink, alertSinkName, err := fulfillmentAlertSinkFromEnv()
 	if err != nil {
 		log.Fatal(err)
@@ -196,4 +201,39 @@ func logFatalFulfillmentWorkerError(ctx context.Context, owner string, sink app.
 		FinishedAt: now,
 	})
 	log.Fatal(err)
+}
+
+type fulfillmentWorkerGate struct {
+	Enabled bool
+	Mode    string
+	Message string
+}
+
+func fulfillmentWorkerGateFromEnv() (fulfillmentWorkerGate, error) {
+	if runtimecfg.Bool("SNAILMAIL_FULFILLMENT_ENABLED", false) {
+		return fulfillmentWorkerGate{Enabled: true, Mode: "standard"}, nil
+	}
+	if !runtimecfg.Bool("SNAILMAIL_FULFILLMENT_LOB_TEST_WORKER_ENABLED", false) {
+		return fulfillmentWorkerGate{
+			Message: "fulfillment disabled; set SNAILMAIL_FULFILLMENT_ENABLED=true to submit mail",
+		}, nil
+	}
+	if runtimecfg.Bool("SNAILMAIL_FULFILLMENT_WORKER_LOOP", false) {
+		return fulfillmentWorkerGate{}, errors.New("SNAILMAIL_FULFILLMENT_LOB_TEST_WORKER_ENABLED requires SNAILMAIL_FULFILLMENT_WORKER_LOOP=false")
+	}
+	if runtimecfg.Bool("SNAILMAIL_FULFILLMENT_LIVE_SENDS", false) {
+		return fulfillmentWorkerGate{}, fmt.Errorf("%w: Lob test worker requires SNAILMAIL_FULFILLMENT_LIVE_SENDS=false", app.ErrLiveFulfillmentDisabled)
+	}
+	provider := strings.ToLower(strings.TrimSpace(runtimecfg.String("SNAILMAIL_FULFILLMENT_PROVIDER", "fake")))
+	if provider != app.FulfillmentProviderLob {
+		return fulfillmentWorkerGate{}, fmt.Errorf("SNAILMAIL_FULFILLMENT_LOB_TEST_WORKER_ENABLED requires SNAILMAIL_FULFILLMENT_PROVIDER=lob, got %q", provider)
+	}
+	apiKey := runtimecfg.String("LOB_API_KEY", "")
+	if app.IsLobLiveAPIKey(apiKey) {
+		return fulfillmentWorkerGate{}, fmt.Errorf("%w: Lob test worker requires LOB_API_KEY to begin with test_", app.ErrLiveFulfillmentDisabled)
+	}
+	if !app.IsLobTestAPIKey(apiKey) {
+		return fulfillmentWorkerGate{}, fmt.Errorf("%w: Lob test worker requires LOB_API_KEY to begin with test_", app.ErrFulfillmentConfigurationInvalid)
+	}
+	return fulfillmentWorkerGate{Enabled: true, Mode: "lob_test"}, nil
 }

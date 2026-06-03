@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ryanchmelir/snail-mail/internal/domain"
@@ -161,9 +162,14 @@ func (w *FulfillmentWorker) RunOnce(ctx context.Context) (result FulfillmentWork
 	if err := w.validateSubmitConfig(); err != nil {
 		return FulfillmentWorkerResult{}, err
 	}
-	claimed, err := w.store.ClaimFulfillmentSubmissions(
+	providerName := strings.TrimSpace(w.service.provider.ProviderName())
+	if providerName == "" {
+		return FulfillmentWorkerResult{}, storage.ErrInvalidArgument
+	}
+	claimed, err := w.store.ClaimFulfillmentSubmissionsByProvider(
 		ctx,
 		[]domain.FulfillmentSubmissionStatus{domain.FulfillmentStatusPending},
+		providerName,
 		w.options.Owner,
 		w.options.LeaseDuration,
 		w.options.BatchSize,

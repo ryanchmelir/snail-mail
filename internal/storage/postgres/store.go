@@ -2084,6 +2084,18 @@ func (s *Store) ListFulfillmentSubmissionsByStatus(ctx context.Context, statuses
 }
 
 func (s *Store) ClaimFulfillmentSubmissions(ctx context.Context, statuses []domain.FulfillmentSubmissionStatus, owner string, leaseDuration time.Duration, limit int) ([]domain.FulfillmentSubmission, error) {
+	return s.claimFulfillmentSubmissions(ctx, statuses, "", owner, leaseDuration, limit)
+}
+
+func (s *Store) ClaimFulfillmentSubmissionsByProvider(ctx context.Context, statuses []domain.FulfillmentSubmissionStatus, provider string, owner string, leaseDuration time.Duration, limit int) ([]domain.FulfillmentSubmission, error) {
+	provider = strings.TrimSpace(provider)
+	if provider == "" {
+		return nil, storage.ErrInvalidArgument
+	}
+	return s.claimFulfillmentSubmissions(ctx, statuses, provider, owner, leaseDuration, limit)
+}
+
+func (s *Store) claimFulfillmentSubmissions(ctx context.Context, statuses []domain.FulfillmentSubmissionStatus, provider string, owner string, leaseDuration time.Duration, limit int) ([]domain.FulfillmentSubmission, error) {
 	owner = strings.TrimSpace(owner)
 	if len(statuses) == 0 || owner == "" || leaseDuration <= 0 {
 		return nil, storage.ErrInvalidArgument
@@ -2100,6 +2112,12 @@ func (s *Store) ClaimFulfillmentSubmissions(ctx context.Context, statuses []doma
 		placeholders = append(placeholders, fmt.Sprintf("$%d", i+1))
 		args = append(args, status)
 	}
+	providerClause := ""
+	if provider != "" {
+		providerIndex := len(args) + 1
+		args = append(args, provider)
+		providerClause = " AND provider = $" + fmt.Sprint(providerIndex)
+	}
 	now := s.now()
 	ownerIndex := len(args) + 1
 	expiresIndex := len(args) + 2
@@ -2112,6 +2130,7 @@ func (s *Store) ClaimFulfillmentSubmissions(ctx context.Context, statuses []doma
 			SELECT id
 			FROM fulfillment_submissions
 			WHERE status IN (`+strings.Join(placeholders, ", ")+`)
+			  `+providerClause+`
 			  AND (next_attempt_at IS NULL OR next_attempt_at <= $`+fmt.Sprint(nowIndex)+`)
 			  AND (lease_expires_at IS NULL OR lease_expires_at <= $`+fmt.Sprint(nowIndex)+`)
 			ORDER BY created_at ASC, id ASC
