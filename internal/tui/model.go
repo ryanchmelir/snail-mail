@@ -2458,7 +2458,7 @@ func (m *Model) senderView() string {
 		}
 		lines = append(lines, m.senderReturnAddressFormLines()...)
 		lines = append(lines,
-			m.compactInputView("receipt email", m.receiptEmail.View(), m.senderField == senderFieldReceipt),
+			m.compactInputView("contact email", m.receiptEmail.View(), m.senderField == senderFieldReceipt),
 		)
 		lines = append(lines, m.returnValidationSummaryLines()...)
 		return m.widePanel("sender", lipgloss.JoinVertical(lipgloss.Left, lines...))
@@ -2469,7 +2469,7 @@ func (m *Model) senderView() string {
 	}
 	lines = append(lines,
 		"",
-		m.fieldView("receipt email", m.receiptEmail.View(), m.senderField == senderFieldReceipt),
+		m.fieldView("contact email", m.receiptEmail.View(), m.senderField == senderFieldReceipt),
 	)
 	left := m.panel("sender", lipgloss.JoinVertical(lipgloss.Left, lines...))
 	right := m.senderProfilePanel()
@@ -2798,10 +2798,11 @@ func (m *Model) draftPreview() app.DraftPreview {
 
 func (m *Model) draftInput() app.DraftInput {
 	return app.DraftInput{
-		FromName: m.fromName.Value(),
-		ToName:   m.toName.Value(),
-		Address:  m.recipientAddressString(),
-		Body:     m.body.Value(),
+		FromName:     m.fromName.Value(),
+		ContactEmail: m.returnAddressReceiptValue(),
+		ToName:       m.toName.Value(),
+		Address:      m.recipientAddressString(),
+		Body:         m.body.Value(),
 	}
 }
 
@@ -4561,7 +4562,7 @@ func (m *Model) returnAddressEditorText() string {
 	lines = append(lines, m.accountReturnAddressFormLines()...)
 	lines = append(lines,
 		"",
-		m.compactInputView("receipt email", m.returnReceiptEmail.View(), m.returnField == returnAddressFieldReceipt),
+		m.compactInputView("contact email", m.returnReceiptEmail.View(), m.returnField == returnAddressFieldReceipt),
 	)
 	validationLines := m.returnValidationSummaryLines()
 	if len(validationLines) > 0 {

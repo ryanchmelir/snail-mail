@@ -8,11 +8,12 @@ import (
 )
 
 type DraftInput struct {
-	FromName   string
-	ToName     string
-	Address    string
-	Body       string
-	BodyFormat render.InputFormat
+	FromName     string
+	ContactEmail string
+	ToName       string
+	Address      string
+	Body         string
+	BodyFormat   render.InputFormat
 }
 
 type DraftPreview struct {

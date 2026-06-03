@@ -582,11 +582,11 @@ func TestSenderStructuredFieldsUseArrowNavigation(t *testing.T) {
 	m.returnZip.SetValue("10001")
 	updateForTest(t, m, controlKey(tea.KeyDown))
 	if m.senderField != senderFieldReceipt {
-		t.Fatalf("down from sender ZIP = field %d, want receipt email", m.senderField)
+		t.Fatalf("down from sender ZIP = field %d, want contact email", m.senderField)
 	}
 	updateForTest(t, m, controlKey(tea.KeyUp))
 	if m.senderField != senderFieldReturnZip {
-		t.Fatalf("up from receipt email = field %d, want ZIP", m.senderField)
+		t.Fatalf("up from contact email = field %d, want ZIP", m.senderField)
 	}
 }
 
@@ -1265,7 +1265,7 @@ func TestWriteSenderPromotesMissingReturnAddressProfile(t *testing.T) {
 	if !strings.Contains(view, "write / sender") || strings.Contains(view, "write / sender / recipient") {
 		t.Fatalf("sender breadcrumb should show only current step: %q", view)
 	}
-	if !strings.Contains(view, "tab return address") || !strings.Contains(view, "return address not") || !strings.Contains(view, "Sender profile: saved sender; US return address.") || !strings.Contains(view, "street 1") || !strings.Contains(view, "street 2 opt") || !strings.Contains(view, "receipt email") {
+	if !strings.Contains(view, "tab return address") || !strings.Contains(view, "return address not") || !strings.Contains(view, "Sender profile: saved sender; US return address.") || !strings.Contains(view, "street 1") || !strings.Contains(view, "street 2 opt") || !strings.Contains(view, "contact email") {
 		t.Fatalf("missing return address should be promoted in sender: %q", view)
 	}
 
@@ -1371,7 +1371,7 @@ func TestLaunchPathTabsThroughStructuredAddressesWithDeliverableFixtures(t *test
 	m.returnZip.SetValue("10001")
 	updateForTest(t, m, controlKey(tea.KeyTab))
 	if m.senderField != senderFieldReceipt {
-		t.Fatalf("sender ZIP tab should focus receipt email, got %d", m.senderField)
+		t.Fatalf("sender ZIP tab should focus contact email, got %d", m.senderField)
 	}
 	m.receiptEmail.SetValue("first-send@example.test")
 	cmd := updateForTest(t, m, controlKey(tea.KeyTab))
@@ -1567,14 +1567,14 @@ func TestSenderReturnAddressVisibleAtDefaultTerminalSize(t *testing.T) {
 	m.next()
 
 	view := m.View()
-	for _, want := range []string{"write / sender", "return address", "street 1", "1 Return Way", "street 2 opt", "receipt email", "tab return address"} {
+	for _, want := range []string{"write / sender", "return address", "street 1", "1 Return Way", "street 2 opt", "contact email", "tab return address"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("default-size sender view missing %q: %q", want, view)
 		}
 	}
 	m.focusSenderReceipt()
-	if view := m.View(); !strings.Contains(view, "› receipt email") {
-		t.Fatalf("default-size sender view should show focused receipt email: %q", view)
+	if view := m.View(); !strings.Contains(view, "› contact email") {
+		t.Fatalf("default-size sender view should show focused contact email: %q", view)
 	}
 }
 

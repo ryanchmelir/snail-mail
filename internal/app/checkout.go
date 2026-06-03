@@ -14,8 +14,9 @@ var ErrIncompleteDraft = errors.New("incomplete draft")
 var ErrPaymentRetryUnavailable = errors.New("payment retry unavailable")
 
 type SendReview struct {
-	Preview DraftPreview
-	Quote   PriceQuote
+	Preview      DraftPreview
+	Quote        PriceQuote
+	ContactEmail string
 }
 
 type CheckoutReview struct {
@@ -31,8 +32,9 @@ type CheckoutReview struct {
 func BuildSendReview(input DraftInput, pricing PricingPolicy) SendReview {
 	preview := BuildDraftPreview(input)
 	return SendReview{
-		Preview: preview,
-		Quote:   pricing.QuoteArtifact(preview.Artifact),
+		Preview:      preview,
+		Quote:        pricing.QuoteArtifact(preview.Artifact),
+		ContactEmail: strings.TrimSpace(input.ContactEmail),
 	}
 }
 
@@ -100,9 +102,10 @@ func (s *CheckoutService) CreatePaymentIntent(ctx context.Context, input DraftIn
 	}
 
 	intent, err := s.payments.CreatePaymentIntent(ctx, PaymentIntentRequest{
-		Amount:       review.Quote.Total,
-		ArtifactHash: review.Preview.Artifact.ContentHash,
-		PageCount:    review.Quote.PageCount,
+		Amount:        review.Quote.Total,
+		CustomerEmail: review.ContactEmail,
+		ArtifactHash:  review.Preview.Artifact.ContentHash,
+		PageCount:     review.Quote.PageCount,
 	})
 	if err != nil {
 		return CheckoutReview{}, err
@@ -169,6 +172,7 @@ func (s *CheckoutService) CreatePaymentIntentForUser(ctx context.Context, userID
 
 	providerIntent, err := s.payments.CreatePaymentIntent(ctx, PaymentIntentRequest{
 		Amount:         review.Quote.Total,
+		CustomerEmail:  review.ContactEmail,
 		IdempotencyKey: idempotencyKey,
 		ArtifactID:     string(artifact.ID),
 		ArtifactHash:   artifact.ContentHash,
@@ -206,7 +210,7 @@ func (s *CheckoutService) CreatePaymentIntentForUser(ctx context.Context, userID
 		}
 		return CheckoutReview{}, err
 	}
-	if _, _, err := syncPaymentAttemptForIntent(ctx, s.store, stored, paymentAttemptSyncOptions{ExpiresAt: providerIntent.CheckoutExpiresAt}); err != nil {
+	if _, _, err := syncPaymentAttemptForIntent(ctx, s.store, stored, paymentAttemptSyncOptions{ExpiresAt: providerIntent.CheckoutExpiresAt, ContactEmail: review.ContactEmail}); err != nil {
 		return CheckoutReview{}, err
 	}
 

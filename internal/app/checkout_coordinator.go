@@ -184,7 +184,7 @@ func (c *CheckoutCoordinator) RetryCheckout(ctx context.Context, userID domain.U
 		return CheckoutReview{}, err
 	}
 
-	_, previousAttempt, err := syncPaymentAttemptForIntent(ctx, c.store, previous, paymentAttemptSyncOptions{})
+	order, previousAttempt, err := syncPaymentAttemptForIntent(ctx, c.store, previous, paymentAttemptSyncOptions{})
 	if err != nil {
 		return CheckoutReview{}, err
 	}
@@ -197,7 +197,7 @@ func (c *CheckoutCoordinator) RetryCheckout(ctx context.Context, userID domain.U
 	}
 
 	idempotencyKey := DefaultPaymentRetryIdempotencyKey(userID, previous.ID)
-	review := retrySendReview(letter, artifact, previous)
+	review := retrySendReview(letter, artifact, previous, order.ReceiptEmail)
 	if existing, err := c.store.GetPaymentIntentByIdempotencyKey(ctx, userID, idempotencyKey); err == nil {
 		if existing.LetterID != previous.LetterID || existing.ArtifactID != previous.ArtifactID || existing.ArtifactHash != previous.ArtifactHash || existing.AmountCents != previous.AmountCents {
 			return CheckoutReview{}, storage.ErrConflict
@@ -280,7 +280,7 @@ func (c *CheckoutCoordinator) RetryCheckout(ctx context.Context, userID domain.U
 }
 
 func (c *CheckoutCoordinator) completeProviderCheckout(ctx context.Context, review SendReview, stored domain.PaymentIntent) (CheckoutReview, error) {
-	if _, _, err := syncPaymentAttemptForIntent(ctx, c.store, stored, paymentAttemptSyncOptions{}); err != nil {
+	if _, _, err := syncPaymentAttemptForIntent(ctx, c.store, stored, paymentAttemptSyncOptions{ContactEmail: review.ContactEmail}); err != nil {
 		return CheckoutReview{}, err
 	}
 	linkView, err := c.links.CreateOrReuseForPaymentIntent(ctx, stored.UserID, stored.ID, time.Time{})
@@ -290,6 +290,7 @@ func (c *CheckoutCoordinator) completeProviderCheckout(ctx context.Context, revi
 
 	providerIntent, err := c.payments.CreatePaymentIntent(ctx, PaymentIntentRequest{
 		Amount:         review.Quote.Total,
+		CustomerEmail:  review.ContactEmail,
 		IdempotencyKey: stored.IdempotencyKey,
 		ArtifactID:     string(stored.ArtifactID),
 		ArtifactHash:   stored.ArtifactHash,
@@ -412,7 +413,7 @@ func (c *CheckoutCoordinator) expireCheckoutLink(ctx context.Context, paymentInt
 	return err
 }
 
-func retrySendReview(letter domain.Letter, artifact domain.RenderedArtifact, previous domain.PaymentIntent) SendReview {
+func retrySendReview(letter domain.Letter, artifact domain.RenderedArtifact, previous domain.PaymentIntent, contactEmail string) SendReview {
 	rendered := letterrender.Artifact{
 		Format:      artifact.Format,
 		ContentHash: artifact.ContentHash,
@@ -433,5 +434,6 @@ func retrySendReview(letter domain.Letter, artifact domain.RenderedArtifact, pre
 				Cents:    previous.AmountCents,
 			},
 		},
+		ContactEmail: strings.TrimSpace(contactEmail),
 	}
 }

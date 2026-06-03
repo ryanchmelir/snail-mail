@@ -32,7 +32,7 @@ An SSH-only terminal UI that turns keystrokes into **real USPS mail**.
   backed by the app-layer retry model
 - Backend payment completion is wired through Stripe webhooks, and fulfillment
   can be queued/submitted through app services. The TUI final-send path is not
-  fully wired yet; receipt email, return address UI, address validation, and
+  fully wired yet; contact email, return address UI, address validation, and
   full receipt/order views are still product gaps.
 
 ## Run locally
