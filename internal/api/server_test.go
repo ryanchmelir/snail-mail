@@ -141,6 +141,12 @@ func TestProductionDomainLaunchRouteSmoke(t *testing.T) {
 		}
 		if body := rec.Body.String(); !strings.Contains(body, tc.want) || strings.Contains(body, "Checkout Link") {
 			t.Fatalf("%s body failed production public smoke: %q", tc.path, body)
+		} else {
+			for _, forbidden := range []string{"receipt email", "receipt information"} {
+				if strings.Contains(strings.ToLower(body), forbidden) {
+					t.Fatalf("%s body exposed customer-facing receipt wording %q", tc.path, forbidden)
+				}
+			}
 		}
 	}
 
@@ -316,6 +322,11 @@ func TestStripePaymentReturnPages(t *testing.T) {
 		}
 		if !strings.Contains(rec.Body.String(), tc.want) {
 			t.Fatalf("%s body = %q", tc.path, rec.Body.String())
+		}
+		for _, forbidden := range []string{"receipt email", "receipt information"} {
+			if strings.Contains(strings.ToLower(rec.Body.String()), forbidden) {
+				t.Fatalf("%s body exposed customer-facing receipt wording %q", tc.path, forbidden)
+			}
 		}
 		for _, want := range []string{
 			"$ ssh stamps.sh",

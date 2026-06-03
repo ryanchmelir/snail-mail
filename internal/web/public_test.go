@@ -33,7 +33,7 @@ func TestPublicPagesRender(t *testing.T) {
 		},
 		{
 			path: "/privacy",
-			want: []string{"Addresses and letter content", "Public pages do not show letter content"},
+			want: []string{"Addresses and letter content", "Public pages do not show letter content", "contact email"},
 		},
 		{
 			path: "/terms",
@@ -124,6 +124,7 @@ func TestPublicPagesDoNotExposePrivateOperationalData(t *testing.T) {
 		mux.ServeHTTP(rec, req)
 
 		body := rec.Body.String()
+		lowerBody := strings.ToLower(body)
 		for _, forbidden := range []string{
 			"cs_test_",
 			"pi_",
@@ -154,6 +155,14 @@ func TestPublicPagesDoNotExposePrivateOperationalData(t *testing.T) {
 		} {
 			if strings.Contains(body, forbidden) {
 				t.Fatalf("%s body exposed forbidden value %q", path, forbidden)
+			}
+		}
+		for _, forbidden := range []string{
+			"receipt email",
+			"receipt information",
+		} {
+			if strings.Contains(lowerBody, forbidden) {
+				t.Fatalf("%s body exposed customer-facing receipt wording %q", path, forbidden)
 			}
 		}
 	}

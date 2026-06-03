@@ -176,7 +176,7 @@ var publicPages = map[string]page{
 			{
 				Heading: "Payment data",
 				Paragraphs: []string{
-					"Card entry happens with the payment processor. stamps.sh stores payment status, amount, timing, and receipt information, but not card numbers.",
+					"Card entry happens with the payment processor. stamps.sh stores payment status, amount, timing, and contact email, but not card numbers.",
 				},
 			},
 			{
@@ -188,7 +188,7 @@ var publicPages = map[string]page{
 			{
 				Heading: "Retention",
 				Paragraphs: []string{
-					"Letter, address, payment, and mail records may be retained while needed for delivery, receipts, support, abuse prevention, or legal obligations.",
+					"Letter, address, payment, and mail records may be retained while needed to send the letter, support it, prevent abuse, process refunds or disputes, or meet legal obligations.",
 					"For privacy questions, email support@stamps.sh.",
 				},
 			},
