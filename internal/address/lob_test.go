@@ -21,8 +21,8 @@ func TestLobProviderVerifiesUSAddressWithAuthAndComponents(t *testing.T) {
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/us_verifications" {
 			t.Fatalf("request = %s %s", r.Method, r.URL.Path)
 		}
-		if got := r.URL.Query().Get("case"); got != "upper" {
-			t.Fatalf("case query = %q, want upper", got)
+		if got := r.URL.Query().Get("case"); got != "proper" {
+			t.Fatalf("case query = %q, want proper", got)
 		}
 		username, password, ok := r.BasicAuth()
 		if !ok || username != "live_lob_key" || password != "" {
@@ -48,11 +48,11 @@ func TestLobProviderVerifiesUSAddressWithAuthAndComponents(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{
 			"id":"us_ver_lob_123",
-			"recipient":"GRACE HOPPER",
-			"primary_line":"123 MAIN ST",
-			"secondary_line":"APT 4",
-			"urbanization":"",
-			"last_line":"ARLINGTON VA 22201-1000",
+				"recipient":"Grace Hopper",
+				"primary_line":"123 Main St",
+				"secondary_line":"Apt 4",
+				"urbanization":"",
+				"last_line":"Arlington VA 22201-1000",
 			"valid_address":true,
 			"deliverability":"deliverable",
 			"components":{
@@ -100,10 +100,10 @@ func TestLobProviderVerifiesUSAddressWithAuthAndComponents(t *testing.T) {
 	if result.Status != domain.AddressValidationDeliverable || result.CorrectionRequired != domain.AddressCorrectionNone {
 		t.Fatalf("status/correction = %s/%s", result.Status, result.CorrectionRequired)
 	}
-	if result.NormalizedName != "GRACE HOPPER" {
+	if result.NormalizedName != "Grace Hopper" {
 		t.Fatalf("normalized name = %q", result.NormalizedName)
 	}
-	if got := result.NormalizedAddress.String(); got != "123 MAIN ST\nAPT 4\nARLINGTON VA 22201-1000" {
+	if got := result.NormalizedAddress.String(); got != "123 Main St\nApt 4\nArlington VA 22201-1000" {
 		t.Fatalf("normalized address = %q", got)
 	}
 	if math.Abs(result.ConfidenceScore-0.87) > 0.0001 {
