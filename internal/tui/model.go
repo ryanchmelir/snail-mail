@@ -3152,6 +3152,9 @@ func (m *Model) applyRecipientValidationReview(key string, review app.AddressVal
 	if key == "" || key != m.currentRecipientValidationKey() {
 		return
 	}
+	if m.recipientContinueKey == key {
+		m.recipientContinueKey = ""
+	}
 	if err != nil {
 		m.recipientValidation = app.AddressValidationReview{}
 		m.recipientValidationKey = ""
@@ -3195,7 +3198,7 @@ func (m *Model) continueRecipientAddressCmd() tea.Cmd {
 		return nil
 	}
 	key := recipientValidationKey(input)
-	if m.recipientContinueKey == key {
+	if m.recipientContinueInFlight(key) {
 		m.addressStatus = "checking address"
 		return nil
 	}
@@ -3221,7 +3224,7 @@ func (m *Model) retryRecipientAddressCmd() tea.Cmd {
 		return nil
 	}
 	key := recipientValidationKey(input)
-	if m.recipientContinueKey == key {
+	if m.recipientContinueInFlight(key) {
 		m.addressStatus = "checking address"
 		return nil
 	}
@@ -3235,6 +3238,16 @@ func (m *Model) retryRecipientAddressCmd() tea.Cmd {
 		review, err := service.ContinueAddress(context.Background(), input)
 		return recipientAddressContinueMsg{review: review, err: err, key: key}
 	}
+}
+
+func (m *Model) recipientContinueInFlight(key string) bool {
+	if key == "" || m.recipientContinueKey != key {
+		return false
+	}
+	if m.recipientValidationMatchesCurrent() && m.recipientValidation.CanValidate && !m.recipientValidation.CanUseForMail {
+		return false
+	}
+	return true
 }
 
 func (m *Model) useSuggestedRecipientAddressCmd() tea.Cmd {
@@ -4914,10 +4927,24 @@ func (m *Model) useSelectedContactForDraft() {
 		m.startFreshDraft()
 		m.refreshContacts()
 	}
+	m.refreshReturnAddress()
+	m.hydrateDraftSenderFromProfile()
 	m.applySelectedContact()
 	m.returnStep = stepTo
 	m.step = stepTo
 	m.focusForStep()
+}
+
+func (m *Model) hydrateDraftSenderFromProfile() {
+	if !m.returnAddressView.Configured {
+		return
+	}
+	if strings.TrimSpace(m.fromName.Value()) == "" {
+		m.fromName.SetValue(m.returnAddressView.ReturnAddress.Name)
+	}
+	if strings.TrimSpace(m.receiptEmail.Value()) == "" {
+		m.receiptEmail.SetValue(m.returnAddressView.ReturnAddress.ReceiptEmail)
+	}
 }
 
 func (m *Model) editSelectedContact() {
@@ -4996,6 +5023,7 @@ func (m *Model) saveCurrentRecipient() {
 			}
 		}
 		m.selectContact(contact.ID)
+		m.activeContact = contact.ID
 		m.contactStatus = "Already saved " + contact.Name + "."
 		if contact.HasReusableRecipientAddressValidation() {
 			m.contactStatus += " Address is checked."
@@ -5014,6 +5042,7 @@ func (m *Model) saveCurrentRecipient() {
 	}
 	m.refreshContacts()
 	m.selectContact(contact.ID)
+	m.activeContact = contact.ID
 	m.contactStatus = "Saved " + contact.Name + "."
 	if contact.HasReusableRecipientAddressValidation() {
 		m.contactStatus += " Address is checked."

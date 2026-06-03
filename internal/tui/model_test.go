@@ -2238,6 +2238,119 @@ func TestAccountAddressBookCanUseSavedRecipient(t *testing.T) {
 	}
 }
 
+func TestAccountAddressBookUseHydratesSenderAndRecipientCanValidate(t *testing.T) {
+	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	addressValidation := app.NewAddressValidationService(store, provider)
+	contacts := app.NewContactService(store)
+	returnAddresses := app.NewReturnAddressService(store, addressValidation)
+	if _, err := returnAddresses.SaveReturnAddress(context.Background(), user.ID, app.ReturnAddressInput{
+		Name:              "Ryan Chmelir",
+		StructuredAddress: domain.NewStructuredAddress("1 Return Way", "", "Jacksonville", "FL", "32217", "US"),
+		Country:           "US",
+		ReceiptEmail:      "ryan@example.test",
+	}); err != nil {
+		t.Fatalf("save return address: %v", err)
+	}
+	contact, err := contacts.SaveContact(context.Background(), user.ID, "", app.ContactInput{
+		Name:              "Charles Chmelir",
+		StructuredAddress: domain.NewStructuredAddress("196 Ocean Hammock Loop", "Apt 1", "Daytona Beach", "FL", "32124", "US"),
+	})
+	if err != nil {
+		t.Fatalf("save contact: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithContactService(contacts),
+		WithAddressValidationService(addressValidation),
+		WithReturnAddressService(returnAddresses),
+	)
+	openAccountMenuSection(t, m, accountSectionRecipients)
+	updateForTest(t, m, runeKey('u'))
+	if m.step != stepTo || m.recipientField != recipientFieldZip {
+		t.Fatalf("use recipient = step %v field %d, want recipient ZIP", m.step, m.recipientField)
+	}
+	if got := m.fromName.Value(); got != "Ryan Chmelir" {
+		t.Fatalf("sender name after account use = %q, want profile default", got)
+	}
+	if got := m.receiptEmail.Value(); got != "ryan@example.test" {
+		t.Fatalf("sender email after account use = %q, want profile default", got)
+	}
+	if provider.calls != 0 {
+		t.Fatalf("using unchecked saved recipient provider calls = %d, want 0 before tab", provider.calls)
+	}
+
+	cmd := updateForTest(t, m, controlKey(tea.KeyTab))
+	updateForTest(t, m, runCmdForTest(t, cmd))
+	if provider.calls != 1 {
+		t.Fatalf("recipient tab provider calls = %d, want 1", provider.calls)
+	}
+	if m.step != stepBody || !m.recipientAddressValidationReady() {
+		t.Fatalf("recipient tab should validate and advance, step=%v review=%#v", m.step, m.recipientValidation)
+	}
+	updated, err := store.GetContact(context.Background(), contact.ID)
+	if err != nil {
+		t.Fatalf("get updated contact: %v", err)
+	}
+	if !updated.HasReusableRecipientAddressValidation() {
+		t.Fatalf("saved recipient should be updated with checked validation: %#v", updated)
+	}
+}
+
+func TestRecipientStaleReviewCanValidateAgain(t *testing.T) {
+	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	addressValidation := app.NewAddressValidationService(store, provider)
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithAddressValidationService(addressValidation),
+	)
+	m.step = stepTo
+	m.toName.SetValue("Charles Chmelir")
+	m.setRecipientAddressString("196 Ocean Hammock Loop\nDaytona Beach, FL 32124")
+	m.focusRecipientAddressField(recipientFieldZip)
+	key := m.currentRecipientValidationKey()
+	input, ok := m.currentRecipientValidationInput()
+	if !ok {
+		t.Fatal("recipient validation input should be complete")
+	}
+	m.recipientValidationKey = key
+	m.recipientContinueKey = key
+	m.recipientValidation = app.AddressValidationReview{
+		Purpose:      domain.AddressValidationPurposeRecipient,
+		InputName:    "Charles Chmelir",
+		InputAddress: input.Address,
+		Country:      "US",
+		Reason:       app.AddressValidationGateStale,
+		State:        app.AddressValidationReviewNeedsValidate,
+		CanValidate:  true,
+		Message:      "address changed; validate again",
+	}
+
+	cmd := updateForTest(t, m, controlKey(tea.KeyTab))
+	if cmd == nil {
+		t.Fatal("tab from stale review should start a fresh validation command")
+	}
+	updateForTest(t, m, runCmdForTest(t, cmd))
+	if provider.calls != 1 {
+		t.Fatalf("fresh validation calls = %d, want 1", provider.calls)
+	}
+	if m.step != stepBody || !m.recipientAddressValidationReady() {
+		t.Fatalf("stale review retry should advance, step=%v review=%#v", m.step, m.recipientValidation)
+	}
+}
+
 func TestAccountAddressBookReusesCheckedSavedRecipient(t *testing.T) {
 	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
 	store := memory.NewStore()
