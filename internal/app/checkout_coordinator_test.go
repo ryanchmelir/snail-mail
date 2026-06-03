@@ -225,6 +225,52 @@ func TestCheckoutServiceWithCoordinatorDelegatesToCoordinator(t *testing.T) {
 	}
 }
 
+func TestCheckoutCoordinatorPassesContactEmailToProviderAndOrder(t *testing.T) {
+	store := memory.NewStore()
+	ctx := context.Background()
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	links := NewCheckoutLinkService(store, CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			return "contact-email-nonce", nil
+		},
+	})
+	provider := &coordinatorProvider{
+		id: "cs_test_contact_email",
+		onCreate: func(request PaymentIntentRequest) {
+			if request.CustomerEmail != "ada@example.test" {
+				t.Fatalf("customer email = %q, want ada@example.test", request.CustomerEmail)
+			}
+			if request.PreviewURL == "" || !strings.Contains(request.PreviewURL, "/preview") {
+				t.Fatalf("preview url = %q", request.PreviewURL)
+			}
+		},
+	}
+	coordinator := NewCheckoutCoordinator(store, DefaultPricingPolicy(), provider, links, PaymentProviderStripe)
+
+	review, err := coordinator.StartCheckout(ctx, user.ID, "checkout-contact-email", DraftInput{
+		FromName:     "Ada",
+		ContactEmail: " ada@example.test ",
+		ToName:       "Grace",
+		Address:      "123 Main St",
+		Body:         "Send this with a customer email prefill.",
+	})
+	if err != nil {
+		t.Fatalf("start checkout: %v", err)
+	}
+	order, err := store.GetMailOrderByArtifact(ctx, user.ID, review.StoredPaymentIntent.LetterID, review.StoredPaymentIntent.ArtifactID)
+	if err != nil {
+		t.Fatalf("get mail order: %v", err)
+	}
+	if order.ReceiptEmail != "ada@example.test" {
+		t.Fatalf("order receipt email = %q, want ada@example.test", order.ReceiptEmail)
+	}
+}
+
 func TestCheckoutServiceWithCoordinatorRequiresApprovedRecipientAddress(t *testing.T) {
 	store := memory.NewStore()
 	ctx := context.Background()
@@ -326,10 +372,11 @@ func TestCheckoutServiceRetryCreatesNewAttemptForCanceledPayment(t *testing.T) {
 		WithCheckoutCoordinator(NewCheckoutCoordinator(store, DefaultPricingPolicy(), provider, links, PaymentProviderStripe))
 
 	first, err := service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", DraftInput{
-		FromName: "Ada",
-		ToName:   "Grace",
-		Address:  "123 Main St",
-		Body:     "Retry this canceled checkout.",
+		FromName:     "Ada",
+		ContactEmail: "ada@example.test",
+		ToName:       "Grace",
+		Address:      "123 Main St",
+		Body:         "Retry this canceled checkout.",
 	})
 	if err != nil {
 		t.Fatalf("create first checkout: %v", err)
@@ -362,6 +409,9 @@ func TestCheckoutServiceRetryCreatesNewAttemptForCanceledPayment(t *testing.T) {
 	}
 	if len(provider.requests) != 2 || !strings.Contains(provider.requests[1].SuccessURL, "/pay/") || !strings.HasSuffix(provider.requests[1].SuccessURL, "/success") {
 		t.Fatalf("retry success url = %q", provider.requests[1].SuccessURL)
+	}
+	if provider.requests[1].CustomerEmail != "ada@example.test" {
+		t.Fatalf("retry customer email = %q, want ada@example.test", provider.requests[1].CustomerEmail)
 	}
 	retryToken := strings.TrimSuffix(strings.TrimPrefix(provider.requests[1].SuccessURL, "https://stamps.sh/pay/"), "/success")
 	if provider.requests[1].PreviewURL != "https://stamps.sh/pay/"+retryToken+"/preview" {

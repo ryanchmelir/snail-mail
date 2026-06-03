@@ -110,7 +110,7 @@ func TestAdminPaymentsOrdersSupportLookupUnpaid(t *testing.T) {
 		attemptStatus:   domain.PaymentAttemptOpen,
 		letterState:     domain.StatePaymentRequired,
 		checkoutStatus:  domain.CheckoutLinkOpen,
-		checkoutExpires: now.Add(24 * time.Hour),
+		checkoutExpires: now.Add(30 * 24 * time.Hour),
 	})
 
 	text := runSupportLookupForRef(t, ctx, store, fixture.mailReference)

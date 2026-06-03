@@ -17,6 +17,7 @@ type paymentAttemptSyncOptions struct {
 	FailureCode           string
 	FailureMessage        string
 	ExpiresAt             time.Time
+	ContactEmail          string
 }
 
 func syncPaymentAttemptForIntent(ctx context.Context, store storage.Store, intent domain.PaymentIntent, opts paymentAttemptSyncOptions) (domain.MailOrder, domain.PaymentAttempt, error) {
@@ -24,7 +25,7 @@ func syncPaymentAttemptForIntent(ctx context.Context, store storage.Store, inten
 		return domain.MailOrder{}, domain.PaymentAttempt{}, storage.ErrInvalidArgument
 	}
 
-	order, err := ensureMailOrderForPaymentIntent(ctx, store, intent)
+	order, err := ensureMailOrderForPaymentIntent(ctx, store, intent, opts)
 	if err != nil {
 		return domain.MailOrder{}, domain.PaymentAttempt{}, err
 	}
@@ -57,7 +58,7 @@ func syncPaymentAttemptForIntent(ctx context.Context, store storage.Store, inten
 	return order, attempt, nil
 }
 
-func ensureMailOrderForPaymentIntent(ctx context.Context, store storage.Store, intent domain.PaymentIntent) (domain.MailOrder, error) {
+func ensureMailOrderForPaymentIntent(ctx context.Context, store storage.Store, intent domain.PaymentIntent, opts paymentAttemptSyncOptions) (domain.MailOrder, error) {
 	if store == nil || !intent.Valid() {
 		return domain.MailOrder{}, storage.ErrInvalidArgument
 	}
@@ -83,6 +84,7 @@ func ensureMailOrderForPaymentIntent(ctx context.Context, store storage.Store, i
 	order.AmountCents = intent.AmountCents
 	order.ArtifactHash = intent.ArtifactHash
 	order.PageCount = intent.PageCount
+	order.ReceiptEmail = strings.TrimSpace(opts.ContactEmail)
 	if letter, err := store.GetLetter(ctx, intent.LetterID); err == nil && letter.UserID == intent.UserID {
 		order.ReturnName = letter.FromName
 		order.RecipientAddressValidationID = letter.RecipientAddressValidationID

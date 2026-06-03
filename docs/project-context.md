@@ -207,7 +207,7 @@ Slice 4: pricing, payment, and review foundation.
   preview/review/checkout panels, hard-wrapped Checkout URLs, and tests for
   shortcut capture, account-tab return behavior, splash lifecycle, stable shell
   height, tab navigation, checkout shortcut behavior, and URL wrapping.
-- Added UI affordances for receipt email, return-address summary, account mail
+- Added UI affordances for contact email, return-address summary, account mail
   history, saved recipients, and pre-payment validation. These are intentionally
   documented as backend gaps below until the application layer supports them.
 
@@ -631,7 +631,8 @@ Slice A8: saved-recipient validation reuse.
   `AddressValidationService` review model from the durable snapshot, so checkout
   can reuse the approval without a provider call.
 - The SSH saved-recipient picker and Account address-book detail surfaces now
-  label saved recipients as `checked` or `needs check` from stored metadata.
+  label saved recipients as `checked` or `not checked yet` from stored
+  metadata.
 - No autocomplete or passive/background Lob validation was introduced.
 
 Slice A9: validation cost launch posture.
@@ -1765,10 +1766,10 @@ supports them. Keep these visible in planning so the UI does not drift into
 false promises:
 
 - Sender profile: the TUI now treats sender name, return address, and optional
-  receipt email as the saved sender profile. The profile is backed by the app
+  contact email as the saved sender profile. The profile is backed by the app
   return-address boundary, can be managed from Account settings, and is promoted
   directly inside `write / sender` when missing, unchecked, or stale. The saved
-  profile receipt field is separate from the active draft receipt field:
+  profile email field is separate from the active draft email field:
   Account Settings edits the persistent profile value, while Write uses that
   value only as a default for a new or refreshed draft.
 - Return address: Account settings still has the permanent return-address
@@ -1790,9 +1791,23 @@ false promises:
   the app address decision boundary. The compact labels and input widths are
   tuned for a default macOS Terminal-sized window so first-send sender/recipient
   fields remain visible at roughly 80x24.
+- Address-check customer copy: TUI surfaces should use product language such as
+  `Address checked`, `Address standardized for mailing`,
+  `Use suggested address`, `Address could not be verified`, and
+  `Address check unavailable; keep editing or retry`. Avoid customer-facing
+  `ready`, `needs check`, `validation`, `provider`, `canonical`, or `approved`
+  labels. Sender and recipient names are user text; address checks may update
+  selected mailing addresses but must not rewrite visible name casing.
+- Saved-recipient source behavior: applying a saved recipient, or saving the
+  current recipient with `ctrl+s`, makes that saved row the active source for the
+  current draft. If address check/reuse/accept later succeeds while the active
+  saved recipient is unchanged, the TUI calls the app contact boundary to attach
+  or save the approved checked address and refreshes the address book. Typing
+  into any recipient field after applying/saving clears that mutation source
+  until the user explicitly saves or updates the recipient again.
 - First-send recovery: saving the sender profile from `write / sender` uses the
-  visible receipt email field together with sender name and return address, and
-  does not run address validation. `tab` from the receipt field calls the app
+  visible email field together with sender name and return address, and
+  does not run address validation. `tab` from the email field calls the app
   return-address continue/reuse/check boundary and advances only when safe.
   Reconnecting can resume open payment attempts through the payment read model;
   visible draft resume/discard is still intentionally absent until the app
@@ -2050,7 +2065,7 @@ false promises:
 - Web Checkout added a read-only support lookup for customer-visible
   `mail_...` references:
   `snailmail-admin payments orders support-lookup --mail-ref mail_XXXXX`.
-  It can use optional receipt email and approximate time filters, returns
+  It can use optional contact email and approximate time filters, returns
   redacted candidates instead of guessing when the short reference is
   ambiguous, and prints payment/latest-attempt/checkout-session state, paid
   timestamps, page count/price, address-validation summary, fulfillment state,

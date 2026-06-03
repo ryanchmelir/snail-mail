@@ -220,7 +220,7 @@ func TestViewRendersStatusForCurrentStep(t *testing.T) {
 	}
 
 	m.next()
-	if view := m.View(); !strings.Contains(view, "tab receipt") || strings.Contains(view, "ctrl+n") || strings.Contains(view, "ctrl+c quit") {
+	if view := m.View(); !strings.Contains(view, "tab email") || strings.Contains(view, "ctrl+n") || strings.Contains(view, "ctrl+c quit") {
 		t.Fatalf("from view missing current status: %q", view)
 	}
 }
@@ -582,11 +582,11 @@ func TestSenderStructuredFieldsUseArrowNavigation(t *testing.T) {
 	m.returnZip.SetValue("10001")
 	updateForTest(t, m, controlKey(tea.KeyDown))
 	if m.senderField != senderFieldReceipt {
-		t.Fatalf("down from sender ZIP = field %d, want receipt email", m.senderField)
+		t.Fatalf("down from sender ZIP = field %d, want email", m.senderField)
 	}
 	updateForTest(t, m, controlKey(tea.KeyUp))
 	if m.senderField != senderFieldReturnZip {
-		t.Fatalf("up from receipt email = field %d, want ZIP", m.senderField)
+		t.Fatalf("up from email = field %d, want ZIP", m.senderField)
 	}
 }
 
@@ -778,7 +778,7 @@ func TestRecipientTabChecksAndContinuesSafeAddress(t *testing.T) {
 	if m.step != stepReview {
 		t.Fatalf("tab from letter body = %v, want review", m.step)
 	}
-	if view := m.View(); !strings.Contains(view, "Address check: address standardized") || !strings.Contains(view, "for mailing") || !strings.Contains(view, "enter payment") || strings.Contains(view, "Suggested address") || strings.Contains(view, "enter use suggested") || strings.Contains(view, "v check address") || strings.Contains(view, "y use address") || strings.Contains(view, "Print preview:") {
+	if view := m.View(); !strings.Contains(view, "Address check: Address standardized") || !strings.Contains(view, "for mailing") || !strings.Contains(view, "enter payment") || strings.Contains(view, "Suggested address") || strings.Contains(view, "enter use suggested") || strings.Contains(view, "v check address") || strings.Contains(view, "y use address") || strings.Contains(view, "Print preview:") {
 		t.Fatalf("review should confirm resolved standardized address without validation work: %q", view)
 	}
 }
@@ -918,7 +918,7 @@ func TestUsingSuggestedRecipientAddressCanonicalizesAndContinues(t *testing.T) {
 	if m.step != stepReview {
 		t.Fatalf("tab after canonicalized address = %v, want review", m.step)
 	}
-	if view := m.View(); !strings.Contains(view, "Mailing: 123 NEEDS-CORRECTION ST") || !strings.Contains(view, "Address check: address updated") || !strings.Contains(view, "this letter") || !strings.Contains(view, "enter payment") || strings.Contains(view, "Suggested address") || strings.Contains(view, "enter use suggested") || strings.Contains(view, "Print preview:") {
+	if view := m.View(); !strings.Contains(view, "Mailing: 123 NEEDS-CORRECTION ST") || !strings.Contains(view, "Address check: Address updated") || !strings.Contains(view, "this letter") || !strings.Contains(view, "enter payment") || strings.Contains(view, "Suggested address") || strings.Contains(view, "enter use suggested") || strings.Contains(view, "Print preview:") {
 		t.Fatalf("review should use canonical address without unresolved suggestion: %q", view)
 	}
 	if m.sendReview.Preview.DisplayAddressBlock() != "123 NEEDS-CORRECTION ST\nARLINGTON, VA 22201" {
@@ -954,7 +954,7 @@ func TestBodyTabResolvesAddressBeforeReview(t *testing.T) {
 	}
 }
 
-func TestSavedRecipientMaterialApprovalDoesNotMutateSavedRecord(t *testing.T) {
+func TestSavedRecipientMaterialApprovalUpdatesActiveSavedRecord(t *testing.T) {
 	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
 	store := memory.NewStore()
 	user, err := store.CreateUser(context.Background())
@@ -981,8 +981,8 @@ func TestSavedRecipientMaterialApprovalDoesNotMutateSavedRecord(t *testing.T) {
 	if provider.calls != 0 {
 		t.Fatalf("loading contacts should passively review saved recipients without provider calls, got %d", provider.calls)
 	}
-	if status := m.contactAddressCheckLabel(contact); status != "needs check" {
-		t.Fatalf("initial contact check status = %q, want needs check", status)
+	if status := m.contactAddressCheckLabel(contact); status != "not checked yet" {
+		t.Fatalf("initial contact check status = %q, want not checked yet", status)
 	}
 
 	m.step = stepTo
@@ -1015,17 +1015,17 @@ func TestSavedRecipientMaterialApprovalDoesNotMutateSavedRecord(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get updated contact: %v", err)
 	}
-	if updated.Address.String() != "123 Needs-Correction St\nArlington, VA 22201" {
-		t.Fatalf("saved recipient address = %q, want original material-correction address", updated.Address.String())
+	if updated.Address.String() != "123 NEEDS-CORRECTION ST\nARLINGTON, VA 22201" {
+		t.Fatalf("saved recipient address = %q, want selected material-correction address", updated.Address.String())
 	}
-	if updated.AddressValidationID != "" || updated.HasReusableRecipientAddressValidation() {
-		t.Fatalf("saved recipient validation metadata = %#v, want no user-choice mutation", updated)
+	if updated.AddressValidationID == "" || !updated.HasReusableRecipientAddressValidation() {
+		t.Fatalf("saved recipient validation metadata = %#v, want reusable checked state", updated)
 	}
-	if status := m.contactAddressCheckLabel(updated); status != "needs check" {
-		t.Fatalf("saved recipient check status = %q, want needs check", status)
+	if status := m.contactAddressCheckLabel(updated); status != "checked" {
+		t.Fatalf("saved recipient check status = %q, want checked", status)
 	}
 	updateForTest(t, m, controlKey(tea.KeyTab))
-	if view := m.View(); !strings.Contains(view, "Address check: address updated") || !strings.Contains(view, "this letter") || strings.Contains(view, "Suggested address") || strings.Contains(view, "enter use suggested") {
+	if view := m.View(); !strings.Contains(view, "Address check: Address updated") || !strings.Contains(view, "this letter") || strings.Contains(view, "Suggested address") || strings.Contains(view, "enter use suggested") {
 		t.Fatalf("preview should show current-letter address update only: %q", view)
 	}
 
@@ -1047,11 +1047,168 @@ func TestSavedRecipientMaterialApprovalDoesNotMutateSavedRecord(t *testing.T) {
 	if provider.calls != 1 {
 		t.Fatalf("using an unchanged saved recipient should not call provider before continue, got %d", provider.calls)
 	}
-	if next.recipientAddressValidationReady() {
-		t.Fatalf("user-choice saved recipient should not silently reuse current-letter approval: %#v", next.recipientValidation)
+	if !next.recipientAddressValidationReady() {
+		t.Fatalf("saved recipient should reuse accepted approval: %#v", next.recipientValidation)
 	}
-	if view := next.View(); strings.Contains(view, "checked") {
-		t.Fatalf("saved-recipient picker should not show checked state after user-choice-only approval: %q", view)
+	if view := next.View(); !strings.Contains(view, "checked") {
+		t.Fatalf("saved-recipient picker should show checked state after accepted approval: %q", view)
+	}
+}
+
+func TestAddressCheckPreservesRecipientNameCasing(t *testing.T) {
+	provider := &countingTUIAddressProvider{delegate: uppercaseNameTUIAddressProvider{}}
+	m := newAddressValidationTestModelWithProvider(t, provider)
+	fillCompleteDraft(m)
+	m.toName.SetValue("Ada McTest")
+	m.step = stepTo
+	m.recipientField = recipientFieldAddress
+	m.focusRecipientAddressField(recipientFieldZip)
+
+	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyTab))))
+
+	if got := m.toName.Value(); got != "Ada McTest" {
+		t.Fatalf("recipient name after address check = %q, want user-entered casing", got)
+	}
+	if m.step != stepBody || !m.recipientAddressValidationReady() {
+		t.Fatalf("address check should still auto-continue, step=%v ready=%v", m.step, m.recipientAddressValidationReady())
+	}
+}
+
+func TestSavedRecipientCreatedThenSafeStandardizedShowsChecked(t *testing.T) {
+	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	contacts := app.NewContactService(store)
+	addressValidation := app.NewAddressValidationService(store, provider)
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithContactService(contacts),
+		WithAddressValidationService(addressValidation),
+	)
+	m.step = stepTo
+	m.recipientField = recipientFieldAddress
+	m.toName.SetValue("Grace Hopper")
+	m.setRecipientAddressString("123 Deliverable St\nArlington, VA 22201")
+	m.focusRecipientAddressField(recipientFieldZip)
+
+	updateForTest(t, m, controlKey(tea.KeyCtrlS))
+	saved, err := contacts.ListContacts(context.Background(), user.ID)
+	if err != nil {
+		t.Fatalf("list contacts: %v", err)
+	}
+	if len(saved) != 1 || m.activeContact != saved[0].ID {
+		t.Fatalf("saved recipient active source = %q contacts=%#v", m.activeContact, saved)
+	}
+
+	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyTab))))
+	if provider.calls != 1 {
+		t.Fatalf("safe standardization provider calls = %d, want 1", provider.calls)
+	}
+	updated, err := store.GetContact(context.Background(), saved[0].ID)
+	if err != nil {
+		t.Fatalf("get updated contact: %v", err)
+	}
+	if !updated.HasReusableRecipientAddressValidation() || m.contactAddressCheckLabel(updated) != "checked" {
+		t.Fatalf("saved recipient after address check = %#v, want checked reusable state", updated)
+	}
+	m.openAccount()
+	openAccountMenuSection(t, m, accountSectionRecipients)
+	if view := m.View(); !strings.Contains(view, "address check: checked") || strings.Contains(view, "needs check") {
+		t.Fatalf("address book should show checked saved recipient: %q", view)
+	}
+}
+
+func TestManualEditAfterSavedRecipientApplyPreventsSavedMutation(t *testing.T) {
+	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	contacts := app.NewContactService(store)
+	addressValidation := app.NewAddressValidationService(store, provider)
+	contact, err := contacts.SaveContact(context.Background(), user.ID, "", app.ContactInput{
+		Name:    "Grace Hopper",
+		Address: "123 Deliverable St\nArlington, VA 22201",
+	})
+	if err != nil {
+		t.Fatalf("save contact: %v", err)
+	}
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithContactService(contacts),
+		WithAddressValidationService(addressValidation),
+	)
+	m.refreshContacts()
+	m.step = stepTo
+	m.recipientField = recipientFieldName
+	m.focusRecipientName()
+	updateForTest(t, m, controlKey(tea.KeyRight))
+	updateForTest(t, m, controlKey(tea.KeyEnter))
+	if m.activeContact != contact.ID {
+		t.Fatalf("active contact after apply = %q, want %q", m.activeContact, contact.ID)
+	}
+
+	m.focusRecipientAddressField(recipientFieldAddress)
+	updateForTest(t, m, runeKey('x'))
+	if m.activeContact != "" {
+		t.Fatalf("manual recipient edit should clear saved-recipient source, got %q", m.activeContact)
+	}
+	m.focusRecipientAddressField(recipientFieldZip)
+	updateForTest(t, m, runCmdForTest(t, updateForTest(t, m, controlKey(tea.KeyTab))))
+	unchanged, err := store.GetContact(context.Background(), contact.ID)
+	if err != nil {
+		t.Fatalf("get contact: %v", err)
+	}
+	if unchanged.HasReusableRecipientAddressValidation() {
+		t.Fatalf("manual edit should prevent saved-recipient mutation: %#v", unchanged)
+	}
+}
+
+func TestCustomerCopyHidesReceiptEmailAndRawAddressCheckLabels(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	contacts := app.NewContactService(store)
+	if _, err := contacts.SaveContact(context.Background(), user.ID, "", app.ContactInput{
+		Name:    "Needs Copy",
+		Address: "123 Main St\nArlington, VA 22201",
+	}); err != nil {
+		t.Fatalf("save contact: %v", err)
+	}
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithContactService(contacts),
+	)
+	m.step = stepFrom
+	senderView := m.View()
+	m.openAccount()
+	openAccountMenuSection(t, m, accountSectionRecipients)
+	addressBookView := m.View()
+	openAccountMenuSection(t, m, accountSectionSettings)
+	settingsView := m.View()
+
+	for name, view := range map[string]string{
+		"sender":       senderView,
+		"address book": addressBookView,
+		"settings":     settingsView,
+	} {
+		for _, forbidden := range []string{"receipt email", "needs check", "Address check: ready", "address check: ready"} {
+			if strings.Contains(view, forbidden) {
+				t.Fatalf("%s view should not contain %q: %q", name, forbidden, view)
+			}
+		}
+	}
+	if !strings.Contains(addressBookView, "address check: not checked yet") {
+		t.Fatalf("address book should use customer not-checked copy: %q", addressBookView)
 	}
 }
 
@@ -1220,7 +1377,7 @@ func TestLaunchHydratesSenderProfileOnWelcome(t *testing.T) {
 		t.Fatalf("launch hydration should not call provider, calls=%d", provider.calls)
 	}
 	view := m.View()
-	for _, want := range []string{"name:", "QA Sender", "return address:", "ready", "receipt:", "qa-launch@example.test"} {
+	for _, want := range []string{"name:", "QA Sender", "return address:", "Address checked", "email:", "qa-launch@example.test"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("welcome did not hydrate sender profile %q: %q", want, view)
 		}
@@ -1265,7 +1422,7 @@ func TestWriteSenderPromotesMissingReturnAddressProfile(t *testing.T) {
 	if !strings.Contains(view, "write / sender") || strings.Contains(view, "write / sender / recipient") {
 		t.Fatalf("sender breadcrumb should show only current step: %q", view)
 	}
-	if !strings.Contains(view, "tab return address") || !strings.Contains(view, "return address not") || !strings.Contains(view, "Sender profile: saved sender; US return address.") || !strings.Contains(view, "street 1") || !strings.Contains(view, "street 2 opt") || !strings.Contains(view, "receipt email") {
+	if !strings.Contains(view, "tab return address") || !strings.Contains(view, "return address not") || !strings.Contains(view, "Sender profile: saved sender; US return address.") || !strings.Contains(view, "street 1") || !strings.Contains(view, "street 2 opt") || !strings.Contains(view, "email") {
 		t.Fatalf("missing return address should be promoted in sender: %q", view)
 	}
 
@@ -1371,7 +1528,7 @@ func TestLaunchPathTabsThroughStructuredAddressesWithDeliverableFixtures(t *test
 	m.returnZip.SetValue("10001")
 	updateForTest(t, m, controlKey(tea.KeyTab))
 	if m.senderField != senderFieldReceipt {
-		t.Fatalf("sender ZIP tab should focus receipt email, got %d", m.senderField)
+		t.Fatalf("sender ZIP tab should focus email, got %d", m.senderField)
 	}
 	m.receiptEmail.SetValue("first-send@example.test")
 	cmd := updateForTest(t, m, controlKey(tea.KeyTab))
@@ -1524,7 +1681,7 @@ func TestSenderProviderUnavailableKeepsReturnAddressEditable(t *testing.T) {
 		t.Fatalf("provider-unavailable return address should refocus return address, step=%v field=%d", m.step, m.senderField)
 	}
 	view := m.View()
-	if !strings.Contains(view, "Address check: return address check") || !strings.Contains(view, "unavailable; keep editing or retry") || !strings.Contains(view, "ctrl+r retry") || !strings.Contains(view, "edit field, then tab") || strings.Contains(view, "e edit") {
+	if !strings.Contains(view, "Address check: Address check") || !strings.Contains(view, "unavailable; keep editing or retry") || !strings.Contains(view, "ctrl+r retry") || !strings.Contains(view, "edit field, then tab") || strings.Contains(view, "e edit") {
 		t.Fatalf("sender provider-unavailable view should keep retry visible without modal edit trap: %q", view)
 	}
 	updateForTest(t, m, controlKey(tea.KeyDown))
@@ -1567,14 +1724,14 @@ func TestSenderReturnAddressVisibleAtDefaultTerminalSize(t *testing.T) {
 	m.next()
 
 	view := m.View()
-	for _, want := range []string{"write / sender", "return address", "street 1", "1 Return Way", "street 2 opt", "receipt email", "tab return address"} {
+	for _, want := range []string{"write / sender", "return address", "street 1", "1 Return Way", "street 2 opt", "email", "tab return address"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("default-size sender view missing %q: %q", want, view)
 		}
 	}
 	m.focusSenderReceipt()
-	if view := m.View(); !strings.Contains(view, "› receipt email") {
-		t.Fatalf("default-size sender view should show focused receipt email: %q", view)
+	if view := m.View(); !strings.Contains(view, "› email") {
+		t.Fatalf("default-size sender view should show focused email: %q", view)
 	}
 }
 
@@ -1805,7 +1962,7 @@ func TestPreviewAddressValidationBlocksUndeliverable(t *testing.T) {
 	cmd := updateForTest(t, m, controlKey(tea.KeyTab))
 	updateForTest(t, m, runCmdForTest(t, cmd))
 	view := m.View()
-	if m.step != stepTo || !strings.Contains(view, "Address check: address could not be") || !strings.Contains(view, "verified; edit before payment") || !strings.Contains(view, "edit field, then tab") || strings.Contains(view, "e edit") || strings.Contains(view, "tab review") || strings.Contains(view, "enter review") || strings.Contains(view, "use suggested") {
+	if m.step != stepTo || !strings.Contains(view, "Address check: Address could not be") || !strings.Contains(view, "verified; edit before payment") || !strings.Contains(view, "edit field, then tab") || strings.Contains(view, "e edit") || strings.Contains(view, "tab review") || strings.Contains(view, "enter review") || strings.Contains(view, "use suggested") {
 		t.Fatalf("undeliverable address check should block in recipient: %q", view)
 	}
 
@@ -1833,7 +1990,7 @@ func TestRecipientProviderUnavailableBlocksWithRetryAndEdit(t *testing.T) {
 		t.Fatalf("initial provider-unavailable check calls = %d, want 1", provider.calls)
 	}
 	view := m.View()
-	if m.step != stepTo || !strings.Contains(view, "Address check: address check") || !strings.Contains(view, "unavailable; keep editing or retry") || !strings.Contains(view, "ctrl+r retry") || !strings.Contains(view, "edit field, then tab") || strings.Contains(view, "e edit") || strings.Contains(view, "tab review") || strings.Contains(view, "use suggested") {
+	if m.step != stepTo || !strings.Contains(view, "Address check: Address check") || !strings.Contains(view, "unavailable; keep editing or retry") || !strings.Contains(view, "ctrl+r retry") || !strings.Contains(view, "edit field, then tab") || strings.Contains(view, "e edit") || strings.Contains(view, "tab review") || strings.Contains(view, "use suggested") {
 		t.Fatalf("provider-unavailable address should block with retry/edit: %q", view)
 	}
 	updateForTest(t, m, controlKey(tea.KeyUp))
@@ -1881,7 +2038,7 @@ func TestRecipientEditClearsApprovedAddressValidation(t *testing.T) {
 
 	m.step = stepPreview
 	view := m.View()
-	if !strings.Contains(view, "Address check: not checked") || strings.Contains(view, "e edit recipient") || strings.Contains(view, "v check address") || strings.Contains(view, "y use address") || strings.Contains(view, "tab review") || strings.Contains(view, "enter review") || strings.Contains(view, "Suggested address") {
+	if !strings.Contains(view, "Address check: not checked yet") || strings.Contains(view, "e edit recipient") || strings.Contains(view, "v check address") || strings.Contains(view, "y use address") || strings.Contains(view, "tab review") || strings.Contains(view, "enter review") || strings.Contains(view, "Suggested address") {
 		t.Fatalf("edited address should not expose preview review or unresolved suggestion: %q", view)
 	}
 
@@ -2286,8 +2443,8 @@ func TestAccountAddressBookReusesCheckedSavedRecipient(t *testing.T) {
 
 	openAccountMenuSection(t, m, accountSectionRecipients)
 	view := m.View()
-	if !strings.Contains(view, "address check: checked") || !strings.Contains(view, "address check: needs check") {
-		t.Fatalf("address book should show checked and needs-check states: %q", view)
+	if !strings.Contains(view, "address check: checked") || !strings.Contains(view, "address check: not checked yet") {
+		t.Fatalf("address book should show checked and not-checked states: %q", view)
 	}
 	if strings.Contains(view, "· checked") {
 		t.Fatalf("address book should show checked state only in metadata copy: %q", view)
@@ -4040,6 +4197,46 @@ func (canonicalNoCommaTUIAddressProvider) ValidateAddress(_ context.Context, req
 			ApprovalKind:          addressvalidation.ValidationApprovalAutoStandardized,
 			SelectedAddressSource: addressvalidation.ValidationSelectedAddressProviderNormalized,
 			Reasons:               []string{"lob_test_fixture_deliverable"},
+			EvidenceVersion:       addressvalidation.AddressValidationEvidenceVersion,
+		},
+		ConfidenceScore: 0.99,
+	}, nil
+}
+
+type uppercaseNameTUIAddressProvider struct{}
+
+func (uppercaseNameTUIAddressProvider) ProviderName() string {
+	return addressvalidation.ProviderLob
+}
+
+func (uppercaseNameTUIAddressProvider) ValidateAddress(_ context.Context, request addressvalidation.ValidationRequest) (addressvalidation.ValidationResult, error) {
+	normalizedName := strings.ToUpper(request.Name)
+	return addressvalidation.ValidationResult{
+		NormalizedName:      normalizedName,
+		NormalizedAddress:   request.Address,
+		Country:             "US",
+		Status:              domain.AddressValidationDeliverable,
+		Deliverability:      "deliverable",
+		CorrectionRequired:  domain.AddressCorrectionNone,
+		Provider:            addressvalidation.ProviderLob,
+		ProviderRawStatus:   "deliverable",
+		ProviderReferenceID: "us_ver_upper_name",
+		Evidence: addressvalidation.AddressValidationEvidence{
+			Provider:          addressvalidation.ProviderLob,
+			ProviderMode:      "test",
+			ProviderFixture:   true,
+			Country:           "US",
+			Deliverability:    "deliverable",
+			ValidAddress:      addressvalidation.EvidenceYes,
+			NormalizedName:    normalizedName,
+			NormalizedAddress: request.Address,
+		},
+		Decision: addressvalidation.ValidationDecision{
+			Outcome:               addressvalidation.ValidationDecisionAutoContinue,
+			CorrectionClass:       addressvalidation.ValidationCorrectionSafeStandardization,
+			ApprovalKind:          addressvalidation.ValidationApprovalAutoStandardized,
+			SelectedAddressSource: addressvalidation.ValidationSelectedAddressProviderNormalized,
+			Reasons:               []string{"lob_test_fixture_upper_name"},
 			EvidenceVersion:       addressvalidation.AddressValidationEvidenceVersion,
 		},
 		ConfidenceScore: 0.99,

@@ -33,6 +33,8 @@ func TestStripeCheckoutProviderCreatesHostedSession(t *testing.T) {
 		assertFormMissing(t, r, "payment_method_types[1]")
 		assertFormMissing(t, r, "automatic_payment_methods[enabled]")
 		assertFormValue(t, r, "wallet_options[link][display]", "never")
+		assertFormMissing(t, r, "customer_email")
+		assertFormMissing(t, r, "payment_intent_data[receipt_email]")
 		assertFormValue(t, r, "line_items[0][quantity]", "1")
 		assertFormValue(t, r, "line_items[0][price_data][currency]", "usd")
 		assertFormValue(t, r, "line_items[0][price_data][unit_amount]", "348")
@@ -116,6 +118,64 @@ func TestStripeCheckoutProviderUsesRequestReturnURLs(t *testing.T) {
 		PageCount:      1,
 		SuccessURL:     "https://stamps.sh/pay/token/success",
 		CancelURL:      "https://stamps.sh/pay/token/cancel",
+	}); err != nil {
+		t.Fatalf("create checkout session: %v", err)
+	}
+}
+
+func TestStripeCheckoutProviderSetsCustomerEmailWhenValid(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Fatalf("parse form: %v", err)
+		}
+		assertFormValue(t, r, "customer_email", "ada@example.test")
+		assertFormMissing(t, r, "payment_intent_data[receipt_email]")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"cs_test_email","status":"open","payment_status":"unpaid","currency":"usd","amount_total":348,"url":"https://checkout.stripe.com/c/pay/cs_test_email"}`))
+	}))
+	defer server.Close()
+
+	provider := NewStripeCheckoutProvider(StripeCheckoutConfig{
+		SecretKey:  "sk_test_secret",
+		SuccessURL: "https://example.test/success",
+		CancelURL:  "https://example.test/cancel",
+		BaseURL:    server.URL,
+	})
+
+	if _, err := provider.CreatePaymentIntent(context.Background(), PaymentIntentRequest{
+		Amount:        Money{Currency: "USD", Cents: 348},
+		CustomerEmail: " ada@example.test ",
+		ArtifactHash:  "hash_123",
+		PageCount:     1,
+	}); err != nil {
+		t.Fatalf("create checkout session: %v", err)
+	}
+}
+
+func TestStripeCheckoutProviderOmitsInvalidCustomerEmail(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			t.Fatalf("parse form: %v", err)
+		}
+		assertFormMissing(t, r, "customer_email")
+		assertFormMissing(t, r, "payment_intent_data[receipt_email]")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"cs_test_invalid_email","status":"open","payment_status":"unpaid","currency":"usd","amount_total":348,"url":"https://checkout.stripe.com/c/pay/cs_test_invalid_email"}`))
+	}))
+	defer server.Close()
+
+	provider := NewStripeCheckoutProvider(StripeCheckoutConfig{
+		SecretKey:  "sk_test_secret",
+		SuccessURL: "https://example.test/success",
+		CancelURL:  "https://example.test/cancel",
+		BaseURL:    server.URL,
+	})
+
+	if _, err := provider.CreatePaymentIntent(context.Background(), PaymentIntentRequest{
+		Amount:        Money{Currency: "USD", Cents: 348},
+		CustomerEmail: "not an email",
+		ArtifactHash:  "hash_123",
+		PageCount:     1,
 	}); err != nil {
 		t.Fatalf("create checkout session: %v", err)
 	}

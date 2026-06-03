@@ -24,6 +24,7 @@ const (
 
 type PaymentIntentRequest struct {
 	Amount         Money
+	CustomerEmail  string
 	IdempotencyKey string
 	ArtifactID     string
 	ArtifactHash   string

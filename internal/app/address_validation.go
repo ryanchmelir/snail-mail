@@ -539,7 +539,7 @@ func (s *AddressValidationService) upgradeSavedRecipientAddressValidationApprova
 		Country:           approval.SelectedCountry,
 	}
 	if !addressValidationApprovalMatchesInput(approval, input) &&
-		!addressValidationApprovalCanSilentlyUpdateSavedRecord(validation, approval, input) {
+		!addressValidationApprovalCanUpdateSavedRecord(validation, approval, input) {
 		return domain.Contact{}, false, nil
 	}
 	upgraded := contact
@@ -1294,7 +1294,7 @@ func addressValidationApprovalSelectionForValidation(validation domain.AddressVa
 }
 
 func addressValidationApprovalForSelection(validation domain.AddressValidation, selection addressValidationApprovalSelection) domain.AddressValidationApproval {
-	name := strings.TrimSpace(validation.NormalizedName)
+	name := strings.TrimSpace(validation.InputName)
 	address := validation.NormalizedAddress
 	country := normalizeValidationCountry(validation.Country)
 	kind := domain.AddressValidationApprovalUserSelected
@@ -1302,9 +1302,6 @@ func addressValidationApprovalForSelection(validation domain.AddressValidation, 
 
 	if selection == addressValidationApprovalSelectionAuto {
 		kind = domain.AddressValidationApprovalAutoStandardized
-	}
-	if name == "" {
-		name = strings.TrimSpace(validation.InputName)
 	}
 	if address.Empty() {
 		address = validation.InputAddress
@@ -1330,30 +1327,41 @@ func addressValidationApprovalForSelection(validation domain.AddressValidation, 
 	return approval
 }
 
-func addressValidationApprovalCanSilentlyUpdateSavedRecord(validation domain.AddressValidation, approval domain.AddressValidationApproval, input AddressValidationInput) bool {
+func addressValidationApprovalCanUpdateSavedRecord(validation domain.AddressValidation, approval domain.AddressValidationApproval, input AddressValidationInput) bool {
 	if validation.ID == "" || approval.ID == "" || validation.ID != approval.ValidationID {
 		return false
 	}
 	if !addressValidationMatchesEnteredInput(validation, input) {
 		return false
 	}
-	if validationDecisionOutcome(validation) != domain.AddressValidationDecisionAutoContinue ||
-		validationCorrectionClass(validation) != domain.AddressValidationCorrectionClassSafeStandardization {
+	if strings.TrimSpace(approval.SelectedName) == "" ||
+		strings.TrimSpace(approval.SelectedName) != strings.TrimSpace(validation.InputName) ||
+		approval.SelectedAddress.Empty() ||
+		approval.SelectedAddressSource != domain.AddressValidationSelectedAddressProviderNormalized {
 		return false
 	}
-	return approval.DecisionOutcome == domain.AddressValidationDecisionAutoContinue &&
-		approval.CorrectionClass == domain.AddressValidationCorrectionClassSafeStandardization &&
-		approval.ApprovalKind == domain.AddressValidationApprovalAutoStandardized &&
-		approval.SelectedAddressSource == domain.AddressValidationSelectedAddressProviderNormalized &&
-		strings.TrimSpace(approval.SelectedName) != "" &&
-		!approval.SelectedAddress.Empty()
+	if validation.Status == domain.AddressValidationDeliverable &&
+		validationDecisionOutcome(validation) == domain.AddressValidationDecisionAutoContinue &&
+		validationCorrectionClass(validation) == domain.AddressValidationCorrectionClassSafeStandardization {
+		return approval.DecisionOutcome == domain.AddressValidationDecisionAutoContinue &&
+			approval.CorrectionClass == domain.AddressValidationCorrectionClassSafeStandardization &&
+			approval.ApprovalKind == domain.AddressValidationApprovalAutoStandardized
+	}
+	if validation.Status == domain.AddressValidationNeedsCorrection &&
+		validationDecisionOutcome(validation) == domain.AddressValidationDecisionNeedsUserChoice &&
+		validationCorrectionClass(validation) == domain.AddressValidationCorrectionClassMaterialCorrection {
+		return approval.DecisionOutcome == domain.AddressValidationDecisionNeedsUserChoice &&
+			approval.CorrectionClass == domain.AddressValidationCorrectionClassMaterialCorrection &&
+			approval.ApprovalKind == domain.AddressValidationApprovalUserSelected
+	}
+	return false
 }
 
 func applyAddressValidationApprovalToContact(contact *domain.Contact, validation domain.AddressValidation, approval domain.AddressValidationApproval) {
 	if contact == nil {
 		return
 	}
-	contact.Name = approval.SelectedName
+	contact.Name = strings.TrimSpace(validation.InputName)
 	contact.Address = approval.SelectedAddress
 	if structured, ok := domain.StructuredAddressFromLegacyLines(approval.SelectedAddress, approval.SelectedCountry); ok && structured.MailingAddress().String() == approval.SelectedAddress.String() {
 		contact.StructuredAddress = structured
@@ -1473,10 +1481,7 @@ func ApprovedCanonicalAddress(validation domain.AddressValidation) (AddressValid
 		return AddressValidationCanonicalAddress{}, false
 	}
 
-	name := strings.TrimSpace(validation.NormalizedName)
-	if name == "" {
-		name = strings.TrimSpace(validation.InputName)
-	}
+	name := strings.TrimSpace(validation.InputName)
 	address := validation.NormalizedAddress
 	if address.Empty() {
 		address = validation.InputAddress

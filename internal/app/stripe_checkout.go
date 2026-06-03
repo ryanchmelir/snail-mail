@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/mail"
 	"net/url"
 	"strconv"
 	"strings"
@@ -70,6 +71,7 @@ func (p *StripeCheckoutProvider) CreatePaymentIntent(ctx context.Context, reques
 	form.Set("success_url", successURL)
 	form.Set("cancel_url", cancelURL)
 	form.Set("client_reference_id", request.IdempotencyKey)
+	setStripeFormIfValidEmail(form, "customer_email", request.CustomerEmail)
 	form.Set("payment_method_types[0]", "card")
 	form.Set("wallet_options[link][display]", "never")
 	form.Set("line_items[0][quantity]", "1")
@@ -207,6 +209,27 @@ func setStripeFormIfNotEmpty(form url.Values, key, value string) {
 	if value = strings.TrimSpace(value); value != "" {
 		form.Set(key, value)
 	}
+}
+
+func setStripeFormIfValidEmail(form url.Values, key, value string) {
+	if email := stripeCustomerEmail(value); email != "" {
+		form.Set(key, email)
+	}
+}
+
+func stripeCustomerEmail(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" || strings.ContainsAny(value, "\r\n") || len(value) > 320 {
+		return ""
+	}
+	address, err := mail.ParseAddress(value)
+	if err != nil || strings.TrimSpace(address.Name) != "" || address.Address != value {
+		return ""
+	}
+	if !strings.Contains(address.Address, "@") {
+		return ""
+	}
+	return address.Address
 }
 
 func stripeCheckoutPaymentStatus(eventType, sessionStatus, paymentStatus string) (PaymentIntentStatus, error) {
