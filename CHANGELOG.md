@@ -18,6 +18,9 @@
   `support_outcome` mail events only, and avoid printing full addresses, letter
   bodies, checkout URLs, raw Stripe IDs, raw Lob/provider IDs, provider URLs, or
   secrets.
+- Added `docs/production-live-send-runtime-deploy-2026-06-03.md`, preserving
+  redacted Fly production release evidence for the invite-gated live Lob
+  runtime deploy with Stripe still in test mode.
 - Added a staging-safe Lob test-mode worker path:
   `SNAILMAIL_FULFILLMENT_LOB_TEST_WORKER_ENABLED=true` lets
   `cmd/snailmail-worker` process already-pending Lob submissions with a
