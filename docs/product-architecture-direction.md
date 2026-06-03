@@ -1411,31 +1411,37 @@ checkout URLs, invite codes, and raw provider URLs.
 | --- | --- | --- |
 | `support@stamps.sh` receipt and reply | Public DNS mail routing passes: MX resolves to Porkbun forwarding hosts, SPF includes Porkbun, and nameservers are Porkbun. No support-inbox login, received test message, or reply-from-support proof was available in this run. | Blocker: receipt/reply is not verified. |
 | Backup-owner support inbox access | No backup-owner support inbox/tool login or role check was available in this run. | Blocker: backup-owner access is not verified. |
-| Fly owner/backup-owner access | Local `flyctl` can see the `stamps-sh` org, staging app resources, and staging Managed Postgres. No production Fly app, production Managed Postgres, or Fly Log Shipper app was visible. Backup-owner access was not checked. | Blocker: production Fly and backup-owner access are not verified. |
-| Stripe owner/backup-owner access | Stripe CLI can read the account object in redacted form and can list aggregate Checkout Session, webhook endpoint, refund, and dispute collections without recording raw object IDs. Dashboard owner access, backup-owner access, live/test mode review, branding, and payment-method settings were not verified. | Blocker: operational dashboard and backup-owner access are not verified. |
+| Fly owner/backup-owner access | Local `flyctl` can see the `stamps-sh` org and reports the current operator has admin permission. The org member list shows one redacted admin member. App/MPG lists show a builder app, staging app, and staging Managed Postgres only. No production Fly app, production Managed Postgres, or Fly Log Shipper app was visible. | Partial pass: current Fly org admin access is verified. Blockers: backup-owner access, production Fly app/MPG, and Fly Log Shipper are not verified. |
+| Stripe owner/backup-owner access | Stripe CLI can read the account object in redacted form, account settings keys, aggregate Checkout Session/refund/dispute collections, two enabled webhook endpoints, and one active payment-method configuration without recording raw object IDs or URLs. Dashboard team access, backup-owner access, live/test mode review, and dashboard branding review were not verified. | Partial pass: Stripe API operational read access is verified. Blockers: dashboard/team and backup-owner access are not verified. |
 | Lob owner/backup-owner access | No local Lob CLI or dashboard/API proof was available in this run. | Blocker: Lob owner/backup-owner access is not verified. |
 | DNS owner/backup-owner access | Public DNS is queryable and points `stamps.sh` nameservers at Porkbun. Registrar login, backup-owner access, TTL controls, mail routing controls, and rollback controls were not verified. | Blocker: DNS registrar owner/backup-owner access is not verified. |
 | GitHub owner/backup-owner access | Local git remote points at the expected repository and `origin/main` is reachable with commit SHA redacted. GitHub dashboard owner access, backup-owner access, security settings, release evidence, and rollback permissions were not verified. | Blocker: GitHub launch access is not verified. |
 | Better Stack Logs retention/search/redaction proof | No Better Stack or Logtail CLI was available. No Better Stack dashboard proof, Fly Log Shipper app, 30-day retention setting, log search, or redaction sample was available. | Blocker: log sink retention/search/redaction proof is not verified. |
-| Better Stack Uptime monitors | No Better Stack Uptime dashboard proof was available. Ad hoc HTTPS checks for `https://stamps.sh/healthz` and `https://stamps.sh/` failed with TLS handshake errors. A bounded TCP check for `stamps.sh:23234` timed out. | Blocker: `/healthz`, `/`, and TCP `23234` monitors are not verified and the live endpoints are not green from this environment. |
+| Better Stack Uptime monitors | No Better Stack Uptime dashboard proof was available. Ad hoc HTTPS checks for `https://stamps.sh/healthz` and `https://stamps.sh/` failed with TLS handshake errors. Plain HTTP `/` returned 200 and plain HTTP `/healthz` redirected, but the required HTTPS monitors are not green. A bounded TCP check for `stamps.sh:23234` timed out. | Blocker: `/healthz`, `/`, and TCP `23234` monitors are not verified and the required live endpoints are not green from this environment. |
 | Support tooling owner/backup-owner access | No support inbox/tool dashboard proof, receive/reply audit trail, tagging, or escalation workflow was available beyond public DNS mail routing. | Blocker: support tooling access is not verified. |
 | Incident channel owner/backup-owner access | No incident channel, paging route, named responder list, or backup-owner access proof was available in this run. | Blocker: incident channel access is not verified. |
 
 Closure attempt from `codex/launch-ops-private-proof-gates`:
 
 - Available local tools were limited to `flyctl`, `stripe`, `curl`, `jq`, `nc`,
-  and `openssl`. No non-interactive environment variable names were present for
-  Better Stack, Logtail, Lob, Porkbun/DNS, support mailbox SMTP/IMAP, GitHub
-  dashboard, support tooling, or incident-channel provisioning.
-- Fly proof remained partial: local auth can see the `stamps-sh` org, but only
-  staging resources and a builder app were visible. No production app,
-  production Managed Postgres, or Fly Log Shipper app was visible.
-- Stripe proof remained partial: CLI reads the account object in redacted form
-  and lists aggregate Checkout Session, webhook endpoint, refund, and dispute
-  collections, but this does not prove owner/backup-owner dashboard access,
-  branding, live/test mode review, or payment-method settings.
-- Live endpoint probes remained red: HTTPS `/healthz` and `/` failed during TLS
-  handshake, and TCP `stamps.sh:23234` timed out.
+  `openssl`, and local `mail`. No non-interactive environment variable names
+  were present for Better Stack, Logtail, Lob, Porkbun/DNS, support mailbox
+  SMTP/IMAP, GitHub dashboard, support tooling, or incident-channel
+  provisioning.
+- Support receipt/reply was not attempted with local `mail` because no support
+  mailbox, SMTP, IMAP, forwarding, or support-tool access was available to prove
+  receipt or reply. Sending a blind message would not satisfy the gate.
+- Fly proof improved but remains blocked for private proof: the current operator
+  has Fly org admin permission, but the org member list shows only one member.
+  No backup owner, production app, production Managed Postgres, or Fly Log
+  Shipper app was visible.
+- Stripe proof improved but remains blocked for private proof: the CLI can read
+  account/settings/payment-method/webhook information in aggregate, but Stripe
+  team membership, backup-owner access, and dashboard-only branding/live-test
+  review remain unavailable from this environment.
+- Live endpoint probes remained red for the required monitors: HTTPS `/healthz`
+  and `/` failed during TLS handshake, and TCP `stamps.sh:23234` timed out.
+  Plain HTTP `/` returned 200, but that does not satisfy the HTTPS monitor gate.
 - Better Stack Logs was not provisioned from this environment because no Better
   Stack source token, ingest host, owner dashboard access, or production Fly app
   scope was available. Creating an unconfigured Fly Log Shipper app would not
