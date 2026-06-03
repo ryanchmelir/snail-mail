@@ -533,24 +533,33 @@ the first failed step and preserve a redacted blocker report.
    signing secret. Do not configure live Lob webhooks unless fulfillment
    approval includes it.
 
-10. Capture production backup.
+10. Configure Stripe Dashboard branding.
+
+   In Stripe Business Branding, set the public business name to `stamps.sh`,
+   website to `https://stamps.sh`, support email to `support@stamps.sh`, brand
+   color to `#050505`, and accent color to `#e5483e`. Upload
+   `internal/web/assets/stripe-icon.png` as the square icon. Do not upload a
+   separate horizontal logo unless a clean owner-approved wordmark asset exists.
+   Send a test receipt and preview Checkout before production proof.
+
+11. Capture production backup.
 
    Capture a full MPG backup and record the backup ID before the first
    production checkout proof.
 
-11. Run production private proof.
+12. Run production private proof.
 
    With invite gating enabled, create a fresh synthetic checkout through SSH/TUI
    using non-sensitive synthetic content. Verify `/pay`, Stripe return,
    webhooks, TUI refresh, and no-store paid page behavior. Do not run
    `--apply` and do not flip read models.
 
-12. Run read-only consistency checks.
+13. Run read-only consistency checks.
 
    Run the order/attempt backfill `--dry-run` only. Confirm zero issues and
    preserve redacted counts.
 
-13. Decide cutover.
+14. Decide cutover.
 
    Product/principal must decide whether to open production beyond the invite
    gate. Do not open public access if fulfillment/live-send posture is still

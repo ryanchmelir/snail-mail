@@ -247,6 +247,10 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
   <meta name="description" content="{{.Description}}">
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#ffffff">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
   <title>{{.HTMLTitle}}</title>
   <style>
     :root {
@@ -685,6 +689,7 @@ var publicTemplate = template.Must(template.New("public").Parse(`<!doctype html>
 
 func RegisterPublicRoutes(mux *http.ServeMux) {
 	handler := NewPublicHandler()
+	handler.registerAssets(mux)
 	mux.HandleFunc("GET /{$}", handler.page("/"))
 	mux.HandleFunc("GET /pricing", handler.page("/pricing"))
 	mux.HandleFunc("GET /faq", handler.page("/faq"))

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="stamps.sh">
+  <rect width="64" height="64" fill="#050505"/>
+  <rect x="12" y="12" width="40" height="40" rx="6" fill="#f7f2e8"/>
+  <g fill="#050505">
+    <circle cx="17" cy="12" r="1.4"/>
+    <circle cx="24" cy="12" r="1.4"/>
+    <circle cx="32" cy="12" r="1.4"/>
+    <circle cx="40" cy="12" r="1.4"/>
+    <circle cx="47" cy="12" r="1.4"/>
+    <circle cx="17" cy="52" r="1.4"/>
+    <circle cx="24" cy="52" r="1.4"/>
+    <circle cx="32" cy="52" r="1.4"/>
+    <circle cx="40" cy="52" r="1.4"/>
+    <circle cx="47" cy="52" r="1.4"/>
+    <circle cx="12" cy="20" r="1.4"/>
+    <circle cx="12" cy="28" r="1.4"/>
+    <circle cx="12" cy="36" r="1.4"/>
+    <circle cx="12" cy="44" r="1.4"/>
+    <circle cx="52" cy="20" r="1.4"/>
+    <circle cx="52" cy="28" r="1.4"/>
+    <circle cx="52" cy="36" r="1.4"/>
+    <circle cx="52" cy="44" r="1.4"/>
+    <path d="M22 28h14v4H26v4h10v4H22v-4h10v-4H22z"/>
+  </g>
+  <circle cx="44" cy="22.5" r="6.7" fill="#e5483e"/>
+</svg>

@@ -4,6 +4,12 @@
 
 ### Added
 
+- Added the production browser/Stripe icon asset set under `internal/web/assets`
+  plus public routes for `/favicon.ico`, `/favicon.svg`,
+  `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png`,
+  `/site.webmanifest`, and `/brand/stamps-stripe-icon.png`. Public pages and
+  checkout return pages now advertise the favicon/manifest tags, and the
+  production plan records the Stripe Dashboard branding upload path.
 - Added `snailmail-admin support outcomes record-refund`,
   `record-cancellation`, and `record-manual-review` plus
   `docs/support-operational-outcome-recording.md`, giving support dry-run-first

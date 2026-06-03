@@ -36,6 +36,9 @@ future work can resume without reconstructing the whole conversation.
   contains only user letter content; Lob owns the envelope-window recipient
   address from the Letter API `to` fields, and fulfillment sends the approved
   sender/return address through the Letter API `from` fields.
+- Browser and Stripe-facing brand icon assets live in `internal/web/assets`.
+  Public pages and checkout return pages should advertise the same favicon,
+  Apple touch icon, manifest icons, and Stripe square upload asset.
 - Use fake providers before real providers so Stripe and Lob integrations can be
   tested without moving money or mail.
 - Treat privacy as table stakes, not the lead marketing angle. The product can

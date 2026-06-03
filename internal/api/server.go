@@ -535,6 +535,10 @@ func writeCheckoutPage(w http.ResponseWriter, status int, title string, message 
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#050505">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
   <title>` + escapedTitle + ` - stamps.sh</title>
   <style>
     :root {

@@ -144,6 +144,29 @@ func TestProductionDomainLaunchRouteSmoke(t *testing.T) {
 		}
 	}
 
+	for _, tc := range []struct {
+		path        string
+		contentType string
+	}{
+		{path: "/favicon.ico", contentType: "image/x-icon"},
+		{path: "/favicon.svg", contentType: "image/svg+xml; charset=utf-8"},
+		{path: "/apple-touch-icon.png", contentType: "image/png"},
+		{path: "/site.webmanifest", contentType: "application/manifest+json; charset=utf-8"},
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, request(http.MethodGet, tc.path))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status = %d, want %d", tc.path, rec.Code, http.StatusOK)
+		}
+		if got := rec.Header().Get("Content-Type"); got != tc.contentType {
+			t.Fatalf("%s content type = %q, want %q", tc.path, got, tc.contentType)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "public, max-age=300" {
+			t.Fatalf("%s cache control = %q", tc.path, got)
+		}
+	}
+
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, request(http.MethodGet, "/healthz"))
 	if rec.Code != http.StatusOK || rec.Body.String() != "ok\n" {
@@ -299,6 +322,10 @@ func TestStripePaymentReturnPages(t *testing.T) {
 			"checkout return",
 			`<meta name="color-scheme" content="dark">`,
 			`<meta name="theme-color" content="#050505">`,
+			`<link rel="icon" href="/favicon.ico" sizes="any">`,
+			`<link rel="icon" href="/favicon.svg" type="image/svg+xml">`,
+			`<link rel="apple-touch-icon" href="/apple-touch-icon.png">`,
+			`<link rel="manifest" href="/site.webmanifest">`,
 			"--accent: #e5483e",
 			"color-scheme: dark",
 			`class="cursor"`,
