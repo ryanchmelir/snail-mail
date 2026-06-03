@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	addressvalidation "github.com/ryanchmelir/snail-mail/internal/address"
 	"github.com/ryanchmelir/snail-mail/internal/app"
 	"github.com/ryanchmelir/snail-mail/internal/domain"
+	"github.com/ryanchmelir/snail-mail/internal/storage"
 	"github.com/ryanchmelir/snail-mail/internal/storage/memory"
 )
 
@@ -129,7 +131,7 @@ func TestAccountTabReturnsToPreviousScreen(t *testing.T) {
 	if m.step != stepAccount {
 		t.Fatalf("step after account shortcut = %v, want %v", m.step, stepAccount)
 	}
-	if view := m.View(); !strings.Contains(view, "account") || !strings.Contains(view, "recent mail") || !strings.Contains(view, "address book") {
+	if view := m.View(); !strings.Contains(view, "account") || !strings.Contains(view, "letters") || !strings.Contains(view, "address book") || !strings.Contains(view, "profile") {
 		t.Fatalf("account view missing dashboard panels: %q", view)
 	}
 
@@ -144,10 +146,14 @@ func TestAccountLocalSessionStatesAreIntentional(t *testing.T) {
 
 	updateForTest(t, m, runeKey('a'))
 	view := m.View()
-	for _, want := range []string{"identity: local session", "access: compose only", "SSH key required", "Write works here"} {
+	for _, want := range []string{"profile", "address book", "letters", "identity", "name: not set", "return address: not set"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("local account view missing %q: %q", want, view)
 		}
+	}
+	focusAccountMenuSection(t, m, accountSectionAccess)
+	if view := m.View(); !strings.Contains(view, "identity: local session") || !strings.Contains(view, "signed in: no") || strings.Contains(view, "not editable yet") {
+		t.Fatalf("local identity view should be useful and launch-ready: %q", view)
 	}
 	for _, leak := range []string{"draft", "autosave"} {
 		if strings.Contains(view, leak) {
@@ -1322,11 +1328,15 @@ func TestWriteWelcomeShowsSenderProfileInsteadOfAccountStatus(t *testing.T) {
 	m := newTestModel()
 
 	view := m.View()
-	if !strings.Contains(view, "sender profile") || !strings.Contains(view, "return address") {
-		t.Fatalf("welcome should show sender profile summary: %q", view)
+	for _, want := range []string{"Real mail, sent like code.", "sender", "return address", "contact email", "draft: no draft yet", "starts at $2.99"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("welcome should show launch copy %q: %q", want, view)
+		}
 	}
-	if !strings.Contains(view, "letter") || strings.Contains(view, "draft") || strings.Contains(view, "autosave") {
-		t.Fatalf("welcome should use customer letter copy and keep draft recovery quiet: %q", view)
+	for _, leak := range []string{"letter: empty", "pages: 1", "total: $2.99", "autosave"} {
+		if strings.Contains(view, leak) {
+			t.Fatalf("welcome should avoid diagnostic order summary %q: %q", leak, view)
+		}
 	}
 	for _, leak := range []string{"saved recipients", "recent mail", "identity:"} {
 		if strings.Contains(view, leak) {
@@ -1377,7 +1387,7 @@ func TestLaunchHydratesSenderProfileOnWelcome(t *testing.T) {
 		t.Fatalf("launch hydration should not call provider, calls=%d", provider.calls)
 	}
 	view := m.View()
-	for _, want := range []string{"name:", "QA Sender", "return address:", "Address checked", "email:", "qa-launch@example.test"} {
+	for _, want := range []string{"name:", "QA Sender", "return address:", "Address checked", "contact email:", "qa-", "launch@example.test"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("welcome did not hydrate sender profile %q: %q", want, view)
 		}
@@ -2322,7 +2332,7 @@ func TestAccountTabShowsPaymentHistoryAndSavedAddresses(t *testing.T) {
 
 	updateForTest(t, m, runeKey('a'))
 	view := m.View()
-	for _, want := range []string{"account", "overview", "address book", "recent mail", "access", "settings", "saved recipients: 1"} {
+	for _, want := range []string{"account", "profile", "address book", "letters", "identity"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("account view missing %q: %q", want, view)
 		}
@@ -2338,8 +2348,8 @@ func TestAccountTabShowsPaymentHistoryAndSavedAddresses(t *testing.T) {
 	if strings.Contains(view, "s save current recipient") {
 		t.Fatalf("account should not offer save action without a complete current recipient: %q", view)
 	}
-	if status := m.statusText(); !strings.Contains(status, "up/down menu") || strings.Contains(status, "enter/right open") || strings.Contains(status, "w write") || strings.Contains(status, "q quit") {
-		t.Fatalf("account overview footer should stay menu-local: %q", status)
+	if status := m.statusText(); !strings.Contains(status, "up/down menu") || !strings.Contains(status, "enter/right open") || strings.Contains(status, "w write") || strings.Contains(status, "q quit") {
+		t.Fatalf("account profile footer should stay menu-local: %q", status)
 	}
 
 	focusAccountMenuSection(t, m, accountSectionRecipients)
@@ -2721,18 +2731,21 @@ func TestAccountCanEditSavedRecipient(t *testing.T) {
 	}
 
 	updateForTest(t, m, runeKey('e'))
-	if m.step != stepTo || m.editingContact != original.ID {
-		t.Fatalf("edit should open recipient compose with contact id, step=%v edit=%q", m.step, m.editingContact)
+	if m.step != stepAccount || m.accountFocus != accountFocusRecipientEdit || m.editingContact != original.ID {
+		t.Fatalf("edit should open Account recipient edit with contact id, step=%v focus=%v edit=%q", m.step, m.accountFocus, m.editingContact)
 	}
-	if got := m.toName.Value(); got != "Grace Hopper" {
+	if got := m.contactName.Value(); got != "Grace Hopper" {
 		t.Fatalf("edit name = %q", got)
 	}
-	if view := m.View(); !strings.Contains(view, "ctrl+s update recipient") || !strings.Contains(view, "Editing Grace Hopper") {
-		t.Fatalf("edit compose view missing update affordance: %q", view)
+	if view := m.View(); !strings.Contains(view, "account / address book / edit") || !strings.Contains(view, "ctrl+s save") || !strings.Contains(view, "Edit this saved recipient in Account.") {
+		t.Fatalf("edit account view missing update affordance: %q", view)
 	}
 
-	m.toName.SetValue("Grace Hopper-Murray")
-	m.setRecipientAddressString("456 Compiler Way\nArlington, VA 22202")
+	m.contactName.SetValue("Grace Hopper-Murray")
+	m.contactStreet1.SetValue("456 Compiler Way")
+	m.contactCity.SetValue("Arlington")
+	m.contactState.SetValue("VA")
+	m.contactZip.SetValue("22202")
 	updateForTest(t, m, controlKey(tea.KeyCtrlS))
 
 	saved, err := contacts.ListContacts(context.Background(), user.ID)
@@ -2748,12 +2761,15 @@ func TestAccountCanEditSavedRecipient(t *testing.T) {
 	if m.editingContact != "" {
 		t.Fatalf("editing contact should clear after update, got %q", m.editingContact)
 	}
+	if m.step != stepAccount || m.accountFocus != accountFocusRecipients {
+		t.Fatalf("save should stay in Account address book, step=%v focus=%v", m.step, m.accountFocus)
+	}
 	if !strings.Contains(m.contactStatus, "Updated Grace Hopper-Murray") {
 		t.Fatalf("edit status = %q", m.contactStatus)
 	}
 }
 
-func TestEditingSavedRecipientEnterDoesNotReapplyPicker(t *testing.T) {
+func TestAccountRecipientEditEnterDoesNotReapplyPicker(t *testing.T) {
 	store := memory.NewStore()
 	user, err := store.CreateUser(context.Background())
 	if err != nil {
@@ -2776,24 +2792,115 @@ func TestEditingSavedRecipientEnterDoesNotReapplyPicker(t *testing.T) {
 	openAccountMenuSection(t, m, accountSectionRecipients)
 	updateForTest(t, m, runeKey('e'))
 
-	m.toName.SetValue("Grace Hopper-Murray")
+	m.contactName.SetValue("Grace Hopper-Murray")
 	updateForTest(t, m, controlKey(tea.KeyEnter))
 
-	if m.step != stepTo || m.recipientField != recipientFieldName {
-		t.Fatalf("enter while editing should stay on name field, step=%v field=%d", m.step, m.recipientField)
+	if m.step != stepAccount || m.accountFocus != accountFocusRecipientEdit || m.contactField != contactFieldName {
+		t.Fatalf("enter while editing should stay on name field, step=%v focus=%v field=%d", m.step, m.accountFocus, m.contactField)
 	}
 	if m.editingContact != original.ID {
 		t.Fatalf("editing contact = %q, want %q", m.editingContact, original.ID)
 	}
-	if got := m.toName.Value(); got != "Grace Hopper-Murray" {
+	if got := m.contactName.Value(); got != "Grace Hopper-Murray" {
 		t.Fatalf("enter while editing reapplied saved recipient, name=%q", got)
 	}
-	if got := m.address.Value(); !strings.Contains(got, "Arlington, VA 22201") {
+	if got := m.contactAddressString(); !strings.Contains(got, "Arlington, VA 22201") {
 		t.Fatalf("editing address was not preserved: %q", got)
 	}
 	updateForTest(t, m, controlKey(tea.KeyTab))
-	if m.step != stepTo || m.recipientField != recipientFieldAddress {
-		t.Fatalf("tab while editing should advance to address field, step=%v field=%d", m.step, m.recipientField)
+	if m.step != stepAccount || m.accountFocus != accountFocusRecipientEdit || m.contactField != contactFieldAddress {
+		t.Fatalf("tab while editing should advance to address field, step=%v focus=%v field=%d", m.step, m.accountFocus, m.contactField)
+	}
+}
+
+func TestAccountSavedRecipientEditCancelDoesNotMutate(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	contacts := app.NewContactService(store)
+	original, err := contacts.SaveContact(context.Background(), user.ID, "", app.ContactInput{
+		Name:    "Grace Hopper",
+		Address: "123 Main St\nArlington, VA 22201",
+	})
+	if err != nil {
+		t.Fatalf("save contact: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithContactService(contacts),
+	)
+	openAccountMenuSection(t, m, accountSectionRecipients)
+	updateForTest(t, m, runeKey('e'))
+	m.contactName.SetValue("Edited But Canceled")
+	m.contactStreet1.SetValue("999 Cancelled Way")
+	m.contactStatus = "Editing Grace Hopper; ctrl+s updates."
+
+	updateForTest(t, m, controlKey(tea.KeyEsc))
+	if m.step != stepAccount || m.accountFocus != accountFocusRecipients || m.editingContact != "" {
+		t.Fatalf("cancel should return to account address book and clear edit mode, step=%v focus=%v edit=%q", m.step, m.accountFocus, m.editingContact)
+	}
+	if strings.Contains(m.View(), "Editing Grace Hopper; ctrl+s updates.") || strings.Contains(m.statusText(), "ctrl+s") {
+		t.Fatalf("cancel should clear stale edit status/actions, view=%q status=%q", m.View(), m.statusText())
+	}
+	unchanged, err := store.GetContact(context.Background(), original.ID)
+	if err != nil {
+		t.Fatalf("get contact: %v", err)
+	}
+	if unchanged.Name != "Grace Hopper" || unchanged.Address.String() != "123 Main St\nArlington, VA 22201" {
+		t.Fatalf("contact mutated on cancel: %#v", unchanged)
+	}
+}
+
+func TestAccountSavedRecipientDeleteRequiresConfirmation(t *testing.T) {
+	store := memory.NewStore()
+	user, err := store.CreateUser(context.Background())
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	contacts := app.NewContactService(store)
+	contact, err := contacts.SaveContact(context.Background(), user.ID, "", app.ContactInput{
+		Name:    "Grace Hopper",
+		Address: "123 Main St\nArlington, VA 22201",
+	})
+	if err != nil {
+		t.Fatalf("save contact: %v", err)
+	}
+
+	m := newModel(
+		lipgloss.DefaultRenderer(),
+		WithSessionIdentity(app.SessionIdentity{User: user}),
+		WithContactService(contacts),
+	)
+	openAccountMenuSection(t, m, accountSectionRecipients)
+	updateForTest(t, m, runeKey('x'))
+	if m.accountFocus != accountFocusRecipientDeleteConfirm {
+		t.Fatalf("delete should ask for confirmation, focus=%v", m.accountFocus)
+	}
+	if view := m.View(); !strings.Contains(view, "Delete Grace Hopper?") || !strings.Contains(view, "This removes the saved recipient only.") || !strings.Contains(view, "Past letters are") || !strings.Contains(view, "unchanged.") {
+		t.Fatalf("delete confirmation copy missing: %q", view)
+	}
+	updateForTest(t, m, controlKey(tea.KeyEsc))
+	if m.accountFocus != accountFocusRecipients || m.deleteContact != "" {
+		t.Fatalf("cancel delete should return to address book, focus=%v delete=%q", m.accountFocus, m.deleteContact)
+	}
+	if _, err := store.GetContact(context.Background(), contact.ID); err != nil {
+		t.Fatalf("delete cancel should leave contact intact: %v", err)
+	}
+
+	updateForTest(t, m, runeKey('x'))
+	updateForTest(t, m, controlKey(tea.KeyEnter))
+	if m.accountFocus != accountFocusRecipients {
+		t.Fatalf("confirmed delete should return to address book, focus=%v", m.accountFocus)
+	}
+	if _, err := store.GetContact(context.Background(), contact.ID); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("confirmed delete error = %v, want ErrNotFound", err)
+	}
+	if view := m.View(); !strings.Contains(view, "No saved recipients yet.") || strings.Contains(view, "› Grace Hopper") {
+		t.Fatalf("address book after delete = %q", view)
 	}
 }
 
@@ -2971,8 +3078,8 @@ func TestAccountNarrowLayoutShowsFocusedAddressBook(t *testing.T) {
 	m.width = 54
 	m.height = 24
 	updateForTest(t, m, runeKey('a'))
-	if view := m.View(); !strings.Contains(view, "› overview") || !strings.Contains(view, "identity:") {
-		t.Fatalf("narrow account should open on dashboard: %q", view)
+	if view := m.View(); !strings.Contains(view, "› profile") || !strings.Contains(view, "name:") {
+		t.Fatalf("narrow account should open on profile menu: %q", view)
 	}
 	openAccountMenuSection(t, m, accountSectionRecipients)
 	for range 5 {
@@ -3026,8 +3133,8 @@ func TestAccountOrderNavigationShowsSelectedOrderDetail(t *testing.T) {
 
 	updateForTest(t, m, runeKey('a'))
 	view := m.View()
-	if !strings.Contains(view, "overview") || strings.Contains(view, "selected detail") || strings.Contains(view, "To: Katherine Johnson") {
-		t.Fatalf("account overview should not render recent-mail detail: %q", view)
+	if !strings.Contains(view, "profile") || strings.Contains(view, "selected detail") || strings.Contains(view, "To: Katherine Johnson") {
+		t.Fatalf("account profile should not render letters detail: %q", view)
 	}
 
 	openAccountMenuSection(t, m, accountSectionOrders)

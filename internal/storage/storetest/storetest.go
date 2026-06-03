@@ -227,6 +227,16 @@ func Run(t *testing.T, factory Factory) {
 		if contacts[0].Name != "Ada Lovelace" || contacts[1].Name != "Grace Hopper" {
 			t.Fatalf("contacts sorted by name = %#v", contacts)
 		}
+
+		if err := store.DeleteContact(ctx, contact.ID); err != nil {
+			t.Fatalf("delete contact: %v", err)
+		}
+		if _, err := store.GetContact(ctx, contact.ID); !errors.Is(err, storage.ErrNotFound) {
+			t.Fatalf("get deleted contact error = %v, want ErrNotFound", err)
+		}
+		if err := store.DeleteContact(ctx, contact.ID); !errors.Is(err, storage.ErrNotFound) {
+			t.Fatalf("delete missing contact error = %v, want ErrNotFound", err)
+		}
 	})
 
 	t.Run("structured address fields", func(t *testing.T) {

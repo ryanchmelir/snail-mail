@@ -32,6 +32,7 @@ type Store interface {
 	SaveContact(ctx context.Context, contact domain.Contact) (domain.Contact, error)
 	GetContact(ctx context.Context, id domain.ContactID) (domain.Contact, error)
 	ListContacts(ctx context.Context, userID domain.UserID) ([]domain.Contact, error)
+	DeleteContact(ctx context.Context, id domain.ContactID) error
 
 	SaveReturnAddress(ctx context.Context, address domain.ReturnAddress) (domain.ReturnAddress, error)
 	GetReturnAddress(ctx context.Context, userID domain.UserID) (domain.ReturnAddress, error)

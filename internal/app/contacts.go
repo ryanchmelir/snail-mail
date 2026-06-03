@@ -54,6 +54,20 @@ func (s *ContactService) ListContacts(ctx context.Context, userID domain.UserID)
 	return s.store.ListContacts(ctx, userID)
 }
 
+func (s *ContactService) DeleteContact(ctx context.Context, userID domain.UserID, contactID domain.ContactID) error {
+	if s == nil || s.store == nil || userID == "" || contactID == "" {
+		return storage.ErrInvalidArgument
+	}
+	contact, err := s.store.GetContact(ctx, contactID)
+	if err != nil {
+		return err
+	}
+	if contact.UserID != userID {
+		return storage.ErrNotFound
+	}
+	return s.store.DeleteContact(ctx, contactID)
+}
+
 func (s *ContactService) AttachApprovedAddressValidation(ctx context.Context, userID domain.UserID, contactID domain.ContactID, validationID domain.AddressValidationID) (domain.Contact, error) {
 	if s == nil || s.store == nil || userID == "" || contactID == "" || validationID == "" {
 		return domain.Contact{}, storage.ErrInvalidArgument

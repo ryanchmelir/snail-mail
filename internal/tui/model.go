@@ -47,6 +47,8 @@ const (
 	accountFocusOrderDetail
 	accountFocusRecipientDetail
 	accountFocusReturnAddress
+	accountFocusRecipientEdit
+	accountFocusRecipientDeleteConfirm
 )
 
 type accountSection int
@@ -87,6 +89,15 @@ const (
 	recipientFieldState
 	recipientFieldZip
 	recipientFieldSaved
+)
+
+const (
+	contactFieldName = iota
+	contactFieldAddress
+	contactFieldStreet2
+	contactFieldCity
+	contactFieldState
+	contactFieldZip
 )
 
 type tuiAction struct {
@@ -203,6 +214,9 @@ type Model struct {
 	accountSection  accountSection
 	editingContact  domain.ContactID
 	activeContact   domain.ContactID
+	deleteContact   domain.ContactID
+	contactReturn   accountFocus
+	contactField    int
 	returnField     int
 
 	fromName           textinput.Model
@@ -222,10 +236,17 @@ type Model struct {
 	recipientCity      textinput.Model
 	recipientState     textinput.Model
 	recipientZip       textinput.Model
+	contactName        textinput.Model
+	contactStreet1     textinput.Model
+	contactStreet2     textinput.Model
+	contactCity        textinput.Model
+	contactState       textinput.Model
+	contactZip         textinput.Model
 	body               textarea.Model
 
 	userID                 domain.UserID
 	sessionLabel           string
+	sessionFingerprint     string
 	draftID                domain.DraftID
 	draftService           *app.DraftService
 	checkoutService        *app.CheckoutService
@@ -265,6 +286,7 @@ func WithSessionIdentity(identity app.SessionIdentity) Option {
 	return func(m *Model) {
 		m.userID = identity.User.ID
 		m.sessionLabel = "signed in"
+		m.sessionFingerprint = strings.TrimSpace(identity.Fingerprint)
 	}
 }
 
@@ -370,6 +392,14 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 	recipientZip := inp("22201")
 	recipientZip.CharLimit = 10
 
+	contactStreet1 := inp("123 Main St")
+	contactStreet2 := inp("apt/suite")
+	contactCity := inp("Arlington")
+	contactState := inp("VA")
+	contactState.CharLimit = 2
+	contactZip := inp("22201")
+	contactZip.CharLimit = 10
+
 	body := textarea.New()
 	body.Placeholder = "start typing your letter"
 	body.Prompt = ""
@@ -402,6 +432,12 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 		recipientCity:      recipientCity,
 		recipientState:     recipientState,
 		recipientZip:       recipientZip,
+		contactName:        inp("Grace Hopper"),
+		contactStreet1:     contactStreet1,
+		contactStreet2:     contactStreet2,
+		contactCity:        contactCity,
+		contactState:       contactState,
+		contactZip:         contactZip,
 		body:               body,
 		checkoutService:    app.NewCheckoutService(app.DefaultPricingPolicy(), app.NewFakePaymentProvider()),
 	}
@@ -575,6 +611,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else {
 				m.returnName, cmd = m.returnName.Update(msg)
 			}
+		} else if m.accountFocus == accountFocusRecipientEdit {
+			if contactAddressField(m.contactField) {
+				cmd = m.updateContactAddressInput(msg)
+			} else {
+				m.contactName, cmd = m.contactName.Update(msg)
+			}
 		}
 	}
 	if _, ok := msg.(tea.KeyMsg); ok && m.editing() {
@@ -663,7 +705,7 @@ func (m *Model) fieldEditing() bool {
 	case stepTo:
 		return m.recipientField == recipientFieldName || recipientAddressField(m.recipientField)
 	case stepAccount:
-		return m.accountFocus == accountFocusReturnAddress
+		return m.accountFocus == accountFocusReturnAddress || m.accountFocus == accountFocusRecipientEdit
 	default:
 		return false
 	}
@@ -1354,6 +1396,10 @@ func (m *Model) accountActions() []tuiAction {
 					m.editSelectedContact()
 					return nil
 				}),
+				action("x delete", []string{"x", "delete", "backspace"}, func(m *Model, _ string) tea.Cmd {
+					m.startSelectedContactDelete()
+					return nil
+				}),
 			)
 		}
 		actions = append(actions, m.accountMenuReturnAction())
@@ -1375,8 +1421,25 @@ func (m *Model) accountActions() []tuiAction {
 					m.editSelectedContact()
 					return nil
 				}),
+				action("x delete", []string{"x", "delete", "backspace"}, func(m *Model, _ string) tea.Cmd {
+					m.startSelectedContactDelete()
+					return nil
+				}),
 			)
 		}
+	case accountFocusRecipientEdit:
+		actions = append(actions, m.contactEditActions()...)
+	case accountFocusRecipientDeleteConfirm:
+		actions = append(actions,
+			action("enter delete", []string{"enter"}, func(m *Model, _ string) tea.Cmd {
+				m.confirmSelectedContactDelete()
+				return nil
+			}),
+			action("esc cancel", []string{"esc", "left", "h"}, func(m *Model, _ string) tea.Cmd {
+				m.cancelSelectedContactDelete()
+				return nil
+			}),
+		)
 	case accountFocusOrderDetail:
 		actions = append(actions,
 			m.accountDetailSelectionAction("orders"),
@@ -2043,6 +2106,40 @@ func returnAddressFieldRequired(field int) bool {
 	return field != returnAddressFieldStreet2
 }
 
+func contactAddressField(field int) bool {
+	return field >= contactFieldAddress && field <= contactFieldZip
+}
+
+func contactAddressLabel(field int) string {
+	switch field {
+	case contactFieldStreet2:
+		return "street 2"
+	case contactFieldCity:
+		return "city"
+	case contactFieldState:
+		return "state"
+	case contactFieldZip:
+		return "ZIP"
+	default:
+		return "street 1"
+	}
+}
+
+func (m *Model) contactAddressFieldValue(field int) string {
+	switch field {
+	case contactFieldStreet2:
+		return m.contactStreet2.Value()
+	case contactFieldCity:
+		return m.contactCity.Value()
+	case contactFieldState:
+		return m.contactState.Value()
+	case contactFieldZip:
+		return m.contactZip.Value()
+	default:
+		return m.contactStreet1.Value()
+	}
+}
+
 func (m *Model) missingSenderRequiredField() (int, string, bool) {
 	if strings.TrimSpace(m.fromName.Value()) == "" {
 		return senderFieldName, "sender name", true
@@ -2118,6 +2215,28 @@ func (m *Model) missingAccountReturnAddressField() (int, string, bool) {
 	return 0, "", false
 }
 
+func (m *Model) missingContactRequiredField() (int, string, bool) {
+	if strings.TrimSpace(m.contactName.Value()) == "" {
+		return contactFieldName, "recipient name", true
+	}
+	parts := m.contactAddressParts()
+	required := []struct {
+		field int
+		value string
+	}{
+		{contactFieldAddress, parts.street1},
+		{contactFieldCity, parts.city},
+		{contactFieldState, parts.state},
+		{contactFieldZip, parts.zip},
+	}
+	for _, item := range required {
+		if strings.TrimSpace(item.value) == "" {
+			return item.field, contactAddressLabel(item.field), true
+		}
+	}
+	return 0, "", false
+}
+
 func (m *Model) focusMissingSenderField(field int) {
 	if field == senderFieldName {
 		m.focusSenderName()
@@ -2142,6 +2261,14 @@ func (m *Model) focusMissingReturnAddressField(field int) {
 	m.focusReturnAddressAddressField(field)
 }
 
+func (m *Model) focusMissingContactField(field int) {
+	if field == contactFieldName {
+		m.focusContactName()
+		return
+	}
+	m.focusContactAddressField(field)
+}
+
 func (m *Model) blurReturnAddressInputs() {
 	m.returnStreet1.Blur()
 	m.returnStreet2.Blur()
@@ -2156,6 +2283,14 @@ func (m *Model) blurRecipientAddressInputs() {
 	m.recipientCity.Blur()
 	m.recipientState.Blur()
 	m.recipientZip.Blur()
+}
+
+func (m *Model) blurContactAddressInputs() {
+	m.contactStreet1.Blur()
+	m.contactStreet2.Blur()
+	m.contactCity.Blur()
+	m.contactState.Blur()
+	m.contactZip.Blur()
 }
 
 func (m *Model) focusReturnAddressInputForSender(field int) {
@@ -2204,6 +2339,30 @@ func (m *Model) focusRecipientAddressInput(field int) {
 	default:
 		m.recipientStreet1.Focus()
 	}
+}
+
+func (m *Model) focusContactAddressField(field int) {
+	m.contactField = field
+	m.contactName.Blur()
+	m.blurContactAddressInputs()
+	switch field {
+	case contactFieldStreet2:
+		m.contactStreet2.Focus()
+	case contactFieldCity:
+		m.contactCity.Focus()
+	case contactFieldState:
+		m.contactState.Focus()
+	case contactFieldZip:
+		m.contactZip.Focus()
+	default:
+		m.contactStreet1.Focus()
+	}
+}
+
+func (m *Model) focusContactName() {
+	m.contactField = contactFieldName
+	m.blurContactAddressInputs()
+	m.contactName.Focus()
 }
 
 func (m *Model) updateSenderReturnAddressInput(msg tea.Msg) tea.Cmd {
@@ -2257,6 +2416,23 @@ func (m *Model) updateRecipientAddressInput(msg tea.Msg) tea.Cmd {
 		m.recipientStreet1, cmd = m.recipientStreet1.Update(msg)
 	}
 	m.syncRecipientAddressBacking()
+	return cmd
+}
+
+func (m *Model) updateContactAddressInput(msg tea.Msg) tea.Cmd {
+	var cmd tea.Cmd
+	switch m.contactField {
+	case contactFieldStreet2:
+		m.contactStreet2, cmd = m.contactStreet2.Update(msg)
+	case contactFieldCity:
+		m.contactCity, cmd = m.contactCity.Update(msg)
+	case contactFieldState:
+		m.contactState, cmd = m.contactState.Update(msg)
+	case contactFieldZip:
+		m.contactZip, cmd = m.contactZip.Update(msg)
+	default:
+		m.contactStreet1, cmd = m.contactStreet1.Update(msg)
+	}
 	return cmd
 }
 
@@ -2377,37 +2553,37 @@ func (m *Model) openReviewFromBodyCmd() tea.Cmd {
 
 func (m *Model) welcomeView() string {
 	review := m.buildSendReview()
-	status := "empty"
+	draft := "no draft yet"
 	if m.hasDraftContent() {
-		status = "in progress"
+		draft = "draft in progress"
 	}
 	if review.Preview.Complete() {
-		status = "ready for review"
+		draft = "ready for review"
 	}
 	lead := "Real mail, sent like code."
 	if m.width > 0 && m.appWidth() < 58 {
 		lead = "Real mail."
 	}
-	sub := "Write it here. We mail it."
+	sub := "Compose a letter, confirm the mailing details, then pay."
 	if m.width > 0 && m.appWidth() < 58 {
-		sub = "Write. Pay. Mail."
+		sub = "Write. Confirm. Pay."
 	}
+	price := "starts at " + app.Money{Currency: "USD", Cents: 299}.Display()
 
 	return m.joinPanels(
-		m.panel("write", lipgloss.JoinVertical(
+		m.panel("start", lipgloss.JoinVertical(
 			lipgloss.Left,
 			m.r.NewStyle().Bold(true).Render(lead),
 			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(sub),
 			"",
-			m.kv("letter", status),
-			m.kv("pages", fmt.Sprintf("%d", review.Quote.PageCount)),
-			m.kv("total", review.Quote.Total.Display()),
+			m.kv("draft", draft),
+			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(price),
 		)),
-		m.panel("sender profile", lipgloss.JoinVertical(
+		m.panel("sender", lipgloss.JoinVertical(
 			lipgloss.Left,
 			m.kv("name", m.senderProfileNameSummary()),
 			m.kv("return address", m.returnAddressValidationSummary()),
-			m.kv("email", m.senderProfileReceiptSummary()),
+			m.kv("contact email", m.senderProfileReceiptSummary()),
 		)),
 	)
 }
@@ -2656,6 +2832,16 @@ func (m *Model) accountReturnAddressFormLines() []string {
 		m.compactInputView("city", m.returnCity.View(), m.returnField == returnAddressFieldCity),
 		m.compactInputView("state", m.returnState.View(), m.returnField == returnAddressFieldState),
 		m.compactInputView("ZIP", m.returnZip.View(), m.returnField == returnAddressFieldZip),
+	}
+}
+
+func (m *Model) contactAddressFormLines() []string {
+	return []string{
+		m.compactInputView("street 1", m.contactStreet1.View(), m.contactField == contactFieldAddress),
+		m.compactInputView("street 2 opt", m.contactStreet2.View(), m.contactField == contactFieldStreet2),
+		m.compactInputView("city", m.contactCity.View(), m.contactField == contactFieldCity),
+		m.compactInputView("state", m.contactState.View(), m.contactField == contactFieldState),
+		m.compactInputView("ZIP", m.contactZip.View(), m.contactField == contactFieldZip),
 	}
 }
 
@@ -3024,6 +3210,44 @@ func (m *Model) ensureRecipientStructuredFromBacking() {
 	if !m.recipientStructuredAddressPresent() && strings.TrimSpace(m.address.Value()) != "" {
 		m.setRecipientAddressString(m.address.Value())
 	}
+}
+
+func (m *Model) contactAddressParts() structuredAddressParts {
+	return structuredAddressParts{
+		street1: m.contactStreet1.Value(),
+		street2: m.contactStreet2.Value(),
+		city:    m.contactCity.Value(),
+		state:   m.contactState.Value(),
+		zip:     m.contactZip.Value(),
+	}
+}
+
+func (m *Model) contactAddressString() string {
+	return structuredAddressString(m.contactAddressParts())
+}
+
+func (m *Model) contactStructuredAddress() domain.StructuredAddress {
+	return structuredAddressFromParts(m.contactAddressParts())
+}
+
+func (m *Model) setContactFromContact(contact domain.Contact) {
+	m.contactName.SetValue(contact.Name)
+	address := contact.MailingAddress().String()
+	if !contact.StructuredAddress.Empty() {
+		address = structuredAddressString(structuredAddressParts{
+			street1: contact.StructuredAddress.Street1,
+			street2: contact.StructuredAddress.Street2,
+			city:    contact.StructuredAddress.City,
+			state:   contact.StructuredAddress.State,
+			zip:     contact.StructuredAddress.PostalCode,
+		})
+	}
+	parts := parseStructuredAddress(address)
+	m.contactStreet1.SetValue(parts.street1)
+	m.contactStreet2.SetValue(parts.street2)
+	m.contactCity.SetValue(parts.city)
+	m.contactState.SetValue(strings.ToUpper(strings.TrimSpace(parts.state)))
+	m.contactZip.SetValue(parts.zip)
 }
 
 func (m *Model) returnAddressParts() structuredAddressParts {
@@ -4236,11 +4460,10 @@ func (m *Model) accountMenuText() string {
 		section accountSection
 		label   string
 	}{
-		{accountSectionOverview, "overview"},
+		{accountSectionSettings, "profile"},
 		{accountSectionRecipients, "address book"},
-		{accountSectionOrders, "recent mail"},
-		{accountSectionAccess, "access"},
-		{accountSectionSettings, "settings"},
+		{accountSectionOrders, "letters"},
+		{accountSectionAccess, "identity"},
 	}
 
 	lines := make([]string, 0, len(items))
@@ -4277,19 +4500,23 @@ func (m *Model) accountContent() (string, string) {
 		return "recipient detail", m.contactDetailText()
 	case accountFocusReturnAddress:
 		return "sender profile", m.returnAddressEditorText()
+	case accountFocusRecipientEdit:
+		return "edit recipient", m.contactEditorText()
+	case accountFocusRecipientDeleteConfirm:
+		return "delete recipient", m.contactDeleteConfirmText()
 	}
 
 	switch m.accountSection {
 	case accountSectionRecipients:
 		return "address book", m.accountAddressBookText()
 	case accountSectionOrders:
-		return "recent mail", m.mailHistoryText()
+		return "letters", m.mailHistoryText()
 	case accountSectionAccess:
-		return "access", m.accountAccessText()
+		return "identity", m.accountIdentityText()
 	case accountSectionSettings:
-		return "settings", m.accountSettingsText()
+		return "profile", m.accountSettingsText()
 	default:
-		return "overview", m.accountDashboardText()
+		return "profile", m.accountSettingsText()
 	}
 }
 
@@ -4542,7 +4769,7 @@ func (m *Model) accountAddressBookText() string {
 		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Fill a recipient in Write, then ctrl+s to save."))
 	}
 	if len(m.accountContacts) > 0 && listActive {
-		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("enter details • u use • e edit"))
+		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("enter details • u use • e edit • x delete"))
 	} else if len(m.accountContacts) > 0 && m.accountSection == accountSectionRecipients && m.accountFocus == accountFocusDashboard {
 		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("press enter or right to manage saved recipients"))
 	}
@@ -4601,36 +4828,39 @@ func (m *Model) mailHistoryText() string {
 		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(fmt.Sprintf("↓ %d more", len(m.accountPayments)-end)))
 	}
 	if !listActive && m.accountSection == accountSectionOrders && m.accountFocus == accountFocusDashboard {
-		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("press enter or right to manage recent mail"))
+		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("press enter or right to manage letters"))
 	}
 	return strings.Join(lines, "\n")
 }
 
-func (m *Model) accountAccessText() string {
+func (m *Model) accountIdentityText() string {
 	if m.userID == "" {
 		return lipgloss.JoinVertical(
 			lipgloss.Left,
 			m.kv("identity", "local session"),
-			m.kv("access", "compose only"),
+			m.kv("signed in", "no"),
 			"",
-			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Reconnect with an SSH key to use account access features."),
+			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Use an SSH key to keep saved recipients and letters."),
 		)
+	}
+	key := m.sessionFingerprint
+	if key == "" {
+		key = "SSH session"
 	}
 	return lipgloss.JoinVertical(
 		lipgloss.Left,
-		m.kv("identity", m.accountLabel()),
-		m.kv("access", "SSH account"),
-		m.kv("return address", m.returnAddressValidationSummary()),
-		"",
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Access controls and broader preferences are not editable here yet."),
+		m.kv("identity", "signed in with SSH"),
+		m.kv("key", key),
+		m.kv("account data", "available"),
 	)
 }
 
 func (m *Model) accountSettingsText() string {
 	lines := []string{
+		m.kv("name", m.senderProfileNameSummary()),
 		m.kv("return address", m.returnAddressSummary()),
 		m.kv("address check", m.returnAddressValidationSummary()),
-		m.kv("email", m.senderProfileReceiptSummary()),
+		m.kv("contact email", m.senderProfileReceiptSummary()),
 	}
 	if m.returnAddressStatus != "" {
 		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.returnAddressStatus))
@@ -4652,7 +4882,7 @@ func (m *Model) returnAddressEditorText() string {
 	lines = append(lines, m.accountReturnAddressFormLines()...)
 	lines = append(lines,
 		"",
-		m.compactInputView("email", m.returnReceiptEmail.View(), m.returnField == returnAddressFieldReceipt),
+		m.compactInputView("contact email", m.returnReceiptEmail.View(), m.returnField == returnAddressFieldReceipt),
 	)
 	validationLines := m.returnValidationSummaryLines()
 	if len(validationLines) > 0 {
@@ -4720,10 +4950,34 @@ func (m *Model) contactDetailText() string {
 		contact.MailingAddress().String(),
 		"",
 		m.kv("Use", "u start a letter"),
-		m.kv("Edit", "e edit in Write"),
-		m.kv("Delete", "coming later"),
+		m.kv("Edit", "e edit saved recipient"),
+		m.kv("Delete", "x delete saved recipient"),
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, lines...)
+}
+
+func (m *Model) contactEditorText() string {
+	lines := []string{
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Edit this saved recipient in Account."),
+		"",
+		m.compactInputView("name", m.contactName.View(), m.contactField == contactFieldName),
+		"",
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("mailing address"),
+	}
+	lines = append(lines, m.contactAddressFormLines()...)
+	if m.contactStatus != "" {
+		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.contactStatus))
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, lines...)
+}
+
+func (m *Model) contactDeleteConfirmText() string {
+	name := m.selectedContactDeleteName()
+	return lipgloss.JoinVertical(
+		lipgloss.Left,
+		m.r.NewStyle().Bold(true).Render("Delete "+name+"?"),
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("This removes the saved recipient only. Past letters are unchanged."),
+	)
 }
 
 func (m *Model) paymentStatusLabel(payment app.PaymentStatusView) string {
@@ -4810,11 +5064,10 @@ func (m *Model) moveAccountOrder(delta int) {
 
 func (m *Model) moveAccountMenu(delta int) {
 	sections := []accountSection{
-		accountSectionOverview,
+		accountSectionSettings,
 		accountSectionRecipients,
 		accountSectionOrders,
 		accountSectionAccess,
-		accountSectionSettings,
 	}
 	current := 0
 	for i, section := range sections {
@@ -5030,16 +5283,220 @@ func (m *Model) editSelectedContact() {
 	if !ok {
 		return
 	}
-	m.toName.SetValue(contact.Name)
-	m.setRecipientAddressString(contact.MailingAddress().String())
-	m.clearRecipientValidation()
+	m.setContactFromContact(contact)
 	m.editingContact = contact.ID
-	m.recipientField = recipientFieldName
-	m.recipientReturn = recipientFieldName
-	m.returnStep = stepAccount
-	m.step = stepTo
-	m.focusForStep()
-	m.contactStatus = "Editing " + contact.Name + "; ctrl+s updates."
+	m.deleteContact = ""
+	m.contactReturn = m.currentContactReturnFocus()
+	m.contactStatus = ""
+	m.accountFocus = accountFocusRecipientEdit
+	m.focusContactName()
+}
+
+func (m *Model) currentContactReturnFocus() accountFocus {
+	if m.accountFocus == accountFocusRecipientDetail {
+		return accountFocusRecipientDetail
+	}
+	return accountFocusRecipients
+}
+
+func (m *Model) startSelectedContactDelete() {
+	contact, ok := m.selectedContactEntry()
+	if !ok {
+		return
+	}
+	m.deleteContact = contact.ID
+	m.editingContact = ""
+	m.contactReturn = m.currentContactReturnFocus()
+	m.contactStatus = ""
+	m.accountFocus = accountFocusRecipientDeleteConfirm
+	m.blurInputs()
+}
+
+func (m *Model) cancelSelectedContactDelete() {
+	m.deleteContact = ""
+	m.contactStatus = ""
+	if m.contactReturn == accountFocusRecipientDetail && len(m.accountContacts) > 0 {
+		m.accountFocus = accountFocusRecipientDetail
+	} else {
+		m.accountFocus = accountFocusRecipients
+	}
+}
+
+func (m *Model) confirmSelectedContactDelete() {
+	if m.userID == "" || m.contactService == nil || m.deleteContact == "" {
+		m.contactStatus = "Recipient was not deleted."
+		m.accountFocus = accountFocusRecipients
+		return
+	}
+	contact, ok := m.contactByID(m.deleteContact)
+	name := "recipient"
+	if ok {
+		name = contact.Name
+	}
+	err := m.contactService.DeleteContact(context.Background(), m.userID, m.deleteContact)
+	if err != nil {
+		m.contactStatus = "Recipient was not deleted."
+		m.accountFocus = m.contactReturn
+		return
+	}
+	if m.activeContact == m.deleteContact {
+		m.activeContact = ""
+	}
+	if m.editingContact == m.deleteContact {
+		m.editingContact = ""
+	}
+	m.deleteContact = ""
+	m.refreshContacts()
+	m.selectedContact = clamp(m.selectedContact, 0, max(0, len(m.accountContacts)-1))
+	m.contactStatus = "Deleted " + name + "."
+	m.accountFocus = accountFocusRecipients
+}
+
+func (m *Model) cancelContactEdit() {
+	m.editingContact = ""
+	m.contactStatus = ""
+	m.blurInputs()
+	if m.contactReturn == accountFocusRecipientDetail && len(m.accountContacts) > 0 {
+		m.accountFocus = accountFocusRecipientDetail
+	} else {
+		m.accountFocus = accountFocusRecipients
+	}
+}
+
+func (m *Model) cancelAccountContactModes() {
+	if m.accountFocus == accountFocusRecipientEdit || m.accountFocus == accountFocusRecipientDeleteConfirm {
+		m.contactStatus = ""
+	}
+	m.editingContact = ""
+	m.deleteContact = ""
+}
+
+func (m *Model) saveEditedContact() {
+	if m.userID == "" || m.contactService == nil || m.editingContact == "" {
+		m.contactStatus = "Recipient was not saved."
+		return
+	}
+	if field, label, missing := m.missingContactRequiredField(); missing {
+		m.contactStatus = "Add " + label + "."
+		m.focusMissingContactField(field)
+		return
+	}
+	m.refreshContacts()
+	if contact, ok := m.findSavedRecipientExcluding(m.contactName.Value(), m.contactAddressString(), m.editingContact); ok {
+		m.selectContact(contact.ID)
+		if m.activeContact == m.editingContact {
+			m.activeContact = ""
+		}
+		m.editingContact = ""
+		m.contactStatus = "Already saved as " + contact.Name + "."
+		m.returnToContactListOrDetail()
+		return
+	}
+	contact, err := m.contactService.SaveContact(context.Background(), m.userID, m.editingContact, app.ContactInput{
+		Name:              m.contactName.Value(),
+		Address:           strings.TrimSpace(m.contactAddressString()),
+		StructuredAddress: m.contactStructuredAddress(),
+	})
+	if err != nil {
+		m.contactStatus = "Recipient update failed."
+		return
+	}
+	if m.activeContact == m.editingContact {
+		m.activeContact = ""
+	}
+	m.editingContact = ""
+	m.refreshContacts()
+	m.selectContact(contact.ID)
+	m.contactStatus = "Updated " + contact.Name + "."
+	m.returnToContactListOrDetail()
+}
+
+func (m *Model) returnToContactListOrDetail() {
+	m.blurInputs()
+	if m.contactReturn == accountFocusRecipientDetail && len(m.accountContacts) > 0 {
+		m.accountFocus = accountFocusRecipientDetail
+		return
+	}
+	m.accountFocus = accountFocusRecipients
+}
+
+func (m *Model) contactEditActions() []tuiAction {
+	return []tuiAction{
+		action("up/down fields", []string{"up", "down"}, func(m *Model, key string) tea.Cmd {
+			if key == "down" {
+				m.advanceContactField()
+			} else {
+				m.backContactField()
+			}
+			return nil
+		}),
+		action("tab next field", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
+			m.advanceContactField()
+			return nil
+		}),
+		hiddenAction([]string{"shift+tab"}, func(m *Model, _ string) tea.Cmd {
+			m.backContactField()
+			return nil
+		}),
+		action("ctrl+s save", []string{"ctrl+s"}, func(m *Model, _ string) tea.Cmd {
+			m.saveEditedContact()
+			return nil
+		}),
+		action("esc cancel", []string{"esc", "left", "h"}, func(m *Model, _ string) tea.Cmd {
+			m.cancelContactEdit()
+			return nil
+		}),
+	}
+}
+
+func (m *Model) advanceContactField() {
+	switch m.contactField {
+	case contactFieldName:
+		if strings.TrimSpace(m.contactName.Value()) == "" {
+			m.contactStatus = "Add recipient name."
+			m.focusContactName()
+			return
+		}
+		m.focusContactAddressField(contactFieldAddress)
+	case contactFieldAddress:
+		m.focusContactAddressField(contactFieldStreet2)
+	case contactFieldStreet2:
+		m.focusContactAddressField(contactFieldCity)
+	case contactFieldCity:
+		m.focusContactAddressField(contactFieldState)
+	case contactFieldState:
+		m.focusContactAddressField(contactFieldZip)
+	}
+}
+
+func (m *Model) backContactField() {
+	switch m.contactField {
+	case contactFieldZip:
+		m.focusContactAddressField(contactFieldState)
+	case contactFieldState:
+		m.focusContactAddressField(contactFieldCity)
+	case contactFieldCity:
+		m.focusContactAddressField(contactFieldStreet2)
+	case contactFieldStreet2:
+		m.focusContactAddressField(contactFieldAddress)
+	case contactFieldAddress:
+		m.focusContactName()
+	}
+}
+
+func (m *Model) selectedDeleteContact() (domain.Contact, bool) {
+	if m.deleteContact != "" {
+		return m.contactByID(m.deleteContact)
+	}
+	return m.selectedContactEntry()
+}
+
+func (m *Model) selectedContactDeleteName() string {
+	contact, ok := m.selectedDeleteContact()
+	if !ok || strings.TrimSpace(contact.Name) == "" {
+		return "recipient"
+	}
+	return contact.Name
 }
 
 func (m *Model) recipientSaveAvailable() bool {
@@ -5292,15 +5749,19 @@ func (m *Model) breadcrumbs() string {
 		case accountFocusRecipients:
 			return strings.Join([]string{"account", "address book"}, " / ")
 		case accountFocusOrders:
-			return strings.Join([]string{"account", "recent mail"}, " / ")
+			return strings.Join([]string{"account", "letters"}, " / ")
 		case accountFocusOrderDetail:
 			return strings.Join([]string{"account", "order detail"}, " / ")
 		case accountFocusRecipientDetail:
 			return strings.Join([]string{"account", "recipient detail"}, " / ")
 		case accountFocusReturnAddress:
 			return strings.Join([]string{"account", "sender profile"}, " / ")
+		case accountFocusRecipientEdit:
+			return strings.Join([]string{"account", "address book", "edit"}, " / ")
+		case accountFocusRecipientDeleteConfirm:
+			return strings.Join([]string{"account", "address book", "delete"}, " / ")
 		default:
-			return strings.Join([]string{"account", "overview"}, " / ")
+			return strings.Join([]string{"account", "profile"}, " / ")
 		}
 	}
 	if m.step == stepReview {
@@ -5318,13 +5779,13 @@ func (m *Model) accountSectionLabel(section accountSection) string {
 	case accountSectionRecipients:
 		return "address book"
 	case accountSectionOrders:
-		return "recent mail"
+		return "letters"
 	case accountSectionAccess:
-		return "access"
+		return "identity"
 	case accountSectionSettings:
-		return "settings"
+		return "profile"
 	default:
-		return "overview"
+		return "profile"
 	}
 }
 
@@ -5359,7 +5820,7 @@ func (m *Model) promoLine() string {
 		Width(m.appWidth()).
 		Align(lipgloss.Center).
 		Foreground(lipgloss.Color("244")).
-		Render("write from SSH • send real mail")
+		Render("paper mail sent from your terminal")
 }
 
 func (m *Model) ruleLine() string {
@@ -5730,7 +6191,7 @@ func (m *Model) refreshAccount() {
 		m.returnValidationKey = ""
 		m.accountStatus = "local session"
 		m.accountFocus = accountFocusDashboard
-		m.accountSection = accountSectionOverview
+		m.accountSection = accountSectionSettings
 		return
 	}
 
@@ -5740,7 +6201,7 @@ func (m *Model) refreshAccount() {
 	if m.paymentStatuses != nil {
 		payments, err := m.paymentStatuses.ListPayments(context.Background(), m.userID)
 		if err != nil {
-			m.accountStatus = "could not load recent mail"
+			m.accountStatus = "could not load letters"
 		} else {
 			m.accountPayments = payments
 			m.selectedOrder = clamp(m.selectedOrder, 0, max(0, len(m.accountPayments)-1))
@@ -5801,14 +6262,16 @@ func (m *Model) openAccount() {
 	if m.step != stepAccount {
 		m.returnStep = m.step
 		m.accountFocus = accountFocusDashboard
-		m.accountSection = accountSectionOverview
+		m.accountSection = accountSectionSettings
 	}
+	m.cancelAccountContactModes()
 	m.blurInputs()
 	m.step = stepAccount
 	m.refreshAccount()
 }
 
 func (m *Model) openWrite() {
+	m.cancelAccountContactModes()
 	if m.step == stepSent || m.returnStep == stepSent {
 		m.startFreshDraft()
 		m.step = stepWelcome
@@ -5885,6 +6348,8 @@ func (m *Model) blurInputs() {
 	m.toName.Blur()
 	m.address.Blur()
 	m.blurRecipientAddressInputs()
+	m.contactName.Blur()
+	m.blurContactAddressInputs()
 	m.body.Blur()
 }
 
@@ -5917,6 +6382,12 @@ func (m *Model) focusForStep() {
 				m.focusReturnAddressInputForAccount(m.returnField)
 			} else {
 				m.returnName.Focus()
+			}
+		} else if m.accountFocus == accountFocusRecipientEdit {
+			if contactAddressField(m.contactField) {
+				m.focusContactAddressField(m.contactField)
+			} else {
+				m.focusContactName()
 			}
 		}
 	}
@@ -6249,6 +6720,12 @@ func (m *Model) resize() {
 	m.recipientCity.Width = compactWidth
 	m.recipientState.Width = 4
 	m.recipientZip.Width = 10
+	m.contactName.Width = compactWidth
+	m.contactStreet1.Width = compactWidth
+	m.contactStreet2.Width = compactWidth
+	m.contactCity.Width = compactWidth
+	m.contactState.Width = 4
+	m.contactZip.Width = 10
 	m.body.SetWidth(clamp(m.appWidth()-4, 24, 92))
 
 	contentH := clamp(m.contentHeight(), 4, 10_000)

@@ -1767,12 +1767,12 @@ false promises:
 
 - Sender profile: the TUI now treats sender name, return address, and optional
   contact email as the saved sender profile. The profile is backed by the app
-  return-address boundary, can be managed from Account settings, and is promoted
+  return-address boundary, can be managed from Account Profile, and is promoted
   directly inside `write / sender` when missing, unchecked, or stale. The saved
   profile email field is separate from the active draft email field:
-  Account Settings edits the persistent profile value, while Write uses that
+  Account Profile edits the persistent profile value, while Write uses that
   value only as a default for a new or refreshed draft.
-- Return address: Account settings still has the permanent return-address
+- Return address: Account Profile still has the permanent return-address
   management home with explicit validation/approval and canonicalization.
   Because Lob requires a `from` address for mail submission, Write keeps return
   address setup visible before payment instead of making users hunt through
@@ -1812,16 +1812,15 @@ false promises:
   Reconnecting can resume open payment attempts through the payment read model;
   visible draft resume/discard is still intentionally absent until the app
   exposes a draft recovery read model.
-- Account dashboard: the account tab now uses a single-active-focus model. A
-  left Account menu selects overview, address book, recent mail, access, and
-  settings; the content area renders only the selected section. `enter`/right
-  enters address book or recent mail, `esc`/left returns to the menu, and
-  detail views stay inside Account. `p` is reserved for relevant order payment
-  actions such as `continue payment` or `retry payment`.
-- Access/preferences: Account shows some access surfaces as unavailable because
-  there is no app read model yet for access grants, preferences, or settings.
-  The missing contract is an account summary read model that can report access
-  level and editable preferences without implying an invite-only product.
+- Account IA: the account tab now uses a single-active-focus model. A left
+  Account menu selects profile, address book, letters, and identity; the
+  content area renders only the selected section. `enter`/right enters profile,
+  address book, or letters, `esc`/left returns to the menu, and detail views
+  stay inside Account. `p` is reserved for relevant order payment actions such
+  as `continue payment` or `retry payment`.
+- Identity: Account shows read-only SSH/local session state without promising
+  launch-missing account controls. Future account email, SSH-key management,
+  recovery, and audit surfaces still need explicit app read/write models.
 - Saved recipients: recipient compose can save the current recipient via
   `ContactService.SaveFromDraft`, Account shows the durable address book, and
   saved recipients can be used from compose only after the user explicitly
@@ -1838,14 +1837,12 @@ false promises:
   `ContactService.SaveContact` with `AddressValidationID` only when the
   validation still corresponds to the original source contact. There is visible
   list windowing for over-capacity address books. Repeated saves of the same
-  normalized recipient are treated as already saved in the TUI. Account can
-  edit a selected recipient through `ContactService.SaveContact` with the
-  existing contact ID. Delete is intentionally not wired yet because there is no
-  app/storage delete boundary; the missing contract is
-  `ContactService.DeleteContact(ctx, userID, contactID)` backed by
-  `storage.Store.DeleteContact(ctx, userID, contactID)`, memory/Postgres
-  implementations, and storage/app contract tests that enforce user ownership
-  and idempotent not-found behavior.
+  normalized recipient are treated as already saved in the TUI. Account edits a
+  selected recipient in `account / address book / edit` through
+  `ContactService.SaveContact` with the existing contact ID; this stays inside
+  Account and does not detour into Write. Account delete uses
+  `ContactService.DeleteContact(ctx, userID, contactID)` with an explicit
+  confirmation screen, then refreshes the address book with sane selection.
 - Manual QA: use `docs/tui-account-manual-qa.md` for Account, order detail,
   payment action, and address-book verification.
 - Deferred TUI polish critique: `docs/tui-ux-polish-backlog.md` captures the
@@ -1957,7 +1954,7 @@ false promises:
   provider fallback.
 - Final send UX: the checkout screen now reads fulfillment status through the
   app fulfillment read model and always shows a visible mail state for paid
-  letters, including `paid, not queued yet`. Payment, Account recent mail, and
+  letters, including `paid, not queued yet`. Payment, Account letters, and
   order detail all hide checkout links plus continue/retry payment actions after
   paid state, and paid-but-unqueued copy explains that the letter is waiting for
   the mailing queue. Queueing/submission controls and full receipt views remain

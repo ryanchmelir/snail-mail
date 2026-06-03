@@ -538,6 +538,24 @@ func (s *Store) ListContacts(ctx context.Context, userID domain.UserID) ([]domai
 	return contacts, nil
 }
 
+func (s *Store) DeleteContact(ctx context.Context, id domain.ContactID) error {
+	if id == "" {
+		return storage.ErrInvalidArgument
+	}
+	result, err := s.db.ExecContext(ctx, `DELETE FROM contacts WHERE id = $1`, id)
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return storage.ErrNotFound
+	}
+	return nil
+}
+
 func (s *Store) SaveReturnAddress(ctx context.Context, address domain.ReturnAddress) (domain.ReturnAddress, error) {
 	normalizeReturnAddress(&address)
 	if !address.Valid() {

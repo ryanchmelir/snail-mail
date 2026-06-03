@@ -59,6 +59,44 @@ func TestContactServiceRejectsIncompleteContact(t *testing.T) {
 	}
 }
 
+func TestContactServiceDeletesContact(t *testing.T) {
+	store := memory.NewStore()
+	service := NewContactService(store)
+	ctx := context.Background()
+
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	other, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create other user: %v", err)
+	}
+	contact, err := service.SaveContact(ctx, user.ID, "", ContactInput{
+		Name:    "Grace Hopper",
+		Address: "123 Main St\nArlington, VA 22201",
+	})
+	if err != nil {
+		t.Fatalf("save contact: %v", err)
+	}
+	if err := service.DeleteContact(ctx, other.ID, contact.ID); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("delete from other user error = %v, want ErrNotFound", err)
+	}
+	if err := service.DeleteContact(ctx, user.ID, contact.ID); err != nil {
+		t.Fatalf("delete contact: %v", err)
+	}
+	contacts, err := service.ListContacts(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("list contacts: %v", err)
+	}
+	if len(contacts) != 0 {
+		t.Fatalf("contacts = %#v, want empty", contacts)
+	}
+	if err := service.DeleteContact(ctx, user.ID, contact.ID); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("delete missing contact error = %v, want ErrNotFound", err)
+	}
+}
+
 func TestContactServiceSavesRecipientFromDraft(t *testing.T) {
 	store := memory.NewStore()
 	service := NewContactService(store)

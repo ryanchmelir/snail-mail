@@ -3,36 +3,35 @@
 Use a local SSH session with an identified user so drafts, payments, and
 contacts persist across reconnects.
 
-## Account Dashboard
+## Account IA
 
 1. Launch the TUI and press `a`.
 2. Expect Account to open on a single active menu focus. Wide terminals show a
    left Account menu and a right content area; compact terminals show the
    selected menu item above the content.
-3. Expect the menu to contain `overview`, `address book`, `recent mail`,
-   `access`, and `settings`.
-4. Expect the overview content to show identity/access state, saved-recipient
-   count, recent-mail count, and settings as unavailable until account read
-   models exist.
+3. Expect the menu to contain `profile`, `address book`, `letters`, and
+   `identity`.
+4. Expect Account to open on `profile`, showing sender name, return-address
+   status, and contact email.
 5. Press up/down or `tab`/`shift+tab`.
 6. Expect only the Account menu selection to move. The content area should
-   change to match the selected section, but saved-recipient and recent-mail rows
+   change to match the selected section, but saved-recipient and letter rows
    should not show an active row cursor until the section is opened.
-7. Stop on `address book` or `recent mail`; expect the footer to show
+7. Stop on `profile`, `address book`, or `letters`; expect the footer to show
    `enter/right open`.
-8. Stop on `overview`, `access`, or `settings`; expect no open action because
-   those sections have no deeper list focus yet.
+8. Stop on `identity`; expect useful read-only SSH/local session state and no
+   `not editable yet` copy.
 9. Expect the Account footer to show local actions only; `w write` and `q quit`
    should not be repeated in the footer even though those shortcuts still work.
 
 ## Order Detail
 
 1. Create at least one checkout from Write, then return to Account with `a`.
-2. Use up/down or `tab` to select `recent mail` in the Account menu.
+2. Use up/down or `tab` to select `letters` in the Account menu.
 3. Press `enter` or right arrow.
-4. Expect focus to enter the recent-mail list. Only the active order row should
+4. Expect focus to enter the letters list. Only the active order row should
    show the strong selection cursor.
-5. Use up/down to select a recent mail row.
+5. Use up/down to select a letter row.
 6. Press `enter`.
 7. Expect an in-account `order detail` screen with recipient, amount, payment,
    mail status when available, address, and a short `mail_...` reference.
@@ -42,13 +41,13 @@ contacts persist across reconnects.
 10. Press up/down.
 11. Expect the detail view to stay open while moving to the previous/next order.
 12. Press `esc` or left arrow.
-13. Expect to return to the recent-mail list.
+13. Expect to return to the letters list.
 14. Press `esc` or left arrow again.
-15. Expect to return to the Account menu with `recent mail` still selected.
+15. Expect to return to the Account menu with `letters` still selected.
 
 ## Payment Actions
 
-1. Open Account, select `recent mail`, and press `enter` or right arrow.
+1. Open Account, select `letters`, and press `enter` or right arrow.
 2. Select an unpaid/open order.
 3. Expect the footer and detail to show `p continue payment`.
 4. Press `p`.
@@ -58,21 +57,21 @@ contacts persist across reconnects.
    or mail-status copy until trusted payment status is paid.
 7. Expect the payment footer to show `esc account`, not `esc review`.
 8. Press `esc`.
-9. Expect to return to Account with recent-mail/order focus intact.
+9. Expect to return to Account with letters/order focus intact.
 10. Select a failed, canceled, or expired order.
 11. Expect `p retry payment`.
 12. Press `p`.
 13. Expect a fresh first-party payment link and `retry payment ready`.
 14. Expect `esc account`; press `esc` and confirm Account order focus returns.
 15. Select a paid order.
-16. Expect recent mail to show `paid` plus `paid, not queued yet` when the
+16. Expect letters to show `paid` plus `paid, not queued yet` when the
     letter is paid but has not entered the mailing queue.
 17. Expect no `p` payment action and no payment link.
 18. Open the paid order detail.
 19. Expect `Payment: paid` and `Mail: paid, not queued yet`; do not expect
     `Action: p`, `p continue payment`, `p retry payment`, or `Payment link`.
-20. Return to the Account menu, select `address book`, `overview`, `access`, or
-    `settings`, and confirm no payment action appears.
+20. Return to the Account menu, select `profile`, `address book`, or
+    `identity`, and confirm no payment action appears.
 
 ## Save Recipient
 
@@ -159,7 +158,7 @@ contacts persist across reconnects.
     immediately; type a correction without first pressing `e`.
 13. Create an unpaid payment, close the terminal, and reconnect with the same
     SSH identity.
-14. In Account recent mail, expect the open order to expose
+14. In Account letters, expect the open order to expose
     `p continue payment`, and expect Payment to show waiting payment copy.
 15. Edit a local letter and reconnect without creating payment.
 16. Expect normal surfaces to keep draft/autosave quiet. There is no visible
@@ -184,9 +183,27 @@ contacts persist across reconnects.
 10. Press `esc` or left arrow again.
 11. Expect to return to the Account menu with `address book` still selected.
 12. Reopen recipient detail.
-13. Expect `e edit in Write` and `Delete: coming later` to be visible.
-14. Press `u`.
-15. Expect Write recipient compose to open with the selected name and address.
+13. Expect `e edit saved recipient`, `x delete saved recipient`, and
+    `u start a letter` to be visible.
+14. Press `e`.
+15. Expect `account / address book / edit`, with fields for name, street 1,
+    optional street 2, city, state, and ZIP. Expect no navigation to Write.
+16. Change the name or address and press `esc`.
+17. Expect to return to the Account address book without mutating the saved
+    recipient or showing stale `Editing ... ctrl+s updates.` copy.
+18. Reopen edit, change a field, and press `ctrl+s`.
+19. Expect the saved recipient to update and stay in Account address book or
+    recipient detail.
+20. Press `x` or delete/backspace.
+21. Expect confirmation copy: `Delete [name]?` and `This removes the saved
+    recipient only. Past letters are unchanged.`
+22. Press `esc`.
+23. Expect the saved recipient to remain.
+24. Start delete again and press `enter`.
+25. Expect the saved recipient to be removed and Account to return to address
+    book with a sane selection.
+26. Select another saved recipient and press `u`.
+27. Expect Write recipient compose to open with the selected name and address.
 
 ## Saved Recipient Address Checks
 
@@ -267,7 +284,7 @@ contract yet. The required backend contract is:
 6. Expect the selected address-book row to remain visible, with an `↑` cue for
    earlier rows and no competing selected row in another Account section.
 7. Create at least six checkout attempts or sent letters.
-8. In Account, return to the menu, select `recent mail`, and press `enter` or
+8. In Account, return to the menu, select `letters`, and press `enter` or
    right arrow.
 9. Use down arrow past the fourth row.
 10. Expect the selected order to remain visible, with an `↑` cue for earlier rows
@@ -316,7 +333,7 @@ contract yet. The required backend contract is:
 
 1. Start Write with no saved return address.
 2. Expect the welcome surface to show `sender profile`, not Account identity,
-   saved-recipient, or recent-mail status.
+   saved-recipient, or letters status.
 3. Press `enter`.
 4. Expect `write / sender` to show only the current step, not the full future
    Write flow.
@@ -336,13 +353,13 @@ contract yet. The required backend contract is:
     `write / sender` with the return-address field still editable. Type a
     correction immediately; do not expect to press `e` first. If retry is
     available, expect `ctrl+r retry`.
-12. Account Settings may still expose explicit maintenance actions such as
+12. Account Profile may still expose explicit maintenance actions such as
     `ctrl+v check address` and `ctrl+y use address`; ordinary Write progress
     should not require those keys.
 13. Reconnect or start a fresh session with the same SSH identity.
 14. Start Write again.
 15. Expect sender name, return address, and email defaults to load from
-    the saved sender profile, with Account Settings still available as the
+    the saved sender profile, with Account Profile still available as the
     permanent management home.
 
 ## Sender Profile Email
@@ -350,13 +367,13 @@ contract yet. The required backend contract is:
 1. Save a sender profile with email `profile@example.test`.
 2. Start a draft and change the Write email to
    `draft-only@example.test`.
-3. Open Account Settings.
-4. Expect the settings summary and editor to show `profile@example.test`, not
+3. Open Account Profile.
+4. Expect the profile summary and editor to show `profile@example.test`, not
    the draft-only receipt.
 5. Press `ctrl+s save profile` without editing the default receipt.
 6. Expect the saved sender profile default receipt to remain
    `profile@example.test`.
-7. Edit the Account Settings receipt to `new-profile@example.test` and save.
+7. Edit the Account Profile contact email to `new-profile@example.test` and save.
 8. Expect the active draft receipt to remain `draft-only@example.test`; the new
    default receipt should be used only as a default for a future draft.
 
@@ -393,7 +410,7 @@ contract yet. The required backend contract is:
 14. Expect review and payment footers to stay focused on local
     actions; `q` should still quit from those screens, but `q quit` should not
     be repeated in the local footer.
-15. Press `a` and check Account overview.
+15. Press `a` and check Account profile and identity.
 16. Expect identity to read like a customer state, such as `signed in`, and
    expect no `user_...`, `draft_...`, `autosave`, or `draft id` copy.
 18. Edit a letter while connected.
@@ -409,12 +426,12 @@ contract yet. The required backend contract is:
   how to save a recipient.
 - Duplicate save: repeated `ctrl+s` on the same normalized name/address should
   show `Already saved ...` and must not add another address-book row.
-- No orders: Account should show an empty recent-mail state without hiding the
+- No orders: Account should show an empty letters state without hiding the
   address book.
-- Narrow terminal: Account should open on the menu-selected overview. Up/down
-  or `tab`/`shift+tab` should cycle the compact menu label through overview,
-  address book, recent mail, access, and settings. `enter`/right should open
-  address book or recent mail. Selected rows must stay visible, there should be
+- Narrow terminal: Account should open on the menu-selected profile. Up/down
+  or `tab`/`shift+tab` should cycle the compact menu label through profile,
+  address book, letters, and identity. `enter`/right should open profile,
+  address book, or letters. Selected rows must stay visible, there should be
   no extra selected-detail panel, and every rendered line should stay within
   terminal width.
 - Unsupported OSC 52/OSC 8 terminals: Payment must still show a copyable
