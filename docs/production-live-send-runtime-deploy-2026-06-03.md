@@ -14,9 +14,9 @@ reserved for owner-controlled real-letter use.
 
 ```text
 app: snailmail-production
-release_version: 10
-release_id: wkDoezBKKpMDguwXYGon6QLo
-image: registry.fly.io/snailmail-production:deployment-01KT705ZWQQKG6Y6S893VX5RR1
+release_version: 11
+release_id: Z960BNMooxl63u8xyDNYo24kB
+image: registry.fly.io/snailmail-production:deployment-01KT70Y92FGRRTA3N1FAWY4DNA
 api_machine: started, 1/1 checks passing
 sshd_machine: started, 1/1 checks passing
 worker_machine: started
@@ -87,6 +87,20 @@ worker_machine: started
 ```
 
 The invite value is intentionally not recorded in this repository.
+
+Final icon-asset deploy after the invite update:
+
+```text
+release_version_after_icon_deploy: 11
+/favicon.svg: 200
+/favicon.ico: 200
+/apple-touch-icon.png: 200
+/icon-192.png: 200
+/icon-512.png: 200
+/brand/stamps-stripe-icon.png: 200
+/site.webmanifest: 200
+worker log: claimed=0 submitted=0 submit_errors=0
+```
 
 ## Owner Proof Rule
 
