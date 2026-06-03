@@ -23,6 +23,7 @@ type paymentOrderDetailView struct {
 	AttemptFound  bool
 	PaymentIntent domain.PaymentIntent
 	Submission    domain.FulfillmentSubmission
+	MailEvents    []domain.MailEvent
 
 	RecipientValidation        domain.AddressValidation
 	RecipientValidationFound   bool
@@ -217,6 +218,7 @@ func loadPaymentOrderDetailView(ctx context.Context, store storage.Store, orderI
 	}
 
 	view.Issues = append(view.Issues, paymentOrderPreflightIssues(view)...)
+	view.MailEvents, _ = store.ListMailEvents(ctx, view.Order.LetterID)
 	return view, nil
 }
 
@@ -446,6 +448,7 @@ func writePaymentOrderDetail(w io.Writer, view paymentOrderDetailView) {
 	fmt.Fprintf(w, "ready_for_provider_paid_preflight: %t\n", len(view.Issues) == 0)
 	fmt.Fprintf(w, "ready_for_fake_paid_preflight: %t\n", len(view.Issues) == 0 && view.Submission.Provider == app.FulfillmentProviderFake)
 	fmt.Fprintf(w, "ready_for_lob_test_paid_preflight: %t\n", len(view.Issues) == 0 && view.Submission.Provider == app.FulfillmentProviderLob)
+	writeSupportOutcomeLatest(w, "", supportOutcomeRecordsFromEvents(view.MailEvents))
 	fmt.Fprintf(w, "preflight_issue_count: %d\n", len(view.Issues))
 	for _, issue := range view.Issues {
 		fmt.Fprintf(w, "preflight_issue: %s\n", issue)

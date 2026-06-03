@@ -4,6 +4,14 @@
 
 ### Added
 
+- Added `snailmail-admin support outcomes record-refund`,
+  `record-cancellation`, and `record-manual-review` plus
+  `docs/support-operational-outcome-recording.md`, giving support dry-run-first
+  redacted outcome recording by `mail_...`, order id, or fulfillment submission
+  id. Writes require `--apply --confirm-record-outcome`, append idempotent
+  `support_outcome` mail events only, and avoid printing full addresses, letter
+  bodies, checkout URLs, raw Stripe IDs, raw Lob/provider IDs, provider URLs, or
+  secrets.
 - Added a staging-safe Lob test-mode worker path:
   `SNAILMAIL_FULFILLMENT_LOB_TEST_WORKER_ENABLED=true` lets
   `cmd/snailmail-worker` process already-pending Lob submissions with a

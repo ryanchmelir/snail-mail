@@ -46,6 +46,7 @@ type paymentOrderSupportCandidate struct {
 	AttemptCount  int
 	CheckoutLink  domain.CheckoutLink
 	Submission    domain.FulfillmentSubmission
+	MailEvents    []domain.MailEvent
 
 	RecipientValidation        domain.AddressValidation
 	RecipientValidationFound   bool
@@ -232,6 +233,7 @@ func loadPaymentOrderSupportCandidate(ctx context.Context, store storage.Store, 
 			return paymentOrderSupportCandidate{}, err
 		}
 	}
+	candidate.MailEvents, _ = store.ListMailEvents(ctx, candidate.Order.LetterID)
 	candidate.RecipientValidation, err = store.GetAddressValidation(ctx, candidate.Order.RecipientAddressValidationID)
 	if err == nil {
 		candidate.RecipientValidationFound = true
@@ -337,6 +339,7 @@ func writePaymentOrderSupportDetail(w io.Writer, candidate paymentOrderSupportCa
 	fmt.Fprintf(w, "%sfulfillment_accepted_at: %s\n", prefix, formatOptionalTime(candidate.Submission.AcceptedAt))
 	fmt.Fprintf(w, "%sfulfillment_mailed_at: %s\n", prefix, formatOptionalTime(candidate.Submission.MailedAt))
 	fmt.Fprintf(w, "%sfulfillment_cancelled_at: %s\n", prefix, formatOptionalTime(candidate.Submission.CancelledAt))
+	writeSupportOutcomeLatest(w, prefix, supportOutcomeRecordsFromEvents(candidate.MailEvents))
 	fmt.Fprintf(w, "%ssupport_next_action_collect_more_info: %t\n", prefix, actions.CollectMoreInfo)
 	fmt.Fprintf(w, "%ssupport_next_action_ask_customer_to_complete_payment: %t\n", prefix, actions.AskCustomerToCompletePayment)
 	fmt.Fprintf(w, "%ssupport_next_action_retry_payment: %t\n", prefix, actions.RetryPayment)
@@ -362,6 +365,7 @@ func writePaymentOrderSupportCandidateSummary(w io.Writer, candidate paymentOrde
 	fmt.Fprintf(w, "%spage_count: %d\n", prefix, candidate.Order.PageCount)
 	fmt.Fprintf(w, "%sprice: %s\n", prefix, app.Money{Currency: candidate.Order.Currency, Cents: candidate.Order.AmountCents}.Display())
 	fmt.Fprintf(w, "%sfulfillment_submission_status: %s\n", prefix, supportFulfillmentState(candidate))
+	writeSupportOutcomeLatest(w, prefix, supportOutcomeRecordsFromEvents(candidate.MailEvents))
 	fmt.Fprintf(w, "%ssupport_issue_count: %d\n", prefix, len(candidate.Issues))
 }
 

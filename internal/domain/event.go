@@ -9,6 +9,7 @@ const (
 	MailEventLetterStateChanged MailEventType = "letter_state_changed"
 	MailEventDraftSaved         MailEventType = "draft_saved"
 	MailEventIdentityLinked     MailEventType = "identity_linked"
+	MailEventSupportOutcome     MailEventType = "support_outcome"
 )
 
 type MailEvent struct {
@@ -30,5 +31,14 @@ func NewLetterStateEvent(letter Letter, from, to LetterState, message string) Ma
 		FromState: from,
 		ToState:   to,
 		Message:   message,
+	}
+}
+
+func NewSupportOutcomeEvent(letter Letter, message string) MailEvent {
+	return MailEvent{
+		LetterID: letter.ID,
+		UserID:   letter.UserID,
+		Type:     MailEventSupportOutcome,
+		Message:  message,
 	}
 }

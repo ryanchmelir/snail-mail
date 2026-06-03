@@ -149,6 +149,20 @@ go run ./cmd/snailmail-admin fulfillment unknown release-retry --submission-id f
 go run ./cmd/snailmail-admin fulfillment unknown mark-failed --submission-id fulfill_... --message "provider reconciliation found no safe retry" --confirm-reconciled
 ```
 
+To record support outcomes after an owner-approved refund, cancellation,
+provider reconciliation, or manual-review decision without calling Stripe/Lob
+or exposing sensitive provider/customer data:
+
+```bash
+go run ./cmd/snailmail-admin support outcomes record-refund --mail-ref mail_XXXXX --outcome refunded --reason-code duplicate_charge
+go run ./cmd/snailmail-admin support outcomes record-cancellation --submission-id fulfill_... --outcome provider_cannot_cancel --reason-code provider_already_accepted --apply --confirm-record-outcome
+go run ./cmd/snailmail-admin support outcomes record-manual-review --order-id order_... --outcome blocked --reason-code policy_review --apply --confirm-record-outcome
+```
+
+Dry-run is the default. See
+[`docs/support-operational-outcome-recording.md`](docs/support-operational-outcome-recording.md)
+for the redaction, idempotency, and non-goal contract.
+
 To verify Lob test-mode fulfillment submission shape without enabling live
 mail:
 

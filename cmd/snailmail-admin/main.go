@@ -56,6 +56,8 @@ func runAdmin(ctx context.Context, args []string, stdout io.Writer, stderr io.Wr
 		return runFulfillmentAdmin(ctx, args[1:], stdout, stderr, openStore)
 	case "payments":
 		return runPaymentsAdmin(ctx, args[1:], stdout, stderr, openStore)
+	case "support":
+		return runSupportAdmin(ctx, args[1:], stdout, stderr, openStore)
 	default:
 		writeAdminUsage(stderr)
 		return fmt.Errorf("unknown command %q", args[0])
@@ -1071,6 +1073,7 @@ func writeAdminUsage(w io.Writer) {
 	fmt.Fprintln(w, "  snailmail-admin payments orders support-lookup --mail-ref mail_XXXXX [--receipt-email EMAIL] [--around RFC3339]")
 	fmt.Fprintln(w, "  snailmail-admin payments order-attempts backfill [--dry-run|--apply] [--limit N]")
 	fmt.Fprintln(w, "  snailmail-admin payments order-attempts parity [--limit N]")
+	fmt.Fprintln(w, "  snailmail-admin support outcomes <record-refund|record-cancellation|record-manual-review> [flags]")
 }
 
 func writeAddressUsage(w io.Writer) {
@@ -1148,6 +1151,19 @@ func writePaymentOrderAttemptsUsage(w io.Writer) {
 	fmt.Fprintln(w, "  snailmail-admin payments order-attempts parity [--limit N]")
 	fmt.Fprintln(w, "default mode is dry-run; pass --apply only after reviewing the report")
 	fmt.Fprintln(w, "parity mode is read-only; it compares legacy reads with order/attempt shadow reads")
+}
+
+func writeSupportUsage(w io.Writer) {
+	fmt.Fprintln(w, "usage:")
+	fmt.Fprintln(w, "  snailmail-admin support outcomes <record-refund|record-cancellation|record-manual-review> [flags]")
+}
+
+func writeSupportOutcomesUsage(w io.Writer) {
+	fmt.Fprintln(w, "usage:")
+	fmt.Fprintln(w, "  snailmail-admin support outcomes record-refund [--mail-ref mail_XXXXX|--order-id ID|--submission-id ID] --outcome refunded|refund_pending|refund_denied|refund_not_required --reason-code CODE [--dry-run|--apply --confirm-record-outcome]")
+	fmt.Fprintln(w, "  snailmail-admin support outcomes record-cancellation [--mail-ref mail_XXXXX|--order-id ID|--submission-id ID] --outcome cancelled_before_provider|provider_cancelled|provider_cannot_cancel|no_provider_mailpiece|provider_mailpiece_exists|reconciled_failed --reason-code CODE [--dry-run|--apply --confirm-record-outcome]")
+	fmt.Fprintln(w, "  snailmail-admin support outcomes record-manual-review [--mail-ref mail_XXXXX|--order-id ID|--submission-id ID] --outcome blocked|manual_review|released|escalated --reason-code CODE [--dry-run|--apply --confirm-record-outcome]")
+	fmt.Fprintln(w, "mail reference lookup also accepts --receipt-email, --around RFC3339, and --window DURATION; output is redacted and writes append support_outcome mail events only")
 }
 
 func parseSubmissionStatuses(raw string) ([]domain.FulfillmentSubmissionStatus, error) {
