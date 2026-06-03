@@ -1168,7 +1168,7 @@ func (s *FulfillmentService) returnAddressForUser(ctx context.Context, userID do
 		if err == nil {
 			return fulfillmentReturnAddress{
 				name:         address.Name,
-				address:      address.Address,
+				address:      address.MailingAddress(),
 				country:      address.Country,
 				approvalID:   address.AddressValidationApprovalID,
 				validationID: address.AddressValidationID,

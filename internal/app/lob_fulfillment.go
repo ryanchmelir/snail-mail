@@ -488,7 +488,7 @@ var lobLastLinePatterns = []*regexp.Regexp{
 
 func parseLobAddress(name string, address domain.Address) (lobAddress, error) {
 	name = strings.TrimSpace(name)
-	lines := address.Lines()
+	lines := lobAddressLines(address)
 	if name == "" || len(lines) < 2 {
 		return lobAddress{}, lobAddressInvalid("lob address requires a name and at least two address lines")
 	}
@@ -509,6 +509,41 @@ func parseLobAddress(name string, address domain.Address) (lobAddress, error) {
 		ZIP:          strings.TrimSpace(matches[3]),
 		Country:      "US",
 	}, nil
+}
+
+func lobAddressLines(address domain.Address) []string {
+	lines := address.Lines()
+	if len(lines) == 1 {
+		if expanded, ok := splitSingleLineLobAddress(lines[0]); ok {
+			return expanded
+		}
+	}
+	return lines
+}
+
+func splitSingleLineLobAddress(line string) ([]string, bool) {
+	parts := strings.Split(strings.TrimSpace(line), ",")
+	clean := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part = strings.TrimSpace(part); part != "" {
+			clean = append(clean, part)
+		}
+	}
+	if len(clean) < 2 {
+		return nil, false
+	}
+	var street, lastLine string
+	if len(clean) == 2 {
+		street = clean[0]
+		lastLine = clean[1]
+	} else {
+		street = strings.Join(clean[:len(clean)-2], ", ")
+		lastLine = clean[len(clean)-2] + ", " + clean[len(clean)-1]
+	}
+	if strings.TrimSpace(street) == "" || len(parseLobLastLine(lastLine)) != 4 {
+		return nil, false
+	}
+	return []string{street, lastLine}, true
 }
 
 func parseLobLastLine(line string) []string {

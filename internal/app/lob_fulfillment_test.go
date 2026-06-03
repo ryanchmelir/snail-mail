@@ -116,6 +116,48 @@ func TestLobFulfillmentProviderAcceptsCanonicalLastLineWithoutComma(t *testing.T
 	}
 }
 
+func TestLobFulfillmentProviderAcceptsOneLineCommaSeparatedUSAddress(t *testing.T) {
+	var sawRequest bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawRequest = true
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Fatalf("parse multipart: %v", err)
+		}
+		if got := r.FormValue("from[address_line1]"); got != "987 Return Rd" {
+			t.Fatalf("from line1 = %q", got)
+		}
+		if got := r.FormValue("from[address_city]"); got != "Arlington" {
+			t.Fatalf("from city = %q", got)
+		}
+		if got := r.FormValue("from[address_state]"); got != "VA" {
+			t.Fatalf("from state = %q", got)
+		}
+		if got := r.FormValue("from[address_zip]"); got != "22201" {
+			t.Fatalf("from zip = %q", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"ltr_lob_one_line","status":"rendered"}`))
+	}))
+	defer server.Close()
+
+	provider := NewLobFulfillmentProvider(LobConfig{
+		APIKey:  "test_lob_key",
+		BaseURL: server.URL,
+	})
+	request := lobFulfillmentRequest()
+	request.FromAddress = domain.NewAddress("987 Return Rd, Arlington, VA 22201")
+	submission, err := provider.SubmitLetter(context.Background(), request)
+	if err != nil {
+		t.Fatalf("submit letter: %v", err)
+	}
+	if !sawRequest {
+		t.Fatal("test server did not see request")
+	}
+	if submission.ProviderSubmissionID != "ltr_lob_one_line" || submission.Status != domain.FulfillmentStatusAccepted {
+		t.Fatalf("submission = %#v", submission)
+	}
+}
+
 func TestLobFulfillmentProviderReportsRecipientAddressParseBeforeRequest(t *testing.T) {
 	var sawRequest bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

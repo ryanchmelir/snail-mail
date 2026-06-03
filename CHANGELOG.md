@@ -32,6 +32,15 @@
 
 ### Changed
 
+- Fixed the staging Lob worker submit path so `FulfillmentWorker` uses stored
+  approved address-validation evidence, passes the account return
+  `MailingAddress()` into fulfillment, and accepts common one-line
+  comma-separated US addresses in the temporary Lob parser without weakening
+  incomplete-address rejection. Added
+  `docs/fulfillment-staging-worker-auto-submit-proof-2026-06-03.md` with
+  redacted Fly staging `v41` evidence: one fresh pending Lob submission was
+  auto-claimed by the worker, submitted once to Lob test mode, inspected as raw
+  `rendered`/mapped `accepted`, and followed by an empty pending/problem queue.
 - Stripe payment webhook ingestion now queues one pending fulfillment submission
   through `FulfillmentService.QueuePaidOrder` after paid order/attempt
   convergence. Duplicate and follow-up paid webhook deliveries reuse the same

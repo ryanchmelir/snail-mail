@@ -131,7 +131,7 @@ func NewFulfillmentWorker(store storage.Store, provider FulfillmentProvider, opt
 	options = normalizeFulfillmentWorkerOptions(options)
 	return &FulfillmentWorker{
 		store:   store,
-		service: NewFulfillmentService(store, provider),
+		service: NewFulfillmentService(store, provider).WithAddressValidationService(NewAddressValidationService(store, nil)),
 		options: options,
 		now:     time.Now,
 	}

@@ -943,10 +943,11 @@ func TestFulfillmentServiceInspectsProviderSubmission(t *testing.T) {
 func TestFulfillmentWorkerLeasePreventsDuplicateProviderSubmission(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
-	fixture := createPaidFulfillmentFixture(t, store)
+	fixture := createPaidOrderFulfillmentFixture(t, store, "fake")
 	provider := newBlockingFulfillmentProvider()
-	service := NewFulfillmentService(store, provider)
-	if _, err := service.QueuePaidLetter(ctx, fixture.letter.ID); err != nil {
+	service := NewFulfillmentService(store, provider).
+		WithAddressValidationService(NewAddressValidationService(store, nil))
+	if _, err := service.QueuePaidOrder(ctx, FulfillmentQueuePaidOrderRequest{OrderID: fixture.order.ID}); err != nil {
 		t.Fatalf("queue: %v", err)
 	}
 
@@ -966,7 +967,13 @@ func TestFulfillmentWorkerLeasePreventsDuplicateProviderSubmission(t *testing.T)
 		_, err := workerOne.RunOnce(ctx)
 		errCh <- err
 	}()
-	<-provider.started
+	select {
+	case <-provider.started:
+	case err := <-errCh:
+		t.Fatalf("worker one stopped before provider submission: %v", err)
+	case <-time.After(time.Second):
+		t.Fatal("worker one did not reach provider submission")
+	}
 
 	second, err := workerTwo.RunOnce(ctx)
 	if err != nil {
@@ -1074,6 +1081,82 @@ func TestFulfillmentWorkerSubmitsLobTestModeSubmission(t *testing.T) {
 	}
 	if letter.State != domain.StateAcceptedByProvider {
 		t.Fatalf("letter state = %s, want accepted_by_provider", letter.State)
+	}
+}
+
+func TestFulfillmentWorkerSubmitsLobTestModeWithOneLineReturnAddress(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createPaidOrderFulfillmentFixture(t, store, "fake")
+	validationService := NewAddressValidationService(store, nil)
+	oneLineReturn := domain.NewAddress("987 Return Rd, Arlington, VA 22201")
+	returnValidation := approveFulfillmentAddressValidation(t, validationService, fixture.user.ID, domain.AddressValidationPurposeReturn, "Ada", oneLineReturn)
+	returnCanonical, ok := ApprovedCanonicalAddress(returnValidation)
+	if !ok {
+		t.Fatalf("approved return validation missing canonical address: %#v", returnValidation)
+	}
+	returnApproval, err := store.GetAddressValidationApprovalByValidation(ctx, returnValidation.ID)
+	if err != nil {
+		t.Fatalf("get return approval: %v", err)
+	}
+	storedReturn := domain.NewReturnAddress(fixture.user.ID, returnCanonical.Name, returnCanonical.Address, returnCanonical.Country)
+	storedReturn.ApplyReturnAddressValidationApproval(returnApproval.ID, returnValidation.ID)
+	if _, err := store.SaveReturnAddress(ctx, storedReturn); err != nil {
+		t.Fatalf("save one-line return address: %v", err)
+	}
+
+	var sawRequest bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawRequest = true
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Fatalf("parse multipart: %v", err)
+		}
+		if got := r.FormValue("from[address_city]"); got != "ARLINGTON" {
+			t.Fatalf("from city = %q", got)
+		}
+		if got := r.FormValue("from[address_state]"); got != "VA" {
+			t.Fatalf("from state = %q", got)
+		}
+		if got := r.FormValue("from[address_zip]"); got != "22201" {
+			t.Fatalf("from zip = %q", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"ltr_lob_worker_one_line_return","status":"rendered"}`))
+	}))
+	defer server.Close()
+
+	provider := NewLobFulfillmentProvider(LobConfig{
+		APIKey:         "test_lob_key",
+		BaseURL:        server.URL,
+		AllowLiveSends: false,
+	})
+	service := NewFulfillmentService(store, provider).
+		WithAddressValidationService(validationService)
+	queued, err := service.QueuePaidOrder(ctx, FulfillmentQueuePaidOrderRequest{OrderID: fixture.order.ID})
+	if err != nil {
+		t.Fatalf("queue paid order: %v", err)
+	}
+	worker := NewFulfillmentWorker(store, provider, FulfillmentWorkerOptions{
+		Owner:         "lob-test-worker",
+		BatchSize:     1,
+		LeaseDuration: time.Minute,
+	})
+	result, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatalf("worker run: %v", err)
+	}
+	if !sawRequest {
+		t.Fatal("Lob test server did not receive worker request")
+	}
+	if result.Claimed != 1 || result.Submitted != 1 || result.SubmitErrors != 0 {
+		t.Fatalf("worker result = %#v", result)
+	}
+	submitted, err := store.GetFulfillmentSubmission(ctx, queued.Submission.ID)
+	if err != nil {
+		t.Fatalf("get submitted fulfillment: %v", err)
+	}
+	if submitted.Status != domain.FulfillmentStatusAccepted || submitted.ProviderSubmissionID != "ltr_lob_worker_one_line_return" {
+		t.Fatalf("submitted worker fields = %#v", submitted)
 	}
 }
 
@@ -1361,10 +1444,11 @@ func TestFulfillmentWorkerDoesNotAutoRetrySubmissionUnknown(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 5, 29, 12, 0, 0, 0, time.UTC)
 	store := memory.NewStoreWithClock(func() time.Time { return now })
-	fixture := createPaidFulfillmentFixture(t, store)
+	fixture := createPaidOrderFulfillmentFixture(t, store, "fake")
 	provider := &countingFailingFulfillmentProvider{}
-	service := NewFulfillmentService(store, provider)
-	if _, err := service.QueuePaidLetter(ctx, fixture.letter.ID); err != nil {
+	service := NewFulfillmentService(store, provider).
+		WithAddressValidationService(NewAddressValidationService(store, nil))
+	if _, err := service.QueuePaidOrder(ctx, FulfillmentQueuePaidOrderRequest{OrderID: fixture.order.ID}); err != nil {
 		t.Fatalf("queue: %v", err)
 	}
 	worker := NewFulfillmentWorker(store, provider, FulfillmentWorkerOptions{
