@@ -102,6 +102,122 @@ func TestPublicRoutesDoNotCollideWithCriticalRoutes(t *testing.T) {
 	}
 }
 
+func TestProductionDomainLaunchRouteSmoke(t *testing.T) {
+	store := memory.NewStore()
+	links, token, rawURL := createLinkedCheckout(t, store, "cs_test_production_domain_smoke")
+	handler := NewHandler(store, Options{CheckoutLinks: links})
+
+	request := func(method, path string) *http.Request {
+		t.Helper()
+		req := httptest.NewRequest(method, "https://stamps.sh"+path, nil)
+		if req.Host != "stamps.sh" {
+			t.Fatalf("%s %s host = %q, want stamps.sh", method, path, req.Host)
+		}
+		return req
+	}
+
+	for _, tc := range []struct {
+		path string
+		want string
+	}{
+		{path: "/", want: "Real mail, sent like code."},
+		{path: "/pricing", want: "$2.99 for the first page."},
+		{path: "/faq", want: "What happens after I pay?"},
+		{path: "/support", want: "support@stamps.sh"},
+		{path: "/privacy", want: "Payment data"},
+		{path: "/terms", want: "Use stamps.sh for individual letters"},
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, request(http.MethodGet, tc.path))
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status = %d, want %d", tc.path, rec.Code, http.StatusOK)
+		}
+		if got := rec.Header().Get("Content-Type"); got != "text/html; charset=utf-8" {
+			t.Fatalf("%s content type = %q", tc.path, got)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "public, max-age=300" {
+			t.Fatalf("%s cache control = %q", tc.path, got)
+		}
+		if body := rec.Body.String(); !strings.Contains(body, tc.want) || strings.Contains(body, "Checkout Link") {
+			t.Fatalf("%s body failed production public smoke: %q", tc.path, body)
+		}
+	}
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, request(http.MethodGet, "/healthz"))
+	if rec.Code != http.StatusOK || rec.Body.String() != "ok\n" {
+		t.Fatalf("healthz status = %d body = %q", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Content-Type"); got != "text/plain; charset=utf-8" {
+		t.Fatalf("healthz content type = %q", got)
+	}
+
+	for _, tc := range []struct {
+		path         string
+		wantStatus   int
+		wantBody     string
+		wantLocation string
+		wantNoStore  bool
+		wantNoPublic bool
+		wantNoBody   bool
+	}{
+		{path: "/pay", wantStatus: http.StatusNotFound, wantBody: "404 page not found", wantNoPublic: true},
+		{path: "/pay/" + token, wantStatus: http.StatusSeeOther, wantLocation: rawURL, wantNoStore: true, wantNoBody: true},
+		{path: "/pay/" + token + "/success", wantStatus: http.StatusOK, wantBody: "Checking Payment", wantNoStore: true, wantNoPublic: true},
+		{path: "/pay/" + token + "/cancel", wantStatus: http.StatusOK, wantBody: "Payment Canceled", wantNoStore: true, wantNoPublic: true},
+		{path: "/pay/" + token + "/extra", wantStatus: http.StatusNotFound, wantBody: "404 page not found", wantNoPublic: true},
+		{path: "/payments/stripe/success", wantStatus: http.StatusOK, wantBody: "Payment Received", wantNoStore: true, wantNoPublic: true},
+		{path: "/payments/stripe/cancel", wantStatus: http.StatusOK, wantBody: "Payment Canceled", wantNoStore: true, wantNoPublic: true},
+	} {
+		rec = httptest.NewRecorder()
+		handler.ServeHTTP(rec, request(http.MethodGet, tc.path))
+
+		if rec.Code != tc.wantStatus {
+			t.Fatalf("%s status = %d, want %d, body = %s", tc.path, rec.Code, tc.wantStatus, rec.Body.String())
+		}
+		if got := rec.Header().Get("Location"); got != tc.wantLocation {
+			t.Fatalf("%s location = %q, want %q", tc.path, got, tc.wantLocation)
+		}
+		if tc.wantNoStore && rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s cache control = %q, want no-store", tc.path, rec.Header().Get("Cache-Control"))
+		}
+		body := rec.Body.String()
+		if tc.wantNoBody && body != "" {
+			t.Fatalf("%s body = %q, want empty redirect body", tc.path, body)
+		}
+		if tc.wantBody != "" && !strings.Contains(body, tc.wantBody) {
+			t.Fatalf("%s body = %q, missing %q", tc.path, body, tc.wantBody)
+		}
+		if tc.wantNoPublic && strings.Contains(body, "Real mail, sent like code.") {
+			t.Fatalf("%s fell through to public homepage: %q", tc.path, body)
+		}
+	}
+
+	for _, tc := range []struct {
+		method     string
+		path       string
+		wantStatus int
+	}{
+		{method: http.MethodGet, path: "/webhooks/stripe", wantStatus: http.StatusMethodNotAllowed},
+		{method: http.MethodGet, path: "/webhooks/lob", wantStatus: http.StatusMethodNotAllowed},
+		{method: http.MethodPost, path: "/webhooks/stripe", wantStatus: http.StatusServiceUnavailable},
+		{method: http.MethodPost, path: "/webhooks/lob", wantStatus: http.StatusServiceUnavailable},
+		{method: http.MethodGet, path: "/webhooks/stripe/extra", wantStatus: http.StatusNotFound},
+		{method: http.MethodGet, path: "/webhooks/lob/extra", wantStatus: http.StatusNotFound},
+	} {
+		rec = httptest.NewRecorder()
+		handler.ServeHTTP(rec, request(tc.method, tc.path))
+
+		if rec.Code != tc.wantStatus {
+			t.Fatalf("%s %s status = %d, want %d, body = %s", tc.method, tc.path, rec.Code, tc.wantStatus, rec.Body.String())
+		}
+		if strings.Contains(rec.Body.String(), "Real mail, sent like code.") {
+			t.Fatalf("%s %s fell through to public homepage: %q", tc.method, tc.path, rec.Body.String())
+		}
+	}
+}
+
 func TestFulfillmentAlertStagingSinkAcceptsAuthorizedAlert(t *testing.T) {
 	handler := NewHandler(memory.NewStore(), Options{
 		FulfillmentAlertWebhookToken: "route-secret",
