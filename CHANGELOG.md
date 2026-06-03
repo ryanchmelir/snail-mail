@@ -4,6 +4,16 @@
 
 ### Added
 
+- Added
+  `docs/fulfillment-lob-test-rendered-letter-proof-v37-2026-06-03.md`,
+  preserving the accepted staging v37 Lob test-mode rendered-letter proof for
+  the explicit 3-page Web Checkout order
+  `order_85e4abf882c932de7f262497413411d5`: one Lob submission was queued and
+  submitted, `address_placement=top_first_page` was confirmed, Lob raw status
+  `rendered` mapped to accepted provider inspection status, the downloaded
+  Lob-rendered PDF passed first-page reserve, page 2+ margin, footer mark,
+  request `to`/`from`, and no duplicated recipient-address checks, while live
+  sends and worker loop remained disabled.
 - Added `docs/address-postgres-regression-evidence-2026-06-03.md` with
   current-main Address regression evidence against the scratch Postgres target:
   full Postgres store contract, structured address persistence, canonical
