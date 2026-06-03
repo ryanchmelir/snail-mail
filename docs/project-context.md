@@ -155,8 +155,9 @@ Slice 4: pricing, payment, and review foundation.
 - Added a payment provider boundary and deterministic fake payment provider.
 - Added `CheckoutService` to create fake payment intents tied to rendered
   artifact hashes.
-- Added an explicit TUI review step: preview shows price, first `ctrl+s` moves
-  to review, second `ctrl+s` creates the fake payment intent.
+- Added an explicit TUI review step for price/payment confirmation. Current TUI
+  keymap uses `tab review` from the letter body and `enter payment` from Review;
+  `ctrl+s` is save-only.
 - Added durable payment intent domain/storage primitives with in-memory and
   Postgres implementations.
 - Added `migrations/0004_payment_intents.sql` and verified it against the local
@@ -1846,22 +1847,23 @@ false promises:
   list rows, and the primary first-party payment link. Do not use it for
   success, warning, error, paid, checked, blocked, provider, payment, or
   fulfillment status, and do not use accent as decorative panel trim.
-- TUI exact PDF preview direction: terminal Preview/Review remain summary and
-  confirmation surfaces. Exact visual inspection should be exposed through a
-  contextual `v view pdf` action only when an app read model supplies a
-  first-party, short-lived, no-store URL for the exact generated PDF artifact
-  tied to payment and fulfillment. Do not render PDFs/images in the terminal as
+- TUI launch Write flow: normal progression is `sender -> recipient -> letter ->
+  review -> payment`. Review is a compact order confirmation, not exact PDF
+  preview. It shows sender/return, recipient/mailing address, resolved address
+  state, page count, price, mail reference, and a short body excerpt only when
+  it fits cleanly. Stripe Checkout owns exact Letter Preview for launch.
+- TUI exact PDF preview direction: do not render PDFs/images in the terminal as
   the launch source of truth, and do not let the TUI construct storage/provider
   URLs. The behavior plan is preserved in
-  `docs/tui-exact-pdf-preview-plan.md`.
+  `docs/tui-exact-pdf-preview-plan.md`, but the launch Payment screen does not
+  show an exact PDF preview link or mailing-window/top-gap explanation.
 - Write customer-copy polish: Sender profile copy now presents one saved sender
   profile for outgoing mail, with save/check actions separated: saving stores
-  defaults, while checking verifies the return address. Preview uses
-  `address checked` for approved recipient addresses. Review is labeled as
-  `write / review` and explains that the exact letter and price are being
-  confirmed before payment; Payment is labeled as `write / payment`. Payment
-  back-help now says where `esc` returns and that changes require a fresh payment
-  link. Payment screens clear stale status when a new checkout starts and ignore
+  defaults, while checking verifies the return address. Review uses
+  `address checked` for approved recipient addresses and is labeled as
+  `write / review`; Payment is labeled as `write / payment`. Payment back-help
+  now says where `esc` returns and that changes require a fresh payment link.
+  Payment screens clear stale status when a new checkout starts and ignore
   refreshes for older payment attempts, so paid/mail copy only appears after the
   active payment is trusted as paid. Draft autosave remains invisible in normal
   Write footers until there is a visible recovery/discard workflow. Saved
@@ -2040,10 +2042,11 @@ false promises:
   token, validates that the persisted PDF artifact matches the payment intent's
   user, letter, artifact, hash, and page-count boundary, and serves the exact
   artifact bytes with `Cache-Control: no-store`, no-index, no-referrer, and
-  `nosniff` headers. The TUI now shows the preview URL beside the first-party
-  payment link before payment. Stripe Checkout Session creation, webhooks,
-  payment read-model settings, `/pay/{token}` redirect behavior, fulfillment,
-  migrations, and apply paths were not changed.
+  `nosniff` headers. Current launch TUI does not show the preview URL on Payment;
+  the terminal stays a compact review/payment surface while Stripe Checkout owns
+  Letter Preview. Stripe Checkout Session creation, webhooks, payment read-model
+  settings, `/pay/{token}` redirect behavior, fulfillment, migrations, and apply
+  paths were not changed.
 - The first Lob test-mode paid-order preflight record is
   `docs/fulfillment-lob-test-paid-order-preflight-record-2026-05-31.md`:
   queueing one explicit paid order succeeded, but explicit Lob submit returned

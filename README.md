@@ -54,15 +54,16 @@ In another terminal:
 ssh -p 23234 localhost
 ```
 
-To preview the current TUI, use `w`, `a`, and `c` outside text fields to move
-between write, account, and checkout surfaces. Compose a longer letter and
-advance to preview; the preview shows PDF artifact metadata, generated page
-text, and a price quote. Use left/right arrows to move between pages, then
-`ctrl+s` to review and `ctrl+s` again to create a payment intent. When connected
-with an SSH key, the payment intent is persisted with the saved letter and
-rendered artifact. With `SNAILMAIL_PAYMENT_PROVIDER=stripe`, the checkout screen
-shows the first-party short checkout link by default. Coordinated Stripe
-checkout uses token-specific `/pay/{token}/success` and `/pay/{token}/cancel`
+To preview the current TUI, use `w` and `a` outside text fields to move between
+write and account surfaces. Compose a longer letter and press `tab` through the
+launch flow: sender, recipient, letter, review, then payment. Review is a compact
+order confirmation with address state, page count, price, and the short mail
+reference; Stripe Checkout owns exact letter preview. Press `enter payment` from
+Review to create a payment intent. When connected with an SSH key, the payment
+intent is persisted with the saved letter and rendered artifact. With
+`SNAILMAIL_PAYMENT_PROVIDER=stripe`, the payment screen shows the first-party
+short checkout link by default. Coordinated Stripe checkout uses token-specific
+`/pay/{token}/success` and `/pay/{token}/cancel`
 return URLs. Press `y` to request an OSC 52 clipboard copy, `R` to reveal the
 raw provider fallback only if needed, and `r` to refresh payment/mail status.
 When a checkout fails, is canceled, or expires, press `p` from the checkout

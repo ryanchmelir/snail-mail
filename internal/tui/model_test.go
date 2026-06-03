@@ -263,20 +263,21 @@ func TestSenderBackNavigationMovesThroughSenderFields(t *testing.T) {
 	}
 }
 
-func TestBodyUsesTabForPreviewAndHidesCtrlN(t *testing.T) {
+func TestBodyUsesTabForReviewAndHidesCtrlN(t *testing.T) {
 	m := newTestModel()
 	m.step = stepBody
 	m.body.Focus()
+	fillCompleteDraft(m)
 
 	updateForTest(t, m, controlKey(tea.KeyTab))
-	if m.step != stepPreview {
-		t.Fatalf("tab from body = %v, want preview", m.step)
+	if m.step != stepReview {
+		t.Fatalf("tab from body = %v, want review", m.step)
 	}
 
 	m.step = stepBody
 	m.body.Focus()
-	if status := m.statusText(); !strings.Contains(status, "tab preview") || strings.Contains(status, "ctrl+n") || strings.Contains(status, "ctrl+s") {
-		t.Fatalf("body footer should use tab preview without progress/save duplicates: %q", status)
+	if status := m.statusText(); !strings.Contains(status, "tab review") || strings.Contains(status, "ctrl+n") || strings.Contains(status, "ctrl+s") {
+		t.Fatalf("body footer should use tab review without progress/save duplicates: %q", status)
 	}
 }
 
@@ -513,24 +514,15 @@ func TestWriteProgressionUsesTabOnlyForOrdinarySteps(t *testing.T) {
 	if m.step != stepBody {
 		t.Fatalf("ctrl+n from letter body = step %v, want body", m.step)
 	}
-	updateForTest(t, m, controlKey(tea.KeyTab))
-	if m.step != stepPreview {
-		t.Fatalf("tab from letter body = step %v, want preview", m.step)
-	}
-
-	fillCompleteDraft(m)
-	m.step = stepPreview
-	updateForTest(t, m, controlKey(tea.KeyEnter))
-	if m.step != stepPreview {
-		t.Fatalf("enter from preview = step %v, want preview", m.step)
-	}
-	updateForTest(t, m, controlKey(tea.KeyCtrlN))
-	if m.step != stepPreview {
-		t.Fatalf("ctrl+n from preview = step %v, want preview", m.step)
-	}
+	m.body.SetValue("Hello from the terminal.")
 	updateForTest(t, m, controlKey(tea.KeyTab))
 	if m.step != stepReview {
-		t.Fatalf("tab from preview = step %v, want review", m.step)
+		t.Fatalf("tab from letter body = step %v, want review", m.step)
+	}
+
+	updateForTest(t, m, controlKey(tea.KeyCtrlN))
+	if m.step != stepReview {
+		t.Fatalf("ctrl+n from review = step %v, want review", m.step)
 	}
 }
 
@@ -611,9 +603,10 @@ func TestControlRunesDispatchAsNavigationNotText(t *testing.T) {
 
 	m.step = stepBody
 	m.body.Focus()
+	fillCompleteDraft(m)
 	updateForTest(t, m, tea.KeyMsg(tea.Key{Type: tea.KeyRunes, Runes: []rune{'\t'}}))
-	if m.step != stepPreview {
-		t.Fatalf("literal tab rune from body = step %v, want preview", m.step)
+	if m.step != stepReview {
+		t.Fatalf("literal tab rune from body = step %v, want review", m.step)
 	}
 }
 
@@ -740,9 +733,10 @@ func TestArrowsKeepExistingEditorAndListBehavior(t *testing.T) {
 	}
 }
 
-func TestTabFromPreviewTransitionsToReview(t *testing.T) {
+func TestTabFromLetterTransitionsToCompactReview(t *testing.T) {
 	m := newTestModel()
-	m.step = stepPreview
+	m.step = stepBody
+	m.body.Focus()
 	fillCompleteDraft(m)
 
 	cmd := updateForTest(t, m, controlKey(tea.KeyTab))
@@ -752,7 +746,7 @@ func TestTabFromPreviewTransitionsToReview(t *testing.T) {
 	if m.step != stepReview {
 		t.Fatalf("step after tab = %v, want %v", m.step, stepReview)
 	}
-	if view := m.View(); !strings.Contains(view, "write / review") || !strings.Contains(view, "order review") || !strings.Contains(view, "Confirm the exact letter and price before payment.") || !strings.Contains(view, "Payment opens a hosted link") || !strings.Contains(view, "From:") || !strings.Contains(view, "Address:") || !strings.Contains(view, "Payment: secure hosted link") || strings.Contains(view, "write / payment") {
+	if view := m.View(); !strings.Contains(view, "write / review") || !strings.Contains(view, "order review") || !strings.Contains(view, "Confirm these mail details before payment.") || !strings.Contains(view, "Sender:") || !strings.Contains(view, "Return:") || !strings.Contains(view, "Recipient:") || !strings.Contains(view, "Mailing:") || !strings.Contains(view, "Address check:") || !strings.Contains(view, "Pages:") || !strings.Contains(view, "Price:") || !strings.Contains(view, "Reference: mail_") || !strings.Contains(view, "Next: enter payment") || strings.Contains(view, "Print preview:") || strings.Contains(view, "Exact PDF preview") || strings.Contains(view, "write / payment") {
 		t.Fatalf("review view missing summary: %q", view)
 	}
 }
@@ -781,15 +775,11 @@ func TestRecipientTabChecksAndContinuesSafeAddress(t *testing.T) {
 	}
 
 	updateForTest(t, m, controlKey(tea.KeyTab))
-	if m.step != stepPreview {
-		t.Fatalf("tab from letter body = %v, want preview", m.step)
-	}
-	if view := m.View(); !strings.Contains(view, "Address check: address standardized") || !strings.Contains(view, "for mailing") || !strings.Contains(view, "tab review") || strings.Contains(view, "Suggested address") || strings.Contains(view, "enter use suggested") || strings.Contains(view, "v check address") || strings.Contains(view, "y use address") {
-		t.Fatalf("preview should confirm resolved standardized address without validation work: %q", view)
-	}
-	updateForTest(t, m, controlKey(tea.KeyTab))
 	if m.step != stepReview {
-		t.Fatalf("tab from preview = %v, want review", m.step)
+		t.Fatalf("tab from letter body = %v, want review", m.step)
+	}
+	if view := m.View(); !strings.Contains(view, "Address check: address standardized") || !strings.Contains(view, "for mailing") || !strings.Contains(view, "enter payment") || strings.Contains(view, "Suggested address") || strings.Contains(view, "enter use suggested") || strings.Contains(view, "v check address") || strings.Contains(view, "y use address") || strings.Contains(view, "Print preview:") {
+		t.Fatalf("review should confirm resolved standardized address without validation work: %q", view)
 	}
 }
 
@@ -925,16 +915,18 @@ func TestUsingSuggestedRecipientAddressCanonicalizesAndContinues(t *testing.T) {
 	}
 
 	updateForTest(t, m, controlKey(tea.KeyTab))
-	if view := m.View(); !strings.Contains(view, "Addr: 123 NEEDS-CORRECTION ST") || !strings.Contains(view, "Address check: address updated") || !strings.Contains(view, "this letter") || !strings.Contains(view, "tab review") || strings.Contains(view, "Suggested address") || strings.Contains(view, "enter use suggested") {
-		t.Fatalf("preview should rerender with canonical address and unlock review: %q", view)
+	if m.step != stepReview {
+		t.Fatalf("tab after canonicalized address = %v, want review", m.step)
 	}
-	updateForTest(t, m, controlKey(tea.KeyTab))
+	if view := m.View(); !strings.Contains(view, "Mailing: 123 NEEDS-CORRECTION ST") || !strings.Contains(view, "Address check: address updated") || !strings.Contains(view, "this letter") || !strings.Contains(view, "enter payment") || strings.Contains(view, "Suggested address") || strings.Contains(view, "enter use suggested") || strings.Contains(view, "Print preview:") {
+		t.Fatalf("review should use canonical address without unresolved suggestion: %q", view)
+	}
 	if m.sendReview.Preview.DisplayAddressBlock() != "123 NEEDS-CORRECTION ST\nARLINGTON, VA 22201" {
 		t.Fatalf("review address = %q, want canonical normalized address", m.sendReview.Preview.DisplayAddressBlock())
 	}
 }
 
-func TestBodyTabResolvesAddressBeforePreviewAndPreviewIsPassive(t *testing.T) {
+func TestBodyTabResolvesAddressBeforeReview(t *testing.T) {
 	provider := &countingTUIAddressProvider{delegate: addressvalidation.NewFakeProvider()}
 	m := newAddressValidationTestModelWithProvider(t, provider)
 	fillCompleteDraft(m)
@@ -953,12 +945,12 @@ func TestBodyTabResolvesAddressBeforePreviewAndPreviewIsPassive(t *testing.T) {
 		t.Fatalf("resolved body guard should return to body with ready validation, step=%v review=%#v", m.step, m.recipientValidation)
 	}
 	updateForTest(t, m, controlKey(tea.KeyTab))
-	if m.step != stepPreview {
-		t.Fatalf("tab after resolved body guard = step %v, want preview", m.step)
+	if m.step != stepReview {
+		t.Fatalf("tab after resolved body guard = step %v, want review", m.step)
 	}
 	_ = m.View()
 	if provider.calls != 1 {
-		t.Fatalf("preview render provider calls = %d, want still 1", provider.calls)
+		t.Fatalf("review render provider calls = %d, want still 1", provider.calls)
 	}
 }
 
@@ -1243,11 +1235,26 @@ func TestWriteSenderPromotesMissingReturnAddressProfile(t *testing.T) {
 		t.Fatalf("create user: %v", err)
 	}
 	addressValidation := app.NewAddressValidationService(store, provider)
+	nonce := 0
+	checkoutLinks := app.NewCheckoutLinkService(store, app.CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			nonce++
+			return fmt.Sprintf("launch-path-nonce-%d", nonce), nil
+		},
+	})
+	checkoutProvider := tuiCheckoutProvider{id: "cs_test_launch_path"}
+	checkout := app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), app.NewFakePaymentProvider()).
+		WithCheckoutLinkService(checkoutLinks).
+		WithAddressValidationService(addressValidation).
+		WithCheckoutCoordinator(app.NewCheckoutCoordinator(store, app.DefaultPricingPolicy(), checkoutProvider, checkoutLinks, app.PaymentProviderStripe).WithAddressValidationService(addressValidation))
 	m := newModel(
 		lipgloss.DefaultRenderer(),
 		WithSessionIdentity(app.SessionIdentity{User: user}),
 		WithAddressValidationService(addressValidation),
 		WithReturnAddressService(app.NewReturnAddressService(store, addressValidation)),
+		WithCheckoutService(checkout),
 	)
 
 	m.next()
@@ -1319,11 +1326,26 @@ func TestLaunchPathTabsThroughStructuredAddressesWithDeliverableFixtures(t *test
 		t.Fatalf("create user: %v", err)
 	}
 	addressValidation := app.NewAddressValidationService(store, provider)
+	nonce := 0
+	checkoutLinks := app.NewCheckoutLinkService(store, app.CheckoutLinkConfig{
+		Secret:        "test-secret",
+		PublicBaseURL: "https://stamps.sh",
+		GenerateNonce: func() (string, error) {
+			nonce++
+			return fmt.Sprintf("launch-path-nonce-%d", nonce), nil
+		},
+	})
+	checkoutProvider := tuiCheckoutProvider{id: "cs_test_launch_path"}
+	checkout := app.NewPersistentCheckoutService(store, app.DefaultPricingPolicy(), app.NewFakePaymentProvider()).
+		WithCheckoutLinkService(checkoutLinks).
+		WithAddressValidationService(addressValidation).
+		WithCheckoutCoordinator(app.NewCheckoutCoordinator(store, app.DefaultPricingPolicy(), checkoutProvider, checkoutLinks, app.PaymentProviderStripe).WithAddressValidationService(addressValidation))
 	m := newModel(
 		lipgloss.DefaultRenderer(),
 		WithSessionIdentity(app.SessionIdentity{User: user}),
 		WithAddressValidationService(addressValidation),
 		WithReturnAddressService(app.NewReturnAddressService(store, addressValidation)),
+		WithCheckoutService(checkout),
 	)
 	updateForTest(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 
@@ -1394,6 +1416,34 @@ func TestLaunchPathTabsThroughStructuredAddressesWithDeliverableFixtures(t *test
 	}
 	if view := m.View(); strings.Contains(view, "use suggested") || strings.Contains(view, "check address") {
 		t.Fatalf("deliverable launch path should not expose extra address actions: %q", view)
+	}
+
+	m.body.SetValue("QA launch checkout proof.")
+	cmd = updateForTest(t, m, controlKey(tea.KeyTab))
+	if cmd != nil {
+		updateForTest(t, m, runCmdForTest(t, cmd))
+	}
+	if m.step != stepReview {
+		t.Fatalf("letter body tab should advance to review, got step %v", m.step)
+	}
+	if view := m.View(); strings.Contains(view, "Suggested address") || strings.Contains(view, "use suggested") || strings.Contains(view, "Print preview:") {
+		t.Fatalf("review should show only resolved address state: %q", view)
+	}
+	cmd = updateForTest(t, m, controlKey(tea.KeyEnter))
+	if cmd != nil {
+		updateForTest(t, m, runCmdForTest(t, cmd))
+	}
+	if m.step != stepSent {
+		t.Fatalf("checkout should reach payment, step=%v status=%q", m.step, m.checkoutStatus)
+	}
+	view := m.View()
+	if !strings.Contains(view, "Payment link:") ||
+		!strings.Contains(view, "https://stamps.sh/pay/") ||
+		strings.Contains(view, "Exact PDF preview") ||
+		strings.Contains(view, "/preview") ||
+		strings.Contains(view, "top gap") ||
+		strings.Contains(view, "mailing window") {
+		t.Fatalf("payment screen should show first-party payment only: %q", view)
 	}
 }
 
@@ -1923,7 +1973,7 @@ func TestAccountContinuePaymentResumesOpenHostedPayment(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("resume should request a payment status refresh")
 	}
-	if view := m.View(); !strings.Contains(view, "Waiting for payment") || !strings.Contains(view, "Open the payment link, then press r to refresh status.") || !strings.Contains(view, "Esc returns to Account.") || !strings.Contains(view, "Editing this letter from Write creates a fresh") || !strings.Contains(view, "payment link.") || !strings.Contains(view, created.Presentation.ShortCheckoutURL) || strings.Contains(view, "Exact PDF preview:") || strings.Contains(view, created.Presentation.ShortCheckoutURL+"/preview") || strings.Contains(view, "top gap = mailing window") || strings.Contains(view, "https://checkout.stripe.test/pay/cs_test_resume") {
+	if view := m.View(); !strings.Contains(view, "Waiting for payment") || !strings.Contains(view, "Open the payment link, then press r to refresh status.") || !strings.Contains(view, "Esc returns to Account.") || !strings.Contains(view, "Editing this letter from Write creates a fresh") || !strings.Contains(view, "payment link.") || !strings.Contains(view, created.Presentation.ShortCheckoutURL) || strings.Contains(view, "Exact PDF preview:") || strings.Contains(view, created.Presentation.ShortCheckoutURL+"/preview") || strings.Contains(view, "top gap") || strings.Contains(view, "mailing window") || strings.Contains(view, "https://checkout.stripe.test/pay/cs_test_resume") {
 		t.Fatalf("resumed payment view missing payment details: %q", view)
 	}
 	if view := m.View(); !strings.Contains(view, "esc account") || strings.Contains(view, "esc review") {
@@ -1952,7 +2002,7 @@ func TestEnterFromReviewCreatesPaymentIntentAndTransitionsToSent(t *testing.T) {
 	if m.checkoutReview.PaymentIntent.ID == "" {
 		t.Fatal("payment intent should be created")
 	}
-	if view := m.View(); !strings.Contains(view, "write / payment") || !strings.Contains(view, "Waiting for payment.") || !strings.Contains(view, "Reference: mail_") || strings.Contains(view, "Provider:") || strings.Contains(view, "Status:") {
+	if view := m.View(); !strings.Contains(view, "write / payment") || !strings.Contains(view, "Waiting for payment.") || !strings.Contains(view, "Reference: mail_") || strings.Contains(view, "Provider:") || strings.Contains(view, "Status:") || strings.Contains(view, "Exact PDF preview") || strings.Contains(view, "mailing window") {
 		t.Fatalf("sent view missing payment intent summary: %q", view)
 	}
 }
@@ -3562,12 +3612,8 @@ func TestLaunchPathCheckoutAfterStructuredAddressAutoContinue(t *testing.T) {
 	}
 
 	updateForTest(t, m, controlKey(tea.KeyTab))
-	if m.step != stepPreview {
-		t.Fatalf("tab from body = step %v, want preview", m.step)
-	}
-	updateForTest(t, m, controlKey(tea.KeyTab))
 	if m.step != stepReview {
-		t.Fatalf("tab from preview = step %v, want review", m.step)
+		t.Fatalf("tab from body = step %v, want review", m.step)
 	}
 	updateForTest(t, m, controlKey(tea.KeyEnter))
 

@@ -65,7 +65,7 @@ Field consumption rules:
 Checkout is not a true top-level tab. Payment is a contextual step attached to
 one of these objects:
 
-- the current completed draft after preview/review;
+- the current completed draft after review;
 - an open payment attempt for the current draft;
 - an unpaid Account order;
 - a failed, expired, or canceled Account order that can be retried.
@@ -85,7 +85,7 @@ navigation:
 
 | State | Top/Nav Treatment | Footer Treatment |
 | --- | --- | --- |
-| Editing or reviewing a draft with no payment attempt | Write and Account only | `tab review` from Preview, then `enter payment` from the focused Review action. |
+| Editing or reviewing a draft with no payment attempt | Write and Account only | `tab review` from Letter, then `enter payment` from the focused Review action. |
 | Current draft has an active unpaid payment attempt | Show a contextual `p payment` affordance if no field is editing | `p continue payment`, plus copy/refresh actions on the payment surface. |
 | Account dashboard or saved recipient focus | No payment nav | No payment action. |
 | Account unpaid order focus | No global checkout nav | `p continue payment`. |
@@ -129,16 +129,15 @@ Primary Write progression:
 2. Sender fields
 3. Recipient fields
 4. Letter body
-5. Preview
-6. Review
-7. Payment
-8. Confirmation/mail status
+5. Review
+6. Payment
+7. Confirmation/mail status
 
 Primary next action:
 
 - `tab` is the only visible generic "next field / next step" key in Write.
   It moves sender name -> return address when needed -> receipt -> recipient
-  name -> recipient address -> letter -> preview. When Address exposes the
+  name -> recipient address -> letter -> review. When Address exposes the
   decision model, `tab` from final Sender/Recipient address-owning focus checks
   or reuses validation and continues only when safe. It does not submit payment.
 - `enter` activates a visibly focused action, uses a selected list item, or
@@ -159,8 +158,8 @@ Allowed key meanings by workflow:
 | Sender name/profile/email | Text input behavior only, or choose a visible address decision | Move to next sender field; from final sender focus, check/reuse sender validation and continue when safe | No-op | Save sender profile only when that profile editor is focused. |
 | Recipient name/address | Newline only in multiline address; otherwise text input behavior, or choose a visible address decision | Move name -> address; from address, check/reuse recipient validation and continue when safe | No-op | Save/update recipient when complete and identified. |
 | Saved-recipient picker | Use selected recipient | Return to manual address field | No-op | No picker save action. |
-| Letter body | Insert newline | Preview | No-op | No visible save action. |
-| Preview | Select/apply only when a visible preview action owns `enter`; otherwise no-op | Review only when checks allow it | No-op | No visible save action. |
+| Letter body | Insert newline | Review only when checks allow it | No-op | No visible save action. |
+| Preview | Legacy/direct render inspection only, not the normal launch path | Review only if this direct surface is explicitly opened and checks allow it | No-op | No visible save action. |
 | Review | Create/open payment because the payment action is focused | No generic field movement unless review controls are introduced | No-op | No visible save action. |
 | Payment | Open/copy/refresh focused payment action | Move payment controls if present | No generic next | No save action unless saving receipt preferences exists. |
 | Confirmation | Close or return to Account, depending focused action | Move available actions | No generic next | No save action. |

@@ -770,8 +770,8 @@ func (m *Model) currentActions() []tuiAction {
 		actions = append(actions, m.recipientActions()...)
 	case stepBody:
 		actions = append(actions,
-			action("tab preview", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
-				return m.openPreviewFromBodyCmd()
+			action("tab review", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
+				return m.openReviewFromBodyCmd()
 			}),
 			action("enter newline", nil, nil),
 		)
@@ -786,7 +786,7 @@ func (m *Model) currentActions() []tuiAction {
 			action("enter payment", []string{"enter"}, func(m *Model, _ string) tea.Cmd {
 				return m.createPaymentIntentCmd()
 			}),
-			action("esc preview", []string{"esc", "shift+tab", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
+			action("esc letter", []string{"esc", "shift+tab", "ctrl+p"}, func(m *Model, _ string) tea.Cmd {
 				m.back()
 				return nil
 			}),
@@ -843,10 +843,7 @@ func (m *Model) saveRecipientAction() tuiAction {
 
 func (m *Model) enterReviewAction() tuiAction {
 	return action("tab review", []string{"tab"}, func(m *Model, _ string) tea.Cmd {
-		m.sendReview = m.buildSendReview()
-		m.checkoutStatus = ""
-		m.returnStep = stepPreview
-		m.step = stepReview
+		m.advanceBodyToReview()
 		return nil
 	})
 }
@@ -1593,7 +1590,11 @@ func (m *Model) createPaymentIntentCmd() tea.Cmd {
 		m.addressStatus = m.recipientAddressValidationBlockMessage()
 		m.checkoutStatus = "check recipient address before payment"
 		m.step = stepTo
-		m.focusRecipientAddressField(recipientFieldZip)
+		if field, _, missing := m.missingRecipientRequiredField(); missing {
+			m.focusMissingRecipientField(field)
+		} else {
+			m.focusRecipientAddressField(recipientFieldZip)
+		}
 		return m.refreshRecipientAddressValidationCmd()
 	}
 
@@ -2298,10 +2299,7 @@ func (m *Model) next() {
 		m.address.Blur()
 		m.body.Focus()
 	case stepBody:
-		m.step = stepPreview
-		m.previewPage = 0
-		m.previewScroll = 0
-		m.body.Blur()
+		m.advanceBodyToReview()
 	case stepPreview:
 		// require explicit send
 	case stepReview:
@@ -2332,7 +2330,15 @@ func (m *Model) advanceRecipientToBody() {
 	m.saveDraft()
 }
 
-func (m *Model) openPreviewFromBodyCmd() tea.Cmd {
+func (m *Model) advanceBodyToReview() {
+	m.body.Blur()
+	m.sendReview = m.buildSendReview()
+	m.checkoutStatus = ""
+	m.returnStep = stepBody
+	m.step = stepReview
+}
+
+func (m *Model) openReviewFromBodyCmd() tea.Cmd {
 	if m.returnAddressRequired() && !m.returnAddressView.Ready {
 		m.step = stepFrom
 		if field, _, missing := m.missingSenderRequiredField(); missing {
@@ -2359,7 +2365,7 @@ func (m *Model) openPreviewFromBodyCmd() tea.Cmd {
 		}
 		return m.continueRecipientAddressCmd()
 	}
-	m.next()
+	m.advanceBodyToReview()
 	return nil
 }
 
@@ -3985,26 +3991,85 @@ func (m *Model) reviewText() string {
 		review = m.buildSendReview()
 	}
 
-	text := m.widePanel("order review", lipgloss.JoinVertical(
-		lipgloss.Left,
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Confirm the exact letter and price before payment."),
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Payment opens a hosted link; mail queues after payment succeeds."),
+	lines := []string{
+		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Confirm these mail details before payment."),
 		"",
-		m.kv("From", review.Preview.DisplayFromName()),
-		m.kv("To", review.Preview.DisplayToName()),
-		m.kv("Address", singleLineAddress(review.Preview.Letter.ToAddress)),
+		m.kv("Sender", m.reviewValue(review.Preview.DisplayFromName())),
+		m.kv("Return", m.reviewValue(m.reviewReturnAddressSummary())),
+		m.kv("Recipient", m.reviewValue(review.Preview.DisplayToName())),
+		m.kv("Mailing", m.reviewValue(singleLineAddress(review.Preview.Letter.ToAddress))),
+		m.kv("Address check", m.reviewRecipientAddressStatus()),
 		m.kv("Pages", fmt.Sprintf("%d", review.Quote.PageCount)),
 		m.kv("Price", review.Quote.Total.Display()),
 		m.kv("Reference", previewMailReference(review.Preview.Artifact)),
-		"",
-		m.kv("Payment", "secure hosted link"),
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Card details stay outside the SSH session."),
+	}
+	if excerpt := m.reviewBodyExcerpt(review); excerpt != "" {
+		lines = append(lines, "", m.kv("Body", excerpt))
+	}
+	lines = append(lines, "", m.kv("Next", "enter payment"))
+
+	text := m.widePanel("order review", lipgloss.JoinVertical(
+		lipgloss.Left,
+		lines...,
 	),
 	)
 	if m.checkoutStatus != "" {
 		text += "\n" + m.checkoutStatus
 	}
 	return text
+}
+
+func (m *Model) reviewReturnAddressSummary() string {
+	returnAddress := m.returnAddressView.ReturnAddress
+	address := singleLineAddress(returnAddress.MailingAddress())
+	name := strings.TrimSpace(returnAddress.Name)
+	if name != "" && address != "" {
+		return name + " / " + address
+	}
+	if address != "" {
+		return address
+	}
+	if m.returnAddressRequired() {
+		return m.returnAddressPaymentBlockMessage()
+	}
+	return "not set"
+}
+
+func (m *Model) reviewRecipientAddressStatus() string {
+	if !m.recipientAddressValidationRequired() {
+		return "not required"
+	}
+	if m.recipientValidationMatchesCurrent() {
+		return recipientAddressReviewStatus(m.recipientValidation)
+	}
+	if m.addressStatus != "" {
+		return addressCheckMessage(m.addressStatus)
+	}
+	return "not checked"
+}
+
+func (m *Model) reviewBodyExcerpt(review app.SendReview) string {
+	if m.contentHeight() < 17 {
+		return ""
+	}
+	body := strings.Join(strings.Fields(review.Preview.Letter.Body), " ")
+	if body == "" {
+		return ""
+	}
+	return m.reviewValue(body)
+}
+
+func (m *Model) reviewValue(value string) string {
+	value = strings.Join(strings.Fields(value), " ")
+	limit := clamp(m.appWidth()-18, 24, 72)
+	runes := []rune(value)
+	if len(runes) <= limit {
+		return value
+	}
+	if limit <= 3 {
+		return string(runes[:limit])
+	}
+	return string(runes[:limit-3]) + "..."
 }
 
 func (m *Model) sentText() string {
@@ -5688,17 +5753,16 @@ func (m *Model) openCheckout() tea.Cmd {
 		return m.refreshPaymentStatusCmd()
 	}
 	if m.hasDraftContent() && m.draftPreview().Complete() {
-		m.sendReview = m.buildSendReview()
-		m.step = stepReview
-		return nil
+		m.step = stepBody
+		m.body.Focus()
+		return m.openReviewFromBodyCmd()
 	}
 	if m.resumeLatestOpenPayment() {
 		m.showRawCheckout = false
 		m.step = stepSent
 		return tea.Batch(m.refreshPaymentStatusCmd(), m.paymentStatusTickCmd())
 	}
-	m.step = stepPreview
-	m.previewScroll = 0
+	m.step = stepWelcome
 	return nil
 }
 
@@ -6031,7 +6095,8 @@ func (m *Model) back() {
 		m.step = stepBody
 		m.body.Focus()
 	case stepReview:
-		m.step = stepPreview
+		m.step = stepBody
+		m.body.Focus()
 	case stepSent:
 		if m.paymentFromAccount {
 			m.paymentFromAccount = false

@@ -130,7 +130,7 @@ contacts persist across reconnects.
     letter body only when safe.
 17. In the letter body, expect `up/down` to stay with the multiline editor
     rather than move Write steps.
-18. In Preview, expect the selected sender/recipient address to render in
+18. In Review, expect the selected sender/recipient address to render in
     normal letter format:
     street line, optional unit line, then `City, ST ZIP`.
 
@@ -204,7 +204,7 @@ contacts persist across reconnects.
    editable. Type a correction immediately; do not expect to press `e` first.
    If retry is available, expect `ctrl+r retry` because printable `r` must
    still type into the address.
-7. Expect the resolved address to continue to the letter body, then Preview
+7. Expect the resolved address to continue to the letter body, then Review
    should show only final state such as `Address check: address checked`,
    `Address check: address standardized for mailing`, or
    `Address check: address updated for this letter`.
@@ -297,15 +297,11 @@ contract yet. The required backend contract is:
     editor movement, not field/step navigation. Press `ctrl+n`.
 19. Expect to stay in the body. The footer should not advertise `ctrl+s save`
     while draft recovery/resume/discard is not a visible workflow. Press `tab`.
-20. Expect Preview to open after the recipient address has already been checked
-    or resolved. Preview should not advertise `v check address` or
-    `y use address`.
-21. `enter` and `ctrl+n` should not advance to Review.
-22. The footer should show `tab review` only when the letter is complete and
-    address checks allow review.
-23. Press `tab` from Preview once review is allowed.
-24. Expect Review to open.
-25. On the payment screen, expect no `enter close` footer action; `esc` should
+20. Expect Review to open after the recipient address has already been checked
+    or resolved. Review should not advertise `v check address`,
+    `y use address`, or show unresolved suggested-address decisions.
+21. `enter` on Review should create/open payment. `ctrl+n` should not progress.
+22. On the payment screen, expect no `enter close` footer action; `esc` should
     explain where it returns and that changing the letter creates a fresh payment
     link.
 
@@ -364,35 +360,35 @@ contract yet. The required backend contract is:
 2. Expect the summary to describe the current `letter` as empty, in progress,
    or ready for review. Do not expect draft/autosave recovery copy because
    resume/discard is not a visible workflow yet.
-3. Open Write preview with a complete draft.
-4. Expect the approval panel to show `Letter`, pages, words, price, final
-   selected address state such as `address checked`, and a short
-   `mail_...` reference.
-5. Expect Preview to be confirmation-only for address state. Do not expect
-   `v check address`, `y use address`, `validate`, or `approve` as visible
-   workflow labels.
-6. Expect no `Artifact`, `Bytes`, `Hash`, raw artifact ID, or long provider ID.
-7. Open Review.
-8. Expect Review to show `write / review`, explain that the user is confirming
-   the exact letter and price before payment, and include from/to/address,
-   pages, price, and the short `mail_...` reference.
-9. Create a payment.
-10. Expect the payment screen to show `Payment: waiting` and `Reference:
+3. Complete Write sender, recipient, and letter body, then press `tab`.
+4. Expect Review to show `write / review`, explain that the user is confirming
+   mail details before payment, and include sender/return, recipient/address,
+   address check state, pages, price, and the short `mail_...` reference.
+5. Expect Review to be confirmation-only for address state. Do not expect
+   `v check address`, `y use address`, `validate`, `approve`, unresolved
+   `Suggested address`, `Print preview`, `Artifact`, `Bytes`, `Hash`, raw
+   artifact ID, or long provider ID.
+6. Create a payment.
+7. Expect the payment screen to show the first-party payment link, `Payment:
+   waiting`, and `Reference: mail_...`.
+8. Expect no `Exact PDF preview`, `/preview`, `top gap`, or `mailing window`
+   copy in the terminal Payment screen. Stripe Checkout owns Letter Preview.
+9. Expect the payment screen to show `Payment: waiting` and `Reference:
    mail_...`, not `Provider`, raw provider status, or `Stored` payment ID.
-11. Expect fallback payment actions to say `backup link`, not `raw provider`.
-12. After payment succeeds, expect `Payment received`, `Payment: paid`, and a
+10. Expect fallback payment actions to say `backup link`, not `raw provider`.
+11. After payment succeeds, expect `Payment received`, `Payment: paid`, and a
     clear mail state such as `Mail: paid, not queued yet` plus explanatory copy
     that mail is waiting for the mailing queue.
-13. On paid Payment screens, expect no payment link, backup link, copy action,
+12. On paid Payment screens, expect no payment link, backup link, copy action,
     continue payment action, or retry payment action.
-14. Expect the payment screen to say where `esc` returns. From Review-origin
+13. Expect the payment screen to say where `esc` returns. From Review-origin
     payment, it should say edits happen in Review and changes require a fresh
     payment link.
-15. Expect preview, review, and payment footers to stay focused on local
+14. Expect review and payment footers to stay focused on local
     actions; `q` should still quit from those screens, but `q quit` should not
     be repeated in the local footer.
-16. Press `a` and check Account overview.
-17. Expect identity to read like a customer state, such as `signed in`, and
+15. Press `a` and check Account overview.
+16. Expect identity to read like a customer state, such as `signed in`, and
    expect no `user_...`, `draft_...`, `autosave`, or `draft id` copy.
 18. Edit a letter while connected.
 19. Expect autosave to remain invisible in the footer; do not expect `saved`,
