@@ -164,6 +164,40 @@ func TestAdminPaymentsOrdersSupportLookupExpired(t *testing.T) {
 	assertSupportLookupRedacted(t, text)
 }
 
+func TestAdminPaymentsOrdersSupportLookupQueuedFulfillment(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 6, 2, 17, 30, 0, 0, time.UTC)
+	store := memory.NewStoreWithClock(func() time.Time { return now })
+	fixture := createSupportLookupFixture(t, store, supportLookupFixtureOptions{
+		key:              "queued",
+		contentHash:      "support-queued-hash",
+		receiptEmail:     "receipt-queued@example.test",
+		intentStatus:     domain.PaymentIntentSucceeded,
+		orderStatus:      domain.MailOrderPaid,
+		attemptStatus:    domain.PaymentAttemptPaid,
+		letterState:      domain.StateQueued,
+		submissionStatus: domain.FulfillmentStatusPending,
+	})
+
+	text := runSupportLookupForRef(t, ctx, store, fixture.mailReference)
+	for _, want := range []string{
+		"result: found",
+		"payment_state: paid",
+		"letter_state: queued",
+		"fulfillment_submission_id: " + string(fixture.submission.ID),
+		"fulfillment_submission_status: pending",
+		"fulfillment_provider_submission_id_present: false",
+		"fulfillment_attempt_count: 0",
+		"support_next_action_fulfillment_wait: true",
+		"support_next_action_investigate_fulfillment: false",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("support lookup output = %q, missing %q", text, want)
+		}
+	}
+	assertSupportLookupRedacted(t, text)
+}
+
 func TestAdminPaymentsOrdersSupportLookupSubmittedFulfillment(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 6, 2, 18, 0, 0, 0, time.UTC)

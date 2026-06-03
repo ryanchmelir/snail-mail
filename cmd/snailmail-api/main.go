@@ -42,6 +42,11 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Printf("snail-mail payment read model: %s", paymentReadModelName)
+	fulfillmentProvider, fulfillmentProviderName, err := runtimecfg.FulfillmentProviderFromEnv()
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("snail-mail fulfillment queue provider: %s", fulfillmentProviderName)
 	srv := &http.Server{
 		Addr: addr,
 		Handler: api.NewHandler(store.Store, api.Options{
@@ -49,6 +54,7 @@ func main() {
 			LobWebhookSecret:             runtimecfg.String("LOB_WEBHOOK_SECRET", ""),
 			CheckoutLinks:                checkoutLinkService,
 			PaymentReadModel:             paymentReadModel,
+			FulfillmentProvider:          fulfillmentProvider,
 			FulfillmentAlertWebhookToken: runtimecfg.String("SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TOKEN", ""),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,

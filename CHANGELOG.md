@@ -30,6 +30,14 @@
   selected-address reuse, saved-recipient reuse with zero duplicate provider
   calls, support-summary redaction, and admin/support output leak checks.
 
+### Changed
+
+- Stripe payment webhook ingestion now queues one pending fulfillment submission
+  through `FulfillmentService.QueuePaidOrder` after paid order/attempt
+  convergence. Duplicate and follow-up paid webhook deliveries reuse the same
+  active fulfillment submission, while live sends and worker-loop settings
+  remain controlled by the existing fulfillment configuration.
+
 ## 2026-06-02
 
 ### Added

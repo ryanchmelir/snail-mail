@@ -35,6 +35,8 @@ type Options struct {
 	PaymentReadModel             app.PaymentReadModel
 	CheckoutRateLimit            int
 	CheckoutRateWindow           time.Duration
+	FulfillmentProvider          app.FulfillmentProvider
+	FulfillmentService           *app.FulfillmentService
 	FulfillmentAlertWebhookToken string
 }
 
@@ -46,10 +48,15 @@ func NewHandler(store storage.Store, opts Options) http.Handler {
 			PublicBaseURL: opts.PublicBaseURL,
 		})
 	}
+	fulfillmentService := opts.FulfillmentService
+	if fulfillmentService == nil && store != nil && opts.FulfillmentProvider != nil {
+		fulfillmentService = app.NewFulfillmentService(store, opts.FulfillmentProvider)
+	}
 	server := &server{
-		store:         store,
-		opts:          opts,
-		checkoutLinks: checkoutLinks,
+		store:              store,
+		opts:               opts,
+		checkoutLinks:      checkoutLinks,
+		fulfillmentService: fulfillmentService,
 	}
 	if server.opts.MaxWebhookBodyBytes == 0 {
 		server.opts.MaxWebhookBodyBytes = defaultMaxWebhookBodyBytes
@@ -78,10 +85,11 @@ func NewHandler(store storage.Store, opts Options) http.Handler {
 }
 
 type server struct {
-	store         storage.Store
-	opts          Options
-	checkoutLinks *app.CheckoutLinkService
-	checkoutRate  *checkoutRateLimiter
+	store              storage.Store
+	opts               Options
+	checkoutLinks      *app.CheckoutLinkService
+	fulfillmentService *app.FulfillmentService
+	checkoutRate       *checkoutRateLimiter
 }
 
 type checkoutPageContext int
@@ -331,7 +339,9 @@ func (s *server) stripeWebhook(w http.ResponseWriter, r *http.Request) {
 			Now:    s.opts.StripeNow,
 		},
 	}
-	result, err := app.NewPaymentWebhookService(s.store).IngestPayload(r.Context(), body, r.Header.Get("Stripe-Signature"), decoder)
+	result, err := app.NewPaymentWebhookService(s.store).
+		WithFulfillmentService(s.fulfillmentService).
+		IngestPayload(r.Context(), body, r.Header.Get("Stripe-Signature"), decoder)
 	if err != nil {
 		if errors.Is(err, app.ErrWebhookEventUnsupported) {
 			writeJSON(w, http.StatusOK, stripeWebhookResponse{

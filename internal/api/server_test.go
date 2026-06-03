@@ -695,6 +695,42 @@ func TestStripeWebhookUpdatesPaymentIntent(t *testing.T) {
 	}
 }
 
+func TestStripeWebhookQueuesFulfillmentSubmission(t *testing.T) {
+	store := memory.NewStore()
+	review := createStripeCheckoutReadyForFulfillment(t, store)
+	secret := "whsec_test"
+	now := time.Unix(1_700_000_000, 0)
+	payload := []byte(`{"id":"evt_stripe_queue_000001","type":"payment_intent.succeeded","data":{"object":{"id":"` + review.PaymentIntent.ID + `","status":"succeeded"}}}`)
+
+	req := httptest.NewRequest(http.MethodPost, "/webhooks/stripe", strings.NewReader(string(payload)))
+	req.Header.Set("Stripe-Signature", app.NewStripeSignatureHeader(secret, now, payload))
+	rec := httptest.NewRecorder()
+
+	NewHandler(store, Options{
+		StripeWebhookSecret: secret,
+		StripeNow:           func() time.Time { return now },
+		FulfillmentProvider: app.NewFakeFulfillmentProvider(),
+	}).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d, body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	submission, err := store.GetFulfillmentSubmissionByLetter(context.Background(), review.StoredPaymentIntent.LetterID)
+	if err != nil {
+		t.Fatalf("get fulfillment submission: %v", err)
+	}
+	if submission.Status != domain.FulfillmentStatusPending || submission.Provider != app.FulfillmentProviderFake || submission.ProviderSubmissionID != "" {
+		t.Fatalf("submission = %#v", submission)
+	}
+	letter, err := store.GetLetter(context.Background(), review.StoredPaymentIntent.LetterID)
+	if err != nil {
+		t.Fatalf("get letter: %v", err)
+	}
+	if letter.State != domain.StateQueued {
+		t.Fatalf("letter state = %s, want queued", letter.State)
+	}
+}
+
 func TestStripeWebhookAcceptsCheckoutSessionEvents(t *testing.T) {
 	store := memory.NewStore()
 	review := createStripeCheckout(t, store)
@@ -1023,6 +1059,63 @@ func createStripeCheckout(t *testing.T, store *memory.Store) app.CheckoutReview 
 		t.Fatalf("checkout: %v", err)
 	}
 	return review
+}
+
+func createStripeCheckoutReadyForFulfillment(t *testing.T, store *memory.Store) app.CheckoutReview {
+	t.Helper()
+	ctx := context.Background()
+	validation := app.NewAddressValidationService(store, nil)
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	recipientAddress := domain.NewAddress("123 MAIN ST\nARLINGTON, VA 22201")
+	approveAPIAddressValidation(t, validation, user.ID, domain.AddressValidationPurposeRecipient, "Grace", recipientAddress)
+	returnAddress := domain.NewAddress("987 RETURN RD\nARLINGTON, VA 22201")
+	returnValidation := approveAPIAddressValidation(t, validation, user.ID, domain.AddressValidationPurposeReturn, "Ada", returnAddress)
+	returnApproval, err := store.GetAddressValidationApprovalByValidation(ctx, returnValidation.ID)
+	if err != nil {
+		t.Fatalf("get return approval: %v", err)
+	}
+	storedReturn := domain.NewReturnAddress(user.ID, "Ada", returnAddress, "US")
+	storedReturn.ApplyReturnAddressValidationApproval(returnApproval.ID, returnValidation.ID)
+	if _, err := store.SaveReturnAddress(ctx, storedReturn); err != nil {
+		t.Fatalf("save return address: %v", err)
+	}
+	checkout := app.NewPersistentCheckoutService(
+		store,
+		app.DefaultPricingPolicy(),
+		app.NewFakePaymentProviderFor(app.PaymentProviderStripe, "pi_stripe_fake"),
+	).WithAddressValidationService(validation)
+	review, err := checkout.CreatePaymentIntentForUser(ctx, user.ID, "checkout-ready-for-api-fulfillment", app.DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 MAIN ST\nARLINGTON, VA 22201",
+		Body:     "Hello from the Stripe webhook queue endpoint.",
+	})
+	if err != nil {
+		t.Fatalf("checkout: %v", err)
+	}
+	return review
+}
+
+func approveAPIAddressValidation(t *testing.T, service *app.AddressValidationService, userID domain.UserID, purpose domain.AddressValidationPurpose, name string, address domain.Address) domain.AddressValidation {
+	t.Helper()
+	validation, err := service.ValidateAddress(context.Background(), app.AddressValidationInput{
+		UserID:  userID,
+		Purpose: purpose,
+		Name:    name,
+		Address: address,
+		Country: "US",
+	})
+	if err != nil {
+		t.Fatalf("validate %s address: %v", purpose, err)
+	}
+	validation, err = service.ApproveAddressValidation(context.Background(), userID, validation.ID)
+	if err != nil {
+		t.Fatalf("approve %s address: %v", purpose, err)
+	}
+	return validation
 }
 
 func createLobFulfillmentSubmission(t *testing.T, store *memory.Store) domain.FulfillmentSubmission {
