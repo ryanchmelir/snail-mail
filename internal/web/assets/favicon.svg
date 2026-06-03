@@ -23,7 +23,7 @@
      inkscape:pagecheckerboard="0"
      inkscape:deskcolor="#d1d1d1"
      inkscape:zoom="9.5680737"
-     inkscape:cx="28.062075"
+     inkscape:cx="27.957561"
      inkscape:cy="34.646472"
      inkscape:window-width="1712"
      inkscape:window-height="1040"
@@ -39,120 +39,128 @@
      x="0"
      y="0"
      rx="6" />
-  <rect
-     x="12"
-     y="12"
-     width="40"
-     height="40"
-     rx="6"
-     fill="#f7f2e8"
-     id="rect2" />
   <g
-     fill="#050505"
-     id="g19">
-    <circle
-       cx="17"
-       cy="11.4"
-       r="1.4"
-       id="circle2" />
-    <circle
-       cx="24"
-       cy="11.4"
-       r="1.4"
-       id="circle3" />
-    <circle
-       cx="32"
-       cy="11.4"
-       r="1.4"
-       id="circle4" />
-    <circle
-       cx="40"
-       cy="11.4"
-       r="1.4"
-       id="circle5" />
-    <circle
-       cx="47"
-       cy="11.4"
-       r="1.4"
-       id="circle6" />
-    <circle
-       cx="17"
-       cy="52.599998"
-       r="1.4"
-       id="circle7" />
-    <circle
-       cx="24"
-       cy="52.599998"
-       r="1.4"
-       id="circle8" />
-    <circle
-       cx="32"
-       cy="52.599998"
-       r="1.4"
-       id="circle9" />
-    <circle
-       cx="40"
-       cy="52.599998"
-       r="1.4"
-       id="circle10" />
-    <circle
-       cx="47"
-       cy="52.599998"
-       r="1.4"
-       id="circle11" />
-    <circle
-       cx="11.4"
-       cy="20"
-       r="1.4"
-       id="circle12" />
-    <circle
-       cx="11.4"
-       cy="28"
-       r="1.4"
-       id="circle13" />
-    <circle
-       cx="11.4"
-       cy="36"
-       r="1.4"
-       id="circle14" />
-    <circle
-       cx="11.4"
-       cy="44"
-       r="1.4"
-       id="circle15" />
-    <circle
-       cx="52.599998"
-       cy="20"
-       r="1.4"
-       id="circle16" />
-    <circle
-       cx="52.599998"
-       cy="28"
-       r="1.4"
-       id="circle17" />
-    <circle
-       cx="52.599998"
-       cy="36"
-       id="circle18"
-       r="1.4" />
-    <circle
-       cx="52.599998"
-       cy="44"
-       id="circle19"
-       r="1.4" />
+     id="g2"
+     transform="matrix(1.161522,0,0,1.161522,-5.1687029,-5.1687029)">
+    <rect
+       x="12"
+       y="12"
+       width="40"
+       height="40"
+       rx="6"
+       fill="#f7f2e8"
+       id="rect2" />
+    <g
+       fill="#050505"
+       id="g19">
+      <circle
+         cx="17"
+         cy="11.4"
+         r="1.4"
+         id="circle2" />
+      <circle
+         cx="24"
+         cy="11.4"
+         r="1.4"
+         id="circle3" />
+      <circle
+         cx="32"
+         cy="11.4"
+         r="1.4"
+         id="circle4" />
+      <circle
+         cx="40"
+         cy="11.4"
+         r="1.4"
+         id="circle5" />
+      <circle
+         cx="47"
+         cy="11.4"
+         r="1.4"
+         id="circle6" />
+      <circle
+         cx="17"
+         cy="52.599998"
+         r="1.4"
+         id="circle7" />
+      <circle
+         cx="24"
+         cy="52.599998"
+         r="1.4"
+         id="circle8" />
+      <circle
+         cx="32"
+         cy="52.599998"
+         r="1.4"
+         id="circle9" />
+      <circle
+         cx="40"
+         cy="52.599998"
+         r="1.4"
+         id="circle10" />
+      <circle
+         cx="47"
+         cy="52.599998"
+         r="1.4"
+         id="circle11" />
+      <circle
+         cx="11.4"
+         cy="20"
+         r="1.4"
+         id="circle12" />
+      <circle
+         cx="11.4"
+         cy="28"
+         r="1.4"
+         id="circle13" />
+      <circle
+         cx="11.4"
+         cy="36"
+         r="1.4"
+         id="circle14" />
+      <circle
+         cx="11.4"
+         cy="44"
+         r="1.4"
+         id="circle15" />
+      <circle
+         cx="52.599998"
+         cy="20"
+         r="1.4"
+         id="circle16" />
+      <circle
+         cx="52.599998"
+         cy="28"
+         r="1.4"
+         id="circle17" />
+      <circle
+         cx="52.599998"
+         cy="36"
+         id="circle18"
+         r="1.4" />
+      <circle
+         cx="52.599998"
+         cy="44"
+         id="circle19"
+         r="1.4" />
+    </g>
+    <g
+       id="g1"
+       transform="translate(0.68567181,-1.5628052)">
+      <circle
+         cx="34.489204"
+         cy="42.926399"
+         fill="#e5483e"
+         id="circle20"
+         style="stroke-width:0.447756"
+         r="3" />
+      <rect
+         style="fill:#000000;stroke:#000000;stroke-width:0"
+         id="rect20"
+         width="5.9573121"
+         height="24.87439"
+         x="25.139452"
+         y="21.12561" />
+    </g>
   </g>
-  <circle
-     cx="45.5"
-     cy="45.5"
-     fill="#e5483e"
-     id="circle20"
-     style="stroke-width:0.671634"
-     r="4.5" />
-  <rect
-     style="fill:#000000;stroke:#000000;stroke-width:0"
-     id="rect20"
-     width="5.9573121"
-     height="24.87439"
-     x="19.139452"
-     y="19.562805" />
 </svg>
