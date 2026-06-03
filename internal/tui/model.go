@@ -21,6 +21,7 @@ import (
 	"github.com/ryanchmelir/snail-mail/internal/app"
 	"github.com/ryanchmelir/snail-mail/internal/domain"
 	"github.com/ryanchmelir/snail-mail/internal/render"
+	"github.com/ryanchmelir/snail-mail/internal/storage"
 )
 
 type step int
@@ -880,7 +881,7 @@ func (m *Model) senderActions() []tuiAction {
 		} else {
 			label := "tab " + senderReturnAddressLabel(m.senderField+1)
 			if m.senderField == senderFieldReturnZip {
-				label = "tab receipt"
+				label = "tab email"
 			}
 			actions = append(actions,
 				action(label, []string{"tab"}, func(m *Model, _ string) tea.Cmd {
@@ -889,7 +890,7 @@ func (m *Model) senderActions() []tuiAction {
 			)
 		}
 	} else {
-		nextLabel := "tab receipt"
+		nextLabel := "tab email"
 		if m.senderProfileNeedsAttention() {
 			nextLabel = "tab return address"
 		}
@@ -1443,7 +1444,7 @@ func (m *Model) returnAddressActions() []tuiAction {
 	} else if accountReturnAddressField(m.returnField) {
 		nextLabel := "tab " + returnAddressLabel(m.returnField+1)
 		if m.returnField == returnAddressFieldZip {
-			nextLabel = "tab receipt"
+			nextLabel = "tab email"
 		}
 		actions = append(actions,
 			action(nextLabel, []string{"tab"}, func(m *Model, _ string) tea.Cmd {
@@ -2401,7 +2402,7 @@ func (m *Model) welcomeView() string {
 			lipgloss.Left,
 			m.kv("name", m.senderProfileNameSummary()),
 			m.kv("return address", m.returnAddressValidationSummary()),
-			m.kv("receipt", m.senderProfileReceiptSummary()),
+			m.kv("email", m.senderProfileReceiptSummary()),
 		)),
 	)
 }
@@ -2458,7 +2459,7 @@ func (m *Model) senderView() string {
 		}
 		lines = append(lines, m.senderReturnAddressFormLines()...)
 		lines = append(lines,
-			m.compactInputView("contact email", m.receiptEmail.View(), m.senderField == senderFieldReceipt),
+			m.compactInputView("email", m.receiptEmail.View(), m.senderField == senderFieldReceipt),
 		)
 		lines = append(lines, m.returnValidationSummaryLines()...)
 		return m.widePanel("sender", lipgloss.JoinVertical(lipgloss.Left, lines...))
@@ -2469,7 +2470,7 @@ func (m *Model) senderView() string {
 	}
 	lines = append(lines,
 		"",
-		m.fieldView("contact email", m.receiptEmail.View(), m.senderField == senderFieldReceipt),
+		m.fieldView("email", m.receiptEmail.View(), m.senderField == senderFieldReceipt),
 	)
 	left := m.panel("sender", lipgloss.JoinVertical(lipgloss.Left, lines...))
 	right := m.senderProfilePanel()
@@ -2482,7 +2483,7 @@ func (m *Model) senderProfilePanel() string {
 		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Save stores defaults; check verifies return address."),
 		"",
 		m.kv("sender", m.valueOr(m.fromName.Value(), m.senderProfileNameSummary())),
-		m.kv("default receipt", m.senderProfileReceiptSummary()),
+		m.kv("contact email", m.senderProfileReceiptSummary()),
 	}
 	lines = append(lines,
 		m.kv("return address", m.returnAddressSummary()),
@@ -3254,16 +3255,9 @@ func (m *Model) useSuggestedRecipientAddressCmd() tea.Cmd {
 }
 
 func (m *Model) applyCanonicalRecipientAddress(review app.AddressValidationReview) {
-	name := strings.TrimSpace(review.CanonicalName)
-	if name == "" {
-		name = strings.TrimSpace(review.InputName)
-	}
 	address := review.CanonicalAddress
 	if address.Empty() {
 		address = review.InputAddress
-	}
-	if name != "" {
-		m.toName.SetValue(name)
 	}
 	if !address.Empty() {
 		m.setRecipientAddressString(address.String())
@@ -3285,6 +3279,15 @@ func (m *Model) attachActiveContactValidation(validationKey string, review app.A
 
 	updated, err := m.contactService.AttachApprovedAddressValidation(context.Background(), m.userID, contact.ID, review.ValidationID)
 	if err != nil {
+		if errors.Is(err, storage.ErrConflict) {
+			if updated, ok := m.saveActiveContactWithApprovedSelection(contact, review); ok {
+				m.refreshContacts()
+				m.selectContact(updated.ID)
+				m.activeContact = updated.ID
+				m.contactStatus = "Saved checked address for " + updated.Name + "."
+				return
+			}
+		}
 		m.activeContact = ""
 		m.contactStatus = "Address checked for this letter."
 		return
@@ -3293,6 +3296,22 @@ func (m *Model) attachActiveContactValidation(validationKey string, review app.A
 	m.selectContact(updated.ID)
 	m.activeContact = updated.ID
 	m.contactStatus = "Saved checked address for " + updated.Name + "."
+}
+
+func (m *Model) saveActiveContactWithApprovedSelection(contact domain.Contact, review app.AddressValidationReview) (domain.Contact, bool) {
+	if m.contactService == nil || m.userID == "" || contact.ID == "" || review.ValidationID == "" {
+		return domain.Contact{}, false
+	}
+	updated, err := m.contactService.SaveContact(context.Background(), m.userID, contact.ID, app.ContactInput{
+		Name:                m.toName.Value(),
+		Address:             strings.TrimSpace(m.recipientAddressString()),
+		StructuredAddress:   m.recipientStructuredAddress(),
+		AddressValidationID: review.ValidationID,
+	})
+	if err != nil {
+		return domain.Contact{}, false
+	}
+	return updated, true
 }
 
 func recipientValidationKeyForContact(contact domain.Contact) string {
@@ -3397,13 +3416,13 @@ func (m *Model) recipientValidationSummaryLines() []string {
 func recipientAddressReviewStatus(review app.AddressValidationReview) string {
 	if review.CanUseForMail {
 		if addressReviewStandardizedForMailing(review) {
-			return "address standardized for mailing"
+			return "Address standardized for mailing"
 		}
 		if review.CorrectionClass == domain.AddressValidationCorrectionClassMaterialCorrection ||
 			review.CorrectionClass == domain.AddressValidationCorrectionClassMaterialRisk {
-			return "address updated for this letter"
+			return "Address updated for this letter"
 		}
-		return "address checked"
+		return "Address checked"
 	}
 	return addressCheckMessage(review.Message)
 }
@@ -3411,9 +3430,9 @@ func recipientAddressReviewStatus(review app.AddressValidationReview) string {
 func returnAddressReviewStatus(review app.AddressValidationReview) string {
 	if review.CanUseForMail {
 		if addressReviewStandardizedForMailing(review) {
-			return "return address standardized for mailing"
+			return "Address standardized for mailing"
 		}
-		return "return address checked"
+		return "Address checked"
 	}
 	return returnAddressCheckMessage(review.Message)
 }
@@ -3431,9 +3450,14 @@ func addressReviewStandardizedForMailing(review app.AddressValidationReview) boo
 }
 
 func addressCheckMessage(message string) string {
-	switch message {
+	message = strings.TrimSpace(message)
+	switch strings.ToLower(message) {
 	case "address approved":
-		return "address checked"
+		return "Address checked"
+	case "ready", "address checked":
+		return "Address checked"
+	case "not checked", "needs check", "not checked yet":
+		return "not checked yet"
 	case "validate address before payment":
 		return "check address before payment"
 	case "address changed; validate again":
@@ -3443,12 +3467,25 @@ func addressCheckMessage(message string) string {
 	case "review suggested correction":
 		return "review suggested address"
 	case "address is undeliverable; edit before payment":
-		return "address could not be verified; edit before payment"
+		return "Address could not be verified; edit before payment"
 	case "address validation unavailable; try again":
-		return "address check unavailable; keep editing or retry"
-	case "Lob test mode cannot verify this address":
-		return "address could not be verified; keep editing or retry"
+		return "Address check unavailable; keep editing or retry"
+	case "lob test mode cannot verify this address":
+		return "Address could not be verified; keep editing or retry"
 	default:
+		lower := strings.ToLower(message)
+		switch {
+		case strings.Contains(lower, "needs check") || strings.Contains(lower, "not checked"):
+			return "not checked yet"
+		case strings.Contains(lower, "standardized"):
+			return "Address standardized for mailing"
+		case strings.Contains(lower, "approved"):
+			return "Address checked"
+		case strings.Contains(lower, "canonical"):
+			return "Address standardized for mailing"
+		case strings.Contains(lower, "provider") || strings.Contains(lower, "validation"):
+			return "Address check unavailable; keep editing or retry"
+		}
 		return message
 	}
 }
@@ -3567,9 +3604,14 @@ func (m *Model) applyReturnAddressView(view app.ReturnAddressView, err error, up
 		m.returnAddressStatus = "return address unavailable"
 		return
 	}
+	preserveEditingName := m.returnAddressEditing()
+	currentReturnName := m.returnName.Value()
+	currentFromName := m.fromName.Value()
 	m.returnAddressView = view
 	if updateFields && view.Configured {
-		m.returnName.SetValue(view.ReturnAddress.Name)
+		if !preserveEditingName {
+			m.returnName.SetValue(view.ReturnAddress.Name)
+		}
 		m.setReturnAddressString(view.ReturnAddress.MailingAddress().String())
 		m.returnReceiptEmail.SetValue(view.ReturnAddress.ReceiptEmail)
 		if m.step == stepFrom && strings.TrimSpace(m.fromName.Value()) == "" {
@@ -3577,6 +3619,12 @@ func (m *Model) applyReturnAddressView(view app.ReturnAddressView, err error, up
 		}
 		if m.step == stepFrom && strings.TrimSpace(m.receiptEmail.Value()) == "" {
 			m.receiptEmail.SetValue(view.ReturnAddress.ReceiptEmail)
+		}
+	}
+	if preserveEditingName {
+		m.returnName.SetValue(currentReturnName)
+		if m.step == stepFrom {
+			m.fromName.SetValue(currentFromName)
 		}
 	}
 	m.returnValidationKey = m.currentReturnAddressValidationKey()
@@ -3912,19 +3960,19 @@ func (m *Model) returnAddressValidationSummary() string {
 		return "not set"
 	}
 	if m.returnAddressView.Ready {
-		return "ready"
+		return "Address checked"
 	}
 	if m.returnAddressView.Message != "" {
 		return returnAddressCheckMessage(m.returnAddressView.Message)
 	}
-	return "not checked"
+	return "not checked yet"
 }
 
 func (m *Model) returnAddressPaymentBlockMessage() string {
 	switch summary := m.returnAddressValidationSummary(); summary {
 	case "not set":
 		return "return address not set"
-	case "not checked":
+	case "not checked yet":
 		return "check return address before payment"
 	default:
 		return summary
@@ -3932,9 +3980,14 @@ func (m *Model) returnAddressPaymentBlockMessage() string {
 }
 
 func returnAddressCheckMessage(message string) string {
-	switch message {
+	message = strings.TrimSpace(message)
+	switch strings.ToLower(message) {
 	case "return address approved":
-		return "return address checked"
+		return "Address checked"
+	case "address approved", "ready", "return address checked", "address checked":
+		return "Address checked"
+	case "not checked", "needs check", "not checked yet":
+		return "not checked yet"
 	case "validate return address before mailing":
 		return "check return address before mailing"
 	case "validate address before payment":
@@ -3950,16 +4003,29 @@ func returnAddressCheckMessage(message string) string {
 	case "review suggested correction":
 		return "review suggested return address"
 	case "return address is undeliverable; edit before mailing":
-		return "return address could not be verified; edit before mailing"
+		return "Address could not be verified; edit before mailing"
 	case "address is undeliverable; edit before payment":
-		return "return address could not be verified; edit before mailing"
+		return "Address could not be verified; edit before mailing"
 	case "return address validation unavailable; try again":
-		return "return address check unavailable; keep editing or retry"
+		return "Address check unavailable; keep editing or retry"
 	case "address validation unavailable; try again":
-		return "return address check unavailable; keep editing or retry"
-	case "Lob test mode cannot verify this address":
-		return "return address could not be verified; keep editing or retry"
+		return "Address check unavailable; keep editing or retry"
+	case "lob test mode cannot verify this address":
+		return "Address could not be verified; keep editing or retry"
 	default:
+		lower := strings.ToLower(message)
+		switch {
+		case strings.Contains(lower, "needs check") || strings.Contains(lower, "not checked"):
+			return "not checked yet"
+		case strings.Contains(lower, "standardized"):
+			return "Address standardized for mailing"
+		case strings.Contains(lower, "approved"):
+			return "Address checked"
+		case strings.Contains(lower, "canonical"):
+			return "Address standardized for mailing"
+		case strings.Contains(lower, "provider") || strings.Contains(lower, "validation"):
+			return "Address check unavailable; keep editing or retry"
+		}
 		return message
 	}
 }
@@ -4540,7 +4606,7 @@ func (m *Model) accountSettingsText() string {
 	lines := []string{
 		m.kv("return address", m.returnAddressSummary()),
 		m.kv("address check", m.returnAddressValidationSummary()),
-		m.kv("receipt", m.senderProfileReceiptSummary()),
+		m.kv("email", m.senderProfileReceiptSummary()),
 	}
 	if m.returnAddressStatus != "" {
 		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.returnAddressStatus))
@@ -4562,7 +4628,7 @@ func (m *Model) returnAddressEditorText() string {
 	lines = append(lines, m.accountReturnAddressFormLines()...)
 	lines = append(lines,
 		"",
-		m.compactInputView("contact email", m.returnReceiptEmail.View(), m.returnField == returnAddressFieldReceipt),
+		m.compactInputView("email", m.returnReceiptEmail.View(), m.returnField == returnAddressFieldReceipt),
 	)
 	validationLines := m.returnValidationSummaryLines()
 	if len(validationLines) > 0 {
@@ -4970,6 +5036,7 @@ func (m *Model) saveCurrentRecipient() {
 	if m.editingContact != "" {
 		if contact, ok := m.findSavedRecipientExcluding(m.toName.Value(), m.recipientAddressString(), m.editingContact); ok {
 			m.selectContact(contact.ID)
+			m.activeContact = contact.ID
 			m.editingContact = ""
 			m.contactStatus = "Already saved as " + contact.Name + "."
 			return
@@ -4986,6 +5053,7 @@ func (m *Model) saveCurrentRecipient() {
 		m.editingContact = ""
 		m.refreshContacts()
 		m.selectContact(contact.ID)
+		m.activeContact = contact.ID
 		m.contactStatus = "Updated " + contact.Name + "."
 		return
 	}
@@ -4997,6 +5065,7 @@ func (m *Model) saveCurrentRecipient() {
 			}
 		}
 		m.selectContact(contact.ID)
+		m.activeContact = contact.ID
 		m.contactStatus = "Already saved " + contact.Name + "."
 		if contact.HasReusableRecipientAddressValidation() {
 			m.contactStatus += " Address is checked."
@@ -5015,6 +5084,7 @@ func (m *Model) saveCurrentRecipient() {
 	}
 	m.refreshContacts()
 	m.selectContact(contact.ID)
+	m.activeContact = contact.ID
 	m.contactStatus = "Saved " + contact.Name + "."
 	if contact.HasReusableRecipientAddressValidation() {
 		m.contactStatus += " Address is checked."
@@ -5090,7 +5160,7 @@ func contactAddressCheckLabel(contact domain.Contact) string {
 	if contact.HasReusableRecipientAddressValidation() {
 		return "checked"
 	}
-	return "needs check"
+	return "not checked yet"
 }
 
 func (m *Model) navBar() string {

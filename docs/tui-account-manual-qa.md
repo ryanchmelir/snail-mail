@@ -103,18 +103,18 @@ contacts persist across reconnects.
 1. Start Write and continue to `write / sender`.
 2. If the sender profile is missing, expect a compact terminal form with
    `name`, `street 1`, `street 2 opt`, `city`, `state`, `ZIP`, and
-   `receipt email`. Do not expect a multiline address blob.
+   `email`. Do not expect a multiline address blob.
 3. Press `tab` with an empty sender name.
 4. Expect focus to stay on `name` with clear missing-field copy.
 5. Fill the sender name, then press `tab` through street 1, optional street 2,
-   city, state, ZIP, and receipt email.
+   city, state, ZIP, and email.
 6. Repeat the same field movement with `down`; expect it to move to the next
    single-line structured field. Press `up`; expect it to move to the previous
    structured field without leaving Write.
 7. Leave a required field empty and press `tab` or `down`.
 8. Expect focus to stay on that exact field. `street 2` is the only optional
    address field.
-9. Complete the sender return address and press `tab` from receipt email.
+9. Complete the sender return address and press `tab` from email.
 10. Expect the app to check/reuse the return-address validation and continue
     only when safe.
 11. In `write / recipient`, repeat the same field flow: name, street 1,
@@ -141,11 +141,11 @@ contacts persist across reconnects.
 3. Expect the active sender field, the structured return-address fields, and
    surrounding sender-profile context to remain visible without requiring a
    taller terminal.
-4. Fill sender name, return address, and `receipt email`.
-5. Press `ctrl+s` while focus is on the receipt email.
-6. Expect the saved sender profile to include the visible receipt email; do not
+4. Fill sender name, return address, and `email`.
+5. Press `ctrl+s` while focus is on the email field.
+6. Expect the saved sender profile to include the visible email; do not
    expect this save to run an address check.
-7. Press `tab` from receipt email.
+7. Press `tab` from email.
 8. With the Lob test-mode deliverable fixture, expect the return address to be
    checked or reused once and continue to Recipient without an extra accept key.
 9. In Recipient, confirm the default-sized terminal shows name plus compact
@@ -192,31 +192,38 @@ contacts persist across reconnects.
 
 1. Use a saved recipient in Write.
 2. Expect the saved recipient to fill the structured recipient fields.
-3. Press `tab` from the recipient ZIP field.
-4. Expect the app to reuse an existing checked saved-recipient address without a
+3. If the recipient was just created with `ctrl+s`, expect that saved row to be
+   the active source for this draft.
+4. Press `tab` from the recipient ZIP field.
+5. Expect the app to reuse an existing checked saved-recipient address without a
    provider call, or run one address check if no reusable metadata exists.
-5. If a suggested address appears, expect to stay on `write / recipient` with
+6. If a suggested address appears, expect to stay on `write / recipient` with
    `enter use suggested` and editable fields; press `enter` only when the
    suggested address is the intended mailing address. To edit instead, type
    directly in the focused field.
-6. If the address is undeliverable or unavailable, expect to stay on
+7. If the address is undeliverable or unavailable, expect to stay on
    `write / recipient` with the relevant structured address field still
    editable. Type a correction immediately; do not expect to press `e` first.
    If retry is available, expect `ctrl+r retry` because printable `r` must
    still type into the address.
-7. Expect the resolved address to continue to the letter body, then Review
-   should show only final state such as `Address check: address checked`,
-   `Address check: address standardized for mailing`, or
-   `Address check: address updated for this letter`.
-8. Return to Account or the saved-recipient picker.
-9. Expect the saved recipient metadata to show `address check: checked` when the
-   approved address still matches the recipient; do not expect a second inline
-   `checked` suffix on the address line.
-10. Start a new letter and use the same saved recipient.
-11. Expect `tab` from recipient ZIP to reuse the checked state
+8. Expect the resolved address to continue to the letter body, then Review
+   should show only final state such as `Address check: Address checked`,
+   `Address check: Address standardized for mailing`, or
+   `Address check: Address updated for this letter`.
+9. Return to Account or the saved-recipient picker.
+10. Expect the saved recipient metadata to show `address check: checked` when the
+    app-approved address still matches the active saved recipient; do not expect
+    a second inline `checked` suffix on the address line.
+11. Manually type into any recipient field after applying or saving a saved
+    recipient.
+12. Expect that edit to clear the active saved-recipient mutation link; checking
+    the edited address should not mutate the saved row unless the user saves or
+    updates it again.
+13. Start a new letter and use the same saved recipient.
+14. Expect `tab` from recipient ZIP to reuse the checked state
    without another provider call.
-12. Edit that saved recipient.
-13. Expect changed name/address data to lose the checked state until it is
+15. Edit that saved recipient.
+16. Expect changed name/address data to lose the checked state until it is
     checked again.
 
 ## Edit Recipient
@@ -270,10 +277,10 @@ contract yet. The required backend contract is:
 
 1. Start Write and land on Sender `name`.
 2. If the saved sender profile is ready, press `tab`.
-3. Expect focus to move to `receipt email`, not leave Write.
+3. Expect focus to move to `email`, not leave Write.
 4. If the sender profile is missing, unchecked, or stale, press `tab`.
 5. Expect focus to move to the promoted return-address field inside `write /
-   sender`; `tab` then moves to `receipt email`.
+   sender`; `tab` then moves to `email`.
 6. Press `esc`.
 7. Expect focus to move back through the active sender fields without leaving
    Write; the footer should not advertise `shift+tab` or `ctrl+n` duplicates.
@@ -313,15 +320,14 @@ contract yet. The required backend contract is:
 3. Press `enter`.
 4. Expect `write / sender` to show only the current step, not the full future
    Write flow.
-5. Enter sender name, structured return-address fields, and optional receipt
-   email.
+5. Enter sender name, structured return-address fields, and optional email.
 6. Expect the sender profile panel to say there is one saved sender profile for
    outgoing mail, and that saving defaults is separate from checking the return
    address.
 7. Press `ctrl+s`.
 8. Expect the profile to save without running an address check. In Account
    Settings, this action should read `ctrl+s save profile`.
-9. Press `tab` to move to receipt email, then `tab` again.
+9. Press `tab` to move to email, then `tab` again.
 10. Expect Write to check or reuse the return address before leaving Sender.
     A safe result continues to Recipient. A suggested return address stays on
     `write / sender` with `enter use suggested` and editable fields. To edit
@@ -335,14 +341,14 @@ contract yet. The required backend contract is:
     should not require those keys.
 13. Reconnect or start a fresh session with the same SSH identity.
 14. Start Write again.
-15. Expect sender name, return address, and receipt email defaults to load from
+15. Expect sender name, return address, and email defaults to load from
     the saved sender profile, with Account Settings still available as the
     permanent management home.
 
-## Sender Profile Receipt
+## Sender Profile Email
 
-1. Save a sender profile with receipt email `profile@example.test`.
-2. Start a draft and change the Write receipt email to
+1. Save a sender profile with email `profile@example.test`.
+2. Start a draft and change the Write email to
    `draft-only@example.test`.
 3. Open Account Settings.
 4. Expect the settings summary and editor to show `profile@example.test`, not
