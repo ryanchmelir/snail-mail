@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-06-03
+
+### Added
+
+- Added `docs/address-postgres-regression-evidence-2026-06-03.md` with
+  current-main Address regression evidence against the scratch Postgres target:
+  full Postgres store contract, structured address persistence, canonical
+  selected-address reuse, saved-recipient reuse with zero duplicate provider
+  calls, support-summary redaction, and admin/support output leak checks.
+
 ## 2026-06-02
 
 ### Added

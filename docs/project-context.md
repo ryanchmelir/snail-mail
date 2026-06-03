@@ -1707,6 +1707,26 @@ canonical address normalization fix.
   payloads, raw provider IDs, secrets, production config, autocomplete, or
   fulfillment gates were changed.
 
+Slice Address-postgres-regression-evidence: launch-frozen address regression
+evidence against the scratch Postgres target.
+
+- Preserved `docs/address-postgres-regression-evidence-2026-06-03.md`.
+- Ran the full `TestStoreContractPostgres` suite against the local disposable
+  scratch Postgres container, including structured address fields, contact
+  validation metadata, return-address lifecycle, address-validation approvals,
+  usage buckets, and order/payment validation references.
+- Ran temporary uncommitted Postgres smokes for app-level canonical
+  selected-address reuse and saved-recipient reuse. The counting Lob-shaped
+  provider stayed at one call after canonical structured reuse and saved
+  recipient reuse, proving zero duplicate provider calls.
+- Ran temporary uncommitted Postgres smokes for `payments orders detail` and
+  `payments orders support-lookup`, proving support-summary fields remain
+  redacted and operator output does not include full address lines, letter
+  bodies, checkout URLs, or raw provider-like IDs.
+- Removed temporary evidence tests before commit. No deliverability logic,
+  autocomplete, provider switching, fulfillment gates, production config, or UX
+  behavior changed.
+
 ## UI/Backend Gaps
 
 The current TUI now previews several product surfaces before the backend fully
