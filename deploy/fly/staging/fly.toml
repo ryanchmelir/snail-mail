@@ -25,10 +25,12 @@ kill_timeout = "5s"
   STRIPE_CHECKOUT_BRANDING_BORDER_STYLE = "rectangular"
   STRIPE_CHECKOUT_BRANDING_FONT_FAMILY = "inconsolata"
   SNAILMAIL_ADDRESS_VALIDATION_PROVIDER = "lob"
-  SNAILMAIL_FULFILLMENT_PROVIDER = "fake"
-  SNAILMAIL_FULFILLMENT_ENABLED = "false"
+  SNAILMAIL_FULFILLMENT_PROVIDER = "lob"
+  SNAILMAIL_FULFILLMENT_ENABLED = "true"
   SNAILMAIL_FULFILLMENT_LIVE_SENDS = "false"
-  SNAILMAIL_FULFILLMENT_WORKER_LOOP = "false"
+  SNAILMAIL_FULFILLMENT_WORKER_LOOP = "true"
+  SNAILMAIL_FULFILLMENT_WORKER_OWNER = "staging-lob-worker"
+  SNAILMAIL_FULFILLMENT_WORKER_LOOP_INTERVAL_SECONDS = "60"
   SNAILMAIL_FULFILLMENT_ALERT_SINK = "webhook"
   SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_URL = "https://snailmail-staging.fly.dev/internal/fulfillment-alerts/staging-sink"
   SNAILMAIL_FULFILLMENT_ALERT_WEBHOOK_TIMEOUT_SECONDS = "5"
@@ -36,6 +38,7 @@ kill_timeout = "5s"
 [processes]
   api = "sh -lc 'SNAILMAIL_RUN_MIGRATIONS=true exec /app/snailmail-api'"
   sshd = "sh -lc 'SNAILMAIL_RUN_MIGRATIONS=false exec /app/snailmail-sshd'"
+  worker = "sh -lc 'SNAILMAIL_RUN_MIGRATIONS=false exec /app/snailmail-worker'"
 
 [http_service]
   processes = ["api"]
@@ -80,3 +83,9 @@ kill_timeout = "5s"
   memory = "256mb"
   persist_rootfs = "always"
   processes = ["sshd"]
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory = "256mb"
+  processes = ["worker"]

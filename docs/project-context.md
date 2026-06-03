@@ -2079,6 +2079,20 @@ false promises:
   queueing one explicit paid order succeeded, but explicit Lob submit returned
   `invalid argument`; provider inspection by metadata found no Lob letter, so
   dashboard-visible provider evidence is not complete.
+- Platform enabled real Lob test-mode fulfillment runtime for Fly staging on
+  release `v39` and recorded
+  `docs/staging-lob-test-fulfillment-runtime-2026-06-03.md`. Staging now runs
+  `SNAILMAIL_FULFILLMENT_PROVIDER=lob`,
+  `SNAILMAIL_FULFILLMENT_ENABLED=true`,
+  `SNAILMAIL_FULFILLMENT_WORKER_LOOP=true`, Lob key mode `test`, and live
+  sends `false`, with a new `worker` process group owned by
+  `staging-lob-worker`. The worker started cleanly and repeatedly reported
+  `claimed=0 submitted=0` with no pending/problem submissions matched.
+  Redacted support lookup still exposes fulfillment/provider state. Fresh
+  paid-order auto-submit is not yet proven because the current Stripe webhook
+  path advances paid letters to `payment_authorized` but does not create a
+  fulfillment submission; the worker can only submit pending rows created by
+  the explicit queue boundary or a future app-owned auto-queue slice.
 - Live sends: not approved. The readiness checklist requires address
   validation cost/usage observability, exact-release preflight, Lob test-mode
   paid-order preflight, alert routing or an explicit operational exception,
