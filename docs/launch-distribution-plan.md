@@ -27,6 +27,7 @@ first-user recruiting.
 - [Terminal Trove submission](terminal-trove-submission.md)
 - [CLI Directory submission](cli-directory-submission.md)
 - [ToolShelf submission](toolshelf-submission.md)
+- [StackShare submission](stackshare-submission.md)
 
 Create one new markdown file per future submission target, and link it here.
 
@@ -67,7 +68,21 @@ Owner action: Draft a dedicated ToolShelf packet before submission.
 
 Prepared packet: [ToolShelf submission](toolshelf-submission.md)
 
-### 4. trmn
+### 4. StackShare
+
+Link: https://stackshare.io/
+
+Why: Useful for developer-tool discoverability and a durable product profile,
+but lower launch energy than terminal-specific directories.
+
+Timing: After the terminal/dev-tool directory submissions.
+
+Owner action: Submit from the prepared StackShare packet if the form still fits
+the product.
+
+Prepared packet: [StackShare submission](stackshare-submission.md)
+
+### 5. trmn
 
 Link: https://trmn.sh/
 
@@ -79,7 +94,7 @@ Timing: After the first two niche directory submissions.
 Owner action: Recheck current submit/request process, then draft a dedicated
 packet if the fit is still good.
 
-### 5. Hacker News Show HN
+### 6. Hacker News Show HN
 
 Link: https://news.ycombinator.com/showhn.html
 
@@ -91,7 +106,7 @@ for a burst. This should be treated as a launch moment, not a directory chore.
 Owner action: Draft a Show HN post separately and review it for clarity and
 humility before posting.
 
-### 6. Product Hunt
+### 7. Product Hunt
 
 Link: https://www.producthunt.com/launch
 
@@ -104,7 +119,7 @@ launch before we know activation is working.
 Owner action: Draft Product Hunt copy, maker comment, images, and launch-day
 reply plan separately.
 
-### 7. AlternativeTo
+### 8. AlternativeTo
 
 Link: https://alternativeto.net/
 
@@ -118,6 +133,10 @@ service cleanly.
 
 ## Not Now
 
+- Dev Hunt: skipped by owner; site quality is not worth the submission effort.
+- ToolHunter: skipped by owner; site quality is not worth the submission effort.
+- PrimeDev.Tools: skipped by owner; site quality is not worth the submission
+  effort.
 - Generic startup-directory farms: likely low signal.
 - AI-tool directories: poor fit unless there is a clear developer-tools lane.
 - Broad SaaS launch surfaces before invite gate is off and Stripe is live.
