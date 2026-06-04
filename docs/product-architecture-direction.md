@@ -1507,6 +1507,18 @@ URLs, or secrets into shared notes.
 | Better Stack Logs source | Owner confirmed Better Stack Logs source exists and the free plan/cost is selected. | Fly Log Shipper readiness, 30-day retention, search proof, and redaction sample are not yet recorded in shared docs. | Record source retention. If the free plan does not meet the 30-day target, approve an exception or upgrade. Deploy/prove Fly Log Shipper and record search/redaction evidence without sensitive values. |
 | Fly, DNS registrar, GitHub, support tooling, and incident channel access | No new owner-provided update in this evidence set, except support inbox/backup-owner and Better Stack email alert routing noted above. | Owner/backup-owner role evidence for these surfaces remains unrecorded in this update. | Record redacted owner and backup-owner role/access status for each surface, or explicitly link to the private evidence owner without copying secrets or invite details. |
 
+Deferred SSH uptime fallback noted on 2026-06-04: Better Stack's free
+heartbeat/cron monitor can be used as a no-upgrade external SSH availability
+proxy if direct TCP monitors remain unavailable. Preferred shape is an external
+runner, such as GitHub Actions, that tests public TCP reachability to
+`stamps.sh:22` and calls the Better Stack heartbeat URL only after the TCP check
+passes. This should not run from inside the production Fly app because an
+in-platform heartbeat would not prove public internet SSH reachability. This
+fallback is stronger than ICMP ping and weaker than a native Better Stack TCP
+monitor because it proves the port accepts TCP but does not prove SSH auth or
+TUI launch. Do not implement for now; keep it as a deferred free monitoring
+option.
+
 Private proof decision: go for owner-controlled production use after the
 production runtime deploy records invite gate on, Stripe test mode, Lob live
 address validation, Lob live fulfillment, and worker loop health. The owner
