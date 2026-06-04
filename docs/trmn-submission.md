@@ -12,6 +12,11 @@ language, and why the tool is useful. The guidelines emphasize active
 maintenance/stability, clear purpose, quality README documentation, CLI/TUI
 focus, and open-source/public repo.
 
+Status: hold. The core product repository is not planned to be open source, and
+trmn appears to require an open-source/public source repo. Do not submit with a
+docs-only repo unless trmn explicitly confirms closed-source hosted SSH services
+are eligible.
+
 ## Gate
 
 Submit only after:
@@ -20,8 +25,8 @@ Submit only after:
 - Stripe is live.
 - `ssh stamps.sh` is the public command.
 - At least one live paid order has completed end to end.
-- The repository is public and intentionally shareable.
-- README/docs are acceptable as the public documentation surface.
+- trmn confirms closed-source hosted SSH services are eligible, or the policy
+  changes.
 
 ## Fields
 
@@ -34,7 +39,7 @@ stamps.sh
 Repository URL:
 
 ```text
-https://github.com/ryanchmelir/snail-mail
+Do not submit unless trmn confirms a docs/website link is acceptable.
 ```
 
 Description:
@@ -76,11 +81,13 @@ reviewer needs context, use:
 stamps.sh is hosted over SSH rather than distributed as a local binary. The install/use command is ssh stamps.sh.
 ```
 
+Also state clearly that the core service is closed source if asked.
+
 ## Pre-Submit Check
 
 - Confirm trmn has not already listed `stamps.sh`.
 - Confirm the generated duplicate warning is clear or absent.
-- Confirm the repository is public or intentionally shareable.
-- Confirm README/docs explain how to run `ssh stamps.sh`.
+- Confirm trmn accepts closed-source hosted SSH apps.
+- Confirm the submission does not imply the core product is open source.
 - Confirm no invite username, payment token, order ID, or personal data appears
   in the submission.

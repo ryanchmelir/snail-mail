@@ -18,7 +18,6 @@ Submit only after:
 - Stripe is live.
 - `ssh stamps.sh` is the public command.
 - At least one live paid order has completed end to end.
-- The GitHub repo link is acceptable to expose if included.
 
 ## Fields
 
@@ -37,7 +36,7 @@ https://stamps.sh
 GitHub URL:
 
 ```text
-https://github.com/ryanchmelir/snail-mail
+Leave blank.
 ```
 
 Category:
@@ -72,4 +71,4 @@ Developer Productivity
 - Confirm `https://stamps.sh` shows `ssh stamps.sh`.
 - Confirm no invite username, payment token, order ID, or personal data appears
   in the notes.
-- Confirm the GitHub repo link is public or intentionally shareable.
+- Leave GitHub blank unless an intentionally public repo exists.

@@ -22,6 +22,25 @@ Submit to public directories only after all of these are true:
 Before that point, use this packet only for draft preparation and private
 first-user recruiting.
 
+## Open-Source Requirement Posture
+
+`stamps.sh` is not planned to open-source the core product repository.
+
+Do not create a decoy public README repository just to satisfy an
+open-source/public-repo field. That would be misleading and likely to annoy
+reviewers.
+
+Use this rule:
+
+- If a site asks for a website, docs link, or optional GitHub URL, submit with
+  `https://stamps.sh` and leave GitHub blank unless an intentionally public repo
+  exists.
+- If a site explicitly requires an open-source/public source repository for the
+  tool itself, skip it or ask the site maintainer whether closed-source hosted
+  SSH services are eligible.
+- If a site merely creates a GitHub issue for the directory project, that is
+  fine; the issue must still describe `stamps.sh` honestly as a hosted service.
+
 ## Submission Packet Index
 
 - [Terminal Trove submission](terminal-trove-submission.md)
@@ -49,13 +68,15 @@ Owner action: Submit from the prepared Terminal Trove packet.
 
 Link: https://www.cli.directory/
 
-Why: Strong fit for command-line tools. The submission flow creates a GitHub
-issue from a short factual form.
+Why: Strong fit for command-line tools if the submission accepts a website/docs
+link for hosted closed-source tools. The submission flow creates a GitHub issue
+from a short factual form.
 
-Timing: Same day as Terminal Trove or the next day.
+Timing: Same day as Terminal Trove or the next day only if the form accepts a
+website/docs link for hosted closed-source tools.
 
-Owner action: Confirm the GitHub repo link is acceptable to publish, then submit
-from the prepared CLI Directory packet.
+Owner action: Confirm the submission does not require a public source repo for
+the product. If it does, skip it.
 
 ### 3. ToolShelf
 
@@ -90,10 +111,9 @@ Link: https://trmn.sh/
 Why: Strong terminal-tool discovery audience. The submission form is explicitly
 for CLI/TUI-focused tools.
 
-Timing: After the first two niche directory submissions.
+Timing: Hold unless trmn confirms closed-source hosted SSH apps are eligible.
 
-Owner action: Submit from the prepared trmn packet if the repository is public
-and intentionally shareable.
+Owner action: Do not submit with a docs-only repo. Ask trmn first, or skip.
 
 Prepared packet: [trmn submission](trmn-submission.md)
 

@@ -10,6 +10,10 @@ Submission surface: https://www.cli.directory/
 The current submission page builds a GitHub issue. It asks for a CLI name,
 GitHub repo, repository/creator, install command, and use cases.
 
+Status: hold until the form confirms a hosted closed-source SSH app can use a
+website/docs link instead of a public source repo. Do not submit a decoy README
+repo.
+
 ## Gate
 
 Submit only after:
@@ -18,7 +22,7 @@ Submit only after:
 - Stripe is live.
 - `ssh stamps.sh` is the public command.
 - At least one live paid order has completed end to end.
-- The GitHub repo link is acceptable to expose in the generated issue.
+- CLI Directory accepts hosted closed-source tools without a public source repo.
 
 ## Fields
 
@@ -31,7 +35,7 @@ stamps.sh
 GitHub repo:
 
 ```text
-https://github.com/ryanchmelir/snail-mail
+Do not submit unless CLI Directory accepts https://stamps.sh as the tool/docs link.
 ```
 
 Repository / creator:
@@ -67,10 +71,11 @@ submitted honestly as a hosted SSH app:
 - The command is the entrypoint.
 - The product is cross-platform anywhere OpenSSH and a normal terminal are
   available.
+- The core product repository is not open source.
 
 ## Pre-Submit Check
 
 - Confirm the generated GitHub issue body uses `ssh stamps.sh` as the command.
 - Confirm no invite username, payment token, order ID, or personal data appears
   in the generated issue URL.
-- Confirm the repository link is public or intentionally shareable.
+- Confirm the submission does not imply the core product is open source.
