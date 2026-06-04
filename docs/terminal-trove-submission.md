@@ -3,6 +3,8 @@
 Prepared: 2026-06-04
 
 Use this as the paste-ready Terminal Trove submission packet for `stamps.sh`.
+Submit only after the gate in [Launch Distribution Plan](launch-distribution-plan.md)
+clears.
 
 ## Basic Info
 
