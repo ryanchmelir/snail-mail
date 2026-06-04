@@ -2,6 +2,7 @@ package app
 
 import (
 	"strings"
+	"time"
 
 	"github.com/ryanchmelir/snail-mail/internal/domain"
 	"github.com/ryanchmelir/snail-mail/internal/render"
@@ -32,6 +33,7 @@ func BuildDraftPreview(input DraftInput) DraftPreview {
 		domain.NewAddress(input.Address),
 		body.Body,
 	)
+	letter.CreatedAt = time.Now().UTC()
 
 	var missing []string
 	if letter.FromName == "" {

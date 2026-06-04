@@ -73,8 +73,16 @@ func (c *CheckoutCoordinator) StartCheckout(ctx context.Context, userID domain.U
 
 	existing, err := c.store.GetPaymentIntentByIdempotencyKey(ctx, userID, idempotencyKey)
 	if err == nil {
-		if existing.ArtifactHash != review.Preview.Artifact.ContentHash || existing.AmountCents != review.Quote.Total.Cents {
+		matches, matchErr := checkoutDraftMatchesStoredPayment(ctx, c.store, review, existing)
+		if matchErr != nil {
+			return CheckoutReview{}, matchErr
+		}
+		if !matches || existing.AmountCents != review.Quote.Total.Cents {
 			return CheckoutReview{}, storage.ErrConflict
+		}
+		review, err = sendReviewForStoredPayment(ctx, c.store, review, existing)
+		if err != nil {
+			return CheckoutReview{}, err
 		}
 		if existing.CheckoutURL == "" {
 			checkoutReview, err := c.completeProviderCheckout(ctx, review, existing)
@@ -106,6 +114,7 @@ func (c *CheckoutCoordinator) StartCheckout(ctx context.Context, userID domain.U
 	if err != nil {
 		return CheckoutReview{}, err
 	}
+	review = sendReviewWithRenderedArtifact(review, letter, artifact)
 
 	stored := domain.NewPaymentIntent(userID, letter.ID, artifact.ID, idempotencyKey)
 	stored.Provider = c.provider
@@ -121,6 +130,10 @@ func (c *CheckoutCoordinator) StartCheckout(ctx context.Context, userID domain.U
 		if errors.Is(err, storage.ErrConflict) {
 			existing, getErr := c.store.GetPaymentIntentByIdempotencyKey(ctx, userID, idempotencyKey)
 			if getErr == nil && existing.ArtifactHash == artifact.ContentHash && existing.AmountCents == review.Quote.Total.Cents {
+				review, err = sendReviewForStoredPayment(ctx, c.store, review, existing)
+				if err != nil {
+					return CheckoutReview{}, err
+				}
 				if existing.CheckoutURL == "" {
 					checkoutReview, err := c.completeProviderCheckout(ctx, review, existing)
 					checkoutReview.RecipientAddressValidation = recipientValidation

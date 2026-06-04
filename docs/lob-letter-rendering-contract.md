@@ -45,11 +45,11 @@ Fulfillment submits that artifact as `file=letter.pdf` to `/v1/letters`.
 
 Implementation note: the launch path is deterministic app-generated PDF. The
 renderer now generates a clean carrier page as PDF page 1, starts the
-customer-written letter on PDF page 2, keeps the tiny `stamps.sh` footer on the
-carrier page only, and fulfillment sends `address_placement=top_first_page`
-explicitly. The previous Lob test-mode visual proof record is
-`docs/lob-letter-rendered-proof-2026-06-02.md`; the carrier-page renderer still
-requires a fresh Lob test-mode rendered proof after deployment.
+customer-written letter on PDF page 2, and fulfillment sends
+`address_placement=top_first_page` explicitly. The previous Lob test-mode
+visual proof record is `docs/lob-letter-rendered-proof-2026-06-02.md`; the
+carrier-page renderer still requires a fresh Lob test-mode rendered proof after
+deployment.
 
 Therefore, experimenting in the Lob Dashboard can help us understand Lob's
 preview behavior, but it cannot be accepted as the production launch path unless
@@ -84,10 +84,12 @@ Accepted contract:
 - Page 1 is a clean mailing cover/carrier page.
 - The customer-written letter starts on page 2.
 - Page 1 is not a marketing page and not a brand splash.
-- Page 1 includes a quiet sender line, such as
-  `A letter from {sender name}`, outside Lob's address/window/barcode areas.
-- A tiny `stamps.sh` footer mark may appear on page 1 only.
-- No `stamps.sh` footer mark should appear on customer body pages.
+- Page 1 includes a centered black carrier block outside Lob's
+  address/window/barcode areas: `A letter for {recipient} from {sender}` and
+  `Sent {Month Day, Year} via stamps.sh`.
+- The carrier block preserves user-entered sender and recipient name casing.
+- No corner watermark or footer mark should appear on the carrier page or
+  customer body pages.
 - Customer-facing page count and price are based on written letter pages, not
   carrier/mailpiece pages.
 - A one-page customer letter remains a one-page letter send to the customer,
@@ -154,10 +156,10 @@ Current first-page carrier renderer:
   body text.
 - Page 1 may include only quiet carrier-page content that is safe outside Lob's
   no-ink/window areas.
-- Current carrier-page content is a quiet `A letter from {sender name}` line
-  plus the page-1-only footer mark.
-- Page 1 may include a tiny `stamps.sh` footer mark in an already-proofed safe
-  area.
+- Current carrier-page content is a centered black block:
+  `A letter for {recipient} from {sender}` and
+  `Sent {Month Day, Year} via stamps.sh`.
+- Page 1 should not include a corner watermark or footer mark.
 - Customer body text starts on page 2.
 - The recipient address is not duplicated in our content. Lob receives the
   recipient through the Letter API `to` address and prints the envelope-window
@@ -185,11 +187,11 @@ Typography:
 
 Branding:
 
-- Keep branding extremely small.
-- Current launch branding is a small `stamps.sh` footer mark outside the body
-  flow and outside Lob's first-page address/window/barcode reserve.
-- Accepted next branding is a small `stamps.sh` footer mark on the carrier page
-  only, with no footer mark on customer body pages.
+- Keep branding extremely small and textual.
+- Current launch branding is only the `via stamps.sh` text in the centered
+  carrier block.
+- Do not ship a corner watermark, footer mark, or top-right mark without a new
+  Lob-rendered visual proof and product approval.
 - If a mark is placed in the first-page reserved band, it must not overlap Lob's
   red address/barcode area or the visible envelope-window areas. This requires a
   Lob-rendered proof before acceptance.
@@ -239,7 +241,8 @@ Automated tests:
 - Page 2+ body baselines use normal margins, not the first-page address
   reserve.
 - No body text is emitted inside the first-page address/barcode reserve.
-- The small brand mark is present outside the body flow.
+- The centered carrier block is present outside Lob's address/window/barcode
+  areas.
 - Recipient address is not duplicated in the PDF body.
 - Special characters are escaped without corrupting the PDF.
 - Long unbroken words wrap safely.

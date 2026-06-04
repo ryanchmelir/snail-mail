@@ -4,11 +4,14 @@
 
 ### Changed
 
+- Updated the Lob carrier-page renderer to use a centered black cover block:
+  `A letter for {recipient} from {sender}` plus
+  `Sent {Month Day, Year} via stamps.sh`, preserving user-entered name casing
+  and removing the old corner/footer watermark from the mailpiece.
 - Implemented the Lob basic Letter carrier-page renderer: generated PDF
-  mailpieces now use page 1 as a clean carrier page with a quiet sender line
-  and the tiny `stamps.sh` footer mark, start customer-written content on page
-  2, omit footer marks from body pages, keep recipient/return addresses out of
-  the PDF body, and continue sending `address_placement=top_first_page`.
+  mailpieces now use page 1 as a clean carrier page, start customer-written
+  content on page 2, keep recipient/return address lines out of the PDF body,
+  and continue sending `address_placement=top_first_page`.
 - Split page-count semantics for rendered artifacts. `RenderedArtifact.PageCount`
   is now the Lob/mailpiece PDF page count, while
   `RenderedArtifact.WrittenPageCount` drives customer quote, Stripe Checkout

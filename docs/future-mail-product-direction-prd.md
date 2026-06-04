@@ -38,9 +38,11 @@ For the immediate product polish slice:
 - Start the customer-written letter body on physical/PDF page 2.
 - Do not make page 1 a marketing page.
 - Do not make page 1 primarily a stamps.sh brand page.
-- Include a quiet sender line, such as `A letter from {sender name}`.
-- Keep a small `stamps.sh` footer mark on page 1 only.
-- Do not print the footer mark on customer body pages.
+- Include a centered black carrier block:
+  `A letter for {recipient} from {sender}` and
+  `Sent {Month Day, Year} via stamps.sh`.
+- Preserve user-entered sender and recipient name casing.
+- Do not print a corner watermark or footer mark on carrier or body pages.
 - Customer-facing page count and price are based on customer-written letter
   pages, not carrier/mailpiece pages.
 - A one-page customer letter remains a one-page letter send to the customer,
@@ -50,7 +52,7 @@ For the immediate product polish slice:
 Implementation status:
 
 - The deterministic app-generated PDF now has a carrier page as mailpiece page
-  1, includes a quiet sender line, and starts written content on page 2.
+  1, includes the centered carrier block, and starts written content on page 2.
 - The persisted rendered artifact stores both mailpiece PDF page count and
   customer-written page count.
 - Customer quote, Stripe Checkout description/metadata, `MailOrder.PageCount`,
@@ -361,8 +363,11 @@ Implement the new basic Letter mailpiece contract:
 - Generate a carrier page as physical/PDF page 1.
 - Start customer-written letter body on physical/PDF page 2.
 - Keep the carrier page clean, personal, and non-marketing.
-- Keep a tiny `stamps.sh` footer on page 1 only.
-- Remove `stamps.sh` footer marks from body pages.
+- Include the centered black carrier block:
+  `A letter for {recipient} from {sender}` and
+  `Sent {Month Day, Year} via stamps.sh`.
+- Preserve user-entered sender and recipient name casing.
+- Do not include a corner watermark or footer mark.
 - Keep customer-facing "letter pages" and price based on written body pages,
   not carrier/mailpiece pages.
 - Preserve exact preview: `/pay/{token}/preview` serves the exact PDF submitted
@@ -386,10 +391,10 @@ Suggested carrier-page content:
 - no customer body text;
 - no recipient address duplication from our renderer;
 - no marketing pitch;
-- a quiet sender-oriented line only if it fits safely outside Lob no-ink/window
-  areas, such as `A letter from {sender name}`;
-- tiny `stamps.sh` footer at the bottom right or other already-proofed safe
-  area.
+- a centered black carrier block outside Lob no-ink/window areas:
+  `A letter for {recipient} from {sender}` and
+  `Sent {Month Day, Year} via stamps.sh`;
+- no corner watermark or footer mark.
 
 Required automated tests:
 
@@ -401,7 +406,8 @@ Required automated tests:
 - Body text starts on PDF page 2.
 - Page 2+ body pages use normal margins.
 - Page 1 contains no customer body text.
-- `stamps.sh` footer appears only on page 1.
+- The centered carrier block appears on page 1.
+- No corner watermark or footer mark appears on page 1 or body pages.
 - Recipient address is not duplicated in rendered body content.
 - Long letters paginate with carrier page plus normal body pages.
 - Support/admin output does not leak full addresses or body content while

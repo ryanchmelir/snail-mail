@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ryanchmelir/snail-mail/internal/domain"
 )
@@ -63,6 +64,7 @@ func TestRenderPDFLetterUsesCarrierPageBeforeBody(t *testing.T) {
 		domain.NewAddress("123 Main St\nArlington, VA 22201"),
 		"Hello from the safe body area.",
 	)
+	letter.CreatedAt = time.Date(2026, 6, 3, 15, 4, 5, 0, time.UTC)
 
 	artifact := RenderPDFLetter(letter, PDFOptions{})
 	streams := pdfContentStreams(artifact.Content)
@@ -76,39 +78,38 @@ func TestRenderPDFLetterUsesCarrierPageBeforeBody(t *testing.T) {
 	if len(streams) != 2 {
 		t.Fatalf("content streams = %d, want 2", len(streams))
 	}
-	if got, want := strings.Join(artifact.Pages[0].Lines, "\n"), "A letter from Ada Lovelace"; got != want {
+	if got, want := strings.Join(artifact.Pages[0].Lines, "\n"), "A letter for Grace Hopper from Ada Lovelace\nSent June 3, 2026 via stamps.sh"; got != want {
 		t.Fatalf("carrier page lines = %q, want %q", got, want)
 	}
 	if strings.Contains(streams[0], "Hello from the safe body area.") || strings.Contains(streams[0], "72 540 Td") {
 		t.Fatalf("carrier page contains body content or old first-page body coordinate: %q", streams[0])
 	}
-	if !strings.Contains(streams[0], "A letter from Ada Lovelace") {
-		t.Fatalf("carrier page missing quiet sender line: %q", streams[0])
+	if !strings.Contains(streams[0], "A letter for Grace Hopper from Ada Lovelace") || !strings.Contains(streams[0], "Sent June 3, 2026 via stamps.sh") {
+		t.Fatalf("carrier page missing centered block lines: %q", streams[0])
 	}
 	if !strings.Contains(streams[1], "72 720 Td") || !strings.Contains(streams[1], "Hello from the safe body area.") {
 		t.Fatalf("body page missing normal margin/body text: %q", streams[1])
 	}
 }
 
-func TestRenderPDFLetterIncludesQuietBrandMarkOnCarrierOnly(t *testing.T) {
+func TestRenderPDFLetterOmitsCornerWatermark(t *testing.T) {
 	lines := make([]string, pdfLinesThatFit(pdfPageHeightPoints-pdfMarginPoints)+1)
 	for i := range lines {
 		lines[i] = "line " + strconv.Itoa(i+1)
 	}
-	artifact := RenderPDFLetter(
-		domain.NewLetterDraft("Ada", "Grace", domain.NewAddress("123 Main St\nArlington, VA 22201"), strings.Join(lines, "\n")),
-		PDFOptions{},
-	)
+	letter := domain.NewLetterDraft("Ada", "Grace", domain.NewAddress("123 Main St\nArlington, VA 22201"), strings.Join(lines, "\n"))
+	letter.CreatedAt = time.Date(2026, 6, 3, 15, 4, 5, 0, time.UTC)
+	artifact := RenderPDFLetter(letter, PDFOptions{})
 	content := string(artifact.Content)
 
 	if artifact.PageCount != 3 || artifact.WrittenPageCount != 2 {
 		t.Fatalf("page counts = mailpiece %d written %d, want 3/2", artifact.PageCount, artifact.WrittenPageCount)
 	}
-	if got := strings.Count(content, "("+pdfBrandText+") Tj"); got != 1 {
-		t.Fatalf("brand mark count = %d, want 1", got)
+	if strings.Contains(content, "496 36 Td") {
+		t.Fatalf("carrier page should not include the old bottom-right watermark coordinate")
 	}
-	if !strings.Contains(content, "496 36 Td\n("+pdfBrandText+") Tj") {
-		t.Fatalf("brand mark missing footer coordinate: %q", content)
+	if got := strings.Count(content, "Sent June 3, 2026 via stamps.sh"); got != 1 {
+		t.Fatalf("sent line count = %d, want 1", got)
 	}
 }
 
@@ -124,7 +125,6 @@ func TestRenderPDFLetterDoesNotDuplicateEnvelopeAddressContent(t *testing.T) {
 	bodyPreview := strings.Join(PreviewLines(artifact, 20), "\n")
 	content := string(artifact.Content)
 	for _, leaked := range []string{
-		"Private Recipient",
 		"123 Private Lane",
 		"Arlington",
 		"22201",
@@ -143,7 +143,7 @@ func TestRenderPDFLetterHandlesBlankAndShortBodies(t *testing.T) {
 		domain.NewLetterDraft("Ada", "Grace", domain.NewAddress("123 Main St\nArlington, VA 22201"), " \n\t "),
 		PDFOptions{},
 	)
-	if blank.PageCount != 2 || blank.WrittenPageCount != 1 || len(blank.Pages) != 2 || strings.Join(blank.Pages[0].Lines, "\n") != "A letter from Ada" || len(blank.Pages[1].Lines) != 0 {
+	if blank.PageCount != 2 || blank.WrittenPageCount != 1 || len(blank.Pages) != 2 || strings.Join(blank.Pages[0].Lines, "\n") != "A letter for Grace from Ada" || len(blank.Pages[1].Lines) != 0 {
 		t.Fatalf("blank artifact pages = %#v", blank.Pages)
 	}
 	if !bytes.HasPrefix(blank.Content, []byte("%PDF-1.4\n")) {
@@ -189,7 +189,7 @@ func TestRenderPDFLetterPaginatesLongLettersDeterministically(t *testing.T) {
 	if artifact.PageCount != 3 || artifact.WrittenPageCount != 2 {
 		t.Fatalf("page counts = mailpiece %d written %d, want 3/2", artifact.PageCount, artifact.WrittenPageCount)
 	}
-	if got, want := strings.Join(artifact.Pages[0].Lines, "\n"), "A letter from Ada"; got != want {
+	if got, want := strings.Join(artifact.Pages[0].Lines, "\n"), "A letter for Grace from Ada"; got != want {
 		t.Fatalf("carrier page lines = %q, want %q", got, want)
 	}
 	if len(artifact.Pages[1].Lines) != bodyCapacity {
@@ -207,6 +207,23 @@ func TestRenderPDFLetterPaginatesLongLettersDeterministically(t *testing.T) {
 	}
 	if !strings.Contains(string(artifact.Content), "/Count 3") {
 		t.Fatalf("PDF pages tree does not contain page count 3")
+	}
+}
+
+func TestRenderPDFLetterPreservesCarrierNameCasing(t *testing.T) {
+	letter := domain.NewLetterDraft(
+		"ryan chmelir",
+		"CHARLES Chmelir",
+		domain.NewAddress("123 Main St\nArlington, VA 22201"),
+		"Hello.",
+	)
+	letter.CreatedAt = time.Date(2026, 6, 3, 15, 4, 5, 0, time.UTC)
+
+	artifact := RenderPDFLetter(letter, PDFOptions{})
+	got := strings.Join(artifact.Pages[0].Lines, "\n")
+	want := "A letter for CHARLES Chmelir from ryan chmelir\nSent June 3, 2026 via stamps.sh"
+	if got != want {
+		t.Fatalf("carrier page lines = %q, want %q", got, want)
 	}
 }
 

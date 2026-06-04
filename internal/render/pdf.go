@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/ryanchmelir/snail-mail/internal/domain"
 )
@@ -16,13 +17,12 @@ const (
 	pdfFontSizePoints         = 11
 	pdfLineHeightPoints       = 16
 	pdfDefaultLineWidth       = 70
-	pdfBrandFontSizePoints    = 8
-	pdfBrandXPoints           = 496
-	pdfBrandYPoints           = 36
-	pdfBrandText              = "stamps.sh"
 	pdfCarrierTextFontSize    = 11
-	pdfCarrierTextXPoints     = 72
-	pdfCarrierTextYPoints     = 360
+	pdfCarrierDateFontSize    = 10
+	pdfCarrierTextStartY      = 430
+	pdfCarrierLineGapPoints   = 20
+	pdfCarrierDateGapPoints   = 30
+	pdfCarrierHeadlineWidth   = 52
 )
 
 type PDFOptions struct {
@@ -167,19 +167,7 @@ func buildPDF(pages []Page) []byte {
 func pdfPageStream(page Page) string {
 	var out strings.Builder
 	if page.Number == 1 {
-		fmt.Fprintf(&out, "0.55 g\nBT\n/F1 %d Tf\n%d %d Td\n(%s) Tj\nET\n0 g\n", pdfBrandFontSizePoints, pdfBrandXPoints, pdfBrandYPoints, escapePDFString(pdfBrandText))
-		if len(page.Lines) > 0 {
-			fmt.Fprintf(&out, "0.45 g\nBT\n/F1 %d Tf\n%d %d Td\n", pdfCarrierTextFontSize, pdfCarrierTextXPoints, pdfCarrierTextYPoints)
-			for i, line := range page.Lines {
-				if i > 0 {
-					out.WriteString("T*\n")
-				}
-				out.WriteString("(")
-				out.WriteString(escapePDFString(line))
-				out.WriteString(") Tj\n")
-			}
-			out.WriteString("ET\n0 g\n")
-		}
+		out.WriteString(pdfCarrierPageStream(page.Lines))
 		return out.String()
 	}
 	topY := pdfPageHeightPoints - pdfMarginPoints
@@ -199,12 +187,71 @@ func pdfPageStream(page Page) string {
 	return out.String()
 }
 
+func pdfCarrierPageStream(lines []string) string {
+	if len(lines) == 0 {
+		return ""
+	}
+
+	var out strings.Builder
+	y := pdfCarrierTextStartY
+	for i, line := range lines {
+		if i > 0 {
+			y -= pdfCarrierLineGapPoints
+		}
+		if strings.HasPrefix(line, "Sent ") {
+			y -= pdfCarrierDateGapPoints - pdfCarrierLineGapPoints
+		}
+		fontSize := pdfCarrierTextFontSize
+		if strings.HasPrefix(line, "Sent ") {
+			fontSize = pdfCarrierDateFontSize
+		}
+		x := pdfCenteredTextX(line, fontSize)
+		fmt.Fprintf(&out, "0 g\nBT\n/F1 %d Tf\n%d %d Td\n(%s) Tj\nET\n", fontSize, x, y, escapePDFString(line))
+	}
+	return out.String()
+}
+
+func pdfCenteredTextX(line string, fontSize int) int {
+	// Courier glyphs are fixed-width, roughly 0.6em in Type1 PDF metrics.
+	textWidth := float64(runeLen(line)) * float64(fontSize) * 0.6
+	x := int((float64(pdfPageWidthPoints) - textWidth) / 2)
+	if x < pdfMarginPoints {
+		return pdfMarginPoints
+	}
+	return x
+}
+
 func carrierPageLines(letter domain.Letter) []string {
-	name := strings.TrimSpace(letter.FromName)
-	if name == "" {
+	fromName := strings.TrimSpace(letter.FromName)
+	toName := strings.TrimSpace(letter.ToName)
+	if fromName == "" && toName == "" {
 		return nil
 	}
-	return []string{"A letter from " + name}
+
+	headline := carrierHeadline(fromName, toName)
+	lines := wrapLine(headline, pdfCarrierHeadlineWidth)
+	if sent := carrierSentLine(letter.CreatedAt); sent != "" {
+		lines = append(lines, sent)
+	}
+	return lines
+}
+
+func carrierHeadline(fromName, toName string) string {
+	switch {
+	case toName != "" && fromName != "":
+		return "A letter for " + toName + " from " + fromName
+	case toName != "":
+		return "A letter for " + toName
+	default:
+		return "A letter from " + fromName
+	}
+}
+
+func carrierSentLine(createdAt time.Time) string {
+	if createdAt.IsZero() {
+		return ""
+	}
+	return "Sent " + createdAt.UTC().Format("January 2, 2006") + " via stamps.sh"
 }
 
 func escapePDFString(s string) string {

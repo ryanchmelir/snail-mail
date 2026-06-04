@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ryanchmelir/snail-mail/internal/domain"
 )
@@ -55,12 +56,14 @@ func TestRenderPDFMetadataGolden(t *testing.T) {
 }
 
 func goldenLetter() domain.Letter {
-	return domain.NewLetterDraft(
+	letter := domain.NewLetterDraft(
 		"Ada Lovelace",
 		"Grace Hopper",
 		domain.NewAddress("123 Main St\nArlington, VA 22201"),
 		"Hello from the terminal.\n\nThis line is deliberately long enough to wrap into a second line at thirty six columns.",
 	)
+	letter.CreatedAt = time.Date(2026, 6, 3, 15, 4, 5, 0, time.UTC)
+	return letter
 }
 
 func assertGoldenString(t *testing.T, name, got string) {

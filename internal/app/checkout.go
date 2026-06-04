@@ -141,8 +141,16 @@ func (s *CheckoutService) CreatePaymentIntentForUser(ctx context.Context, userID
 
 	existing, err := s.store.GetPaymentIntentByIdempotencyKey(ctx, userID, idempotencyKey)
 	if err == nil {
-		if existing.ArtifactHash != review.Preview.Artifact.ContentHash || existing.AmountCents != review.Quote.Total.Cents {
+		matches, matchErr := checkoutDraftMatchesStoredPayment(ctx, s.store, review, existing)
+		if matchErr != nil {
+			return CheckoutReview{}, matchErr
+		}
+		if !matches || existing.AmountCents != review.Quote.Total.Cents {
 			return CheckoutReview{}, storage.ErrConflict
+		}
+		review, err = sendReviewForStoredPayment(ctx, s.store, review, existing)
+		if err != nil {
+			return CheckoutReview{}, err
 		}
 		if _, _, err := syncPaymentAttemptForIntent(ctx, s.store, existing, paymentAttemptSyncOptions{}); err != nil {
 			return CheckoutReview{}, err
@@ -169,6 +177,7 @@ func (s *CheckoutService) CreatePaymentIntentForUser(ctx context.Context, userID
 	if err != nil {
 		return CheckoutReview{}, err
 	}
+	review = sendReviewWithRenderedArtifact(review, letter, artifact)
 
 	providerIntent, err := s.payments.CreatePaymentIntent(ctx, PaymentIntentRequest{
 		Amount:         review.Quote.Total,
@@ -199,6 +208,10 @@ func (s *CheckoutService) CreatePaymentIntentForUser(ctx context.Context, userID
 		if errors.Is(err, storage.ErrConflict) {
 			existing, getErr := s.store.GetPaymentIntentByIdempotencyKey(ctx, userID, idempotencyKey)
 			if getErr == nil && existing.ArtifactHash == artifact.ContentHash && existing.AmountCents == review.Quote.Total.Cents {
+				review, err = sendReviewForStoredPayment(ctx, s.store, review, existing)
+				if err != nil {
+					return CheckoutReview{}, err
+				}
 				if _, _, err := syncPaymentAttemptForIntent(ctx, s.store, existing, paymentAttemptSyncOptions{}); err != nil {
 					return CheckoutReview{}, err
 				}
