@@ -26,6 +26,7 @@ first-user recruiting.
 
 - [Terminal Trove submission](terminal-trove-submission.md)
 - [CLI Directory submission](cli-directory-submission.md)
+- [ToolShelf submission](toolshelf-submission.md)
 
 Create one new markdown file per future submission target, and link it here.
 
@@ -63,6 +64,8 @@ Why: Broader developer-tool directory with CLI/tooling categories.
 Timing: After Terminal Trove and CLI Directory are submitted.
 
 Owner action: Draft a dedicated ToolShelf packet before submission.
+
+Prepared packet: [ToolShelf submission](toolshelf-submission.md)
 
 ### 4. trmn
 
