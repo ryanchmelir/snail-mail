@@ -1171,11 +1171,12 @@ func createLobFulfillmentSubmission(t *testing.T, store *memory.Store) domain.Fu
 		t.Fatalf("save letter: %v", err)
 	}
 	pdf := render.RenderPDFLetter(letter, render.PDFOptions{})
-	artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedArtifact(
+	artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedMailpieceArtifact(
 		letter,
 		pdf.Format,
 		pdf.ContentHash,
 		pdf.PageCount,
+		pdf.WrittenPageCount,
 		pdf.Content,
 		render.PreviewLines(pdf, 6),
 	))
@@ -1190,7 +1191,7 @@ func createLobFulfillmentSubmission(t *testing.T, store *memory.Store) domain.Fu
 	intent.Currency = "USD"
 	intent.AmountCents = 299
 	intent.ArtifactHash = artifact.ContentHash
-	intent.PageCount = artifact.PageCount
+	intent.PageCount = artifact.CustomerPageCount()
 	intent, err = store.CreatePaymentIntent(ctx, intent)
 	if err != nil {
 		t.Fatalf("create payment intent: %v", err)

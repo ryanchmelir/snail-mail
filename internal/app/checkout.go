@@ -176,7 +176,7 @@ func (s *CheckoutService) CreatePaymentIntentForUser(ctx context.Context, userID
 		IdempotencyKey: idempotencyKey,
 		ArtifactID:     string(artifact.ID),
 		ArtifactHash:   artifact.ContentHash,
-		PageCount:      artifact.PageCount,
+		PageCount:      review.Quote.PageCount,
 	})
 	if err != nil {
 		return CheckoutReview{}, err
@@ -192,7 +192,7 @@ func (s *CheckoutService) CreatePaymentIntentForUser(ctx context.Context, userID
 	stored.Currency = providerIntent.Amount.Currency
 	stored.AmountCents = providerIntent.Amount.Cents
 	stored.ArtifactHash = artifact.ContentHash
-	stored.PageCount = artifact.PageCount
+	stored.PageCount = review.Quote.PageCount
 
 	stored, err = s.store.CreatePaymentIntent(ctx, stored)
 	if err != nil {

@@ -24,14 +24,15 @@ type TextOptions struct {
 }
 
 type Artifact struct {
-	Format      string
-	ContentHash string
-	PageCount   int
-	CharCount   int
-	WordCount   int
-	ByteCount   int
-	Pages       []Page
-	Content     []byte
+	Format           string
+	ContentHash      string
+	PageCount        int
+	WrittenPageCount int
+	CharCount        int
+	WordCount        int
+	ByteCount        int
+	Pages            []Page
+	Content          []byte
 }
 
 type Page struct {
@@ -48,15 +49,26 @@ func RenderTextLetter(letter domain.Letter, opts TextOptions) Artifact {
 	content := []byte(strings.Join(lines, "\n"))
 
 	return Artifact{
-		Format:      FormatTextPlain,
-		ContentHash: hashBytes(content),
-		PageCount:   len(pages),
-		CharCount:   len([]rune(body)),
-		WordCount:   len(strings.Fields(body)),
-		ByteCount:   len(content),
-		Pages:       pages,
-		Content:     content,
+		Format:           FormatTextPlain,
+		ContentHash:      hashBytes(content),
+		PageCount:        len(pages),
+		WrittenPageCount: len(pages),
+		CharCount:        len([]rune(body)),
+		WordCount:        len(strings.Fields(body)),
+		ByteCount:        len(content),
+		Pages:            pages,
+		Content:          content,
 	}
+}
+
+func CustomerPageCount(artifact Artifact) int {
+	if artifact.WrittenPageCount > 0 {
+		return artifact.WrittenPageCount
+	}
+	if artifact.PageCount > 0 {
+		return artifact.PageCount
+	}
+	return 1
 }
 
 func normalizeTextOptions(opts TextOptions) TextOptions {

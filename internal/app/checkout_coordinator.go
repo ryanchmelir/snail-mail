@@ -114,7 +114,7 @@ func (c *CheckoutCoordinator) StartCheckout(ctx context.Context, userID domain.U
 	stored.Currency = review.Quote.Total.Currency
 	stored.AmountCents = review.Quote.Total.Cents
 	stored.ArtifactHash = artifact.ContentHash
-	stored.PageCount = artifact.PageCount
+	stored.PageCount = review.Quote.PageCount
 
 	stored, err = c.store.CreatePaymentIntent(ctx, stored)
 	if err != nil {
@@ -415,11 +415,12 @@ func (c *CheckoutCoordinator) expireCheckoutLink(ctx context.Context, paymentInt
 
 func retrySendReview(letter domain.Letter, artifact domain.RenderedArtifact, previous domain.PaymentIntent, contactEmail string) SendReview {
 	rendered := letterrender.Artifact{
-		Format:      artifact.Format,
-		ContentHash: artifact.ContentHash,
-		PageCount:   artifact.PageCount,
-		ByteCount:   artifact.ByteCount,
-		Content:     append([]byte(nil), artifact.Content...),
+		Format:           artifact.Format,
+		ContentHash:      artifact.ContentHash,
+		PageCount:        artifact.PageCount,
+		WrittenPageCount: artifact.CustomerPageCount(),
+		ByteCount:        artifact.ByteCount,
+		Content:          append([]byte(nil), artifact.Content...),
 	}
 	return SendReview{
 		Preview: DraftPreview{

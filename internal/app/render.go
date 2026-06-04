@@ -20,11 +20,12 @@ func NewRenderService(store storage.Store) *RenderService {
 
 func (s *RenderService) RenderLetter(ctx context.Context, letter domain.Letter) (domain.RenderedArtifact, error) {
 	pdf := letterrender.RenderPDFLetter(letter, letterrender.PDFOptions{})
-	artifact := domain.NewRenderedArtifact(
+	artifact := domain.NewRenderedMailpieceArtifact(
 		letter,
 		pdf.Format,
 		pdf.ContentHash,
 		pdf.PageCount,
+		pdf.WrittenPageCount,
 		pdf.Content,
 		letterrender.PreviewLines(pdf, storedPreviewLineLimit),
 	)

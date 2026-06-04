@@ -1,9 +1,9 @@
 # Future Mail Product Direction PRD
 
-Status: product direction accepted; immediate carrier-page slice not yet
-implemented.
+Status: product direction accepted; immediate carrier-page slice implemented in
+the application renderer.
 
-Last updated: 2026-06-03
+Last updated: 2026-06-04
 
 This document records the future product direction for stamps.sh mail products
 and the vendor landscape that informed the decision. It is intentionally high
@@ -45,6 +45,17 @@ For the immediate product polish slice:
 - A one-page customer letter remains a one-page letter send to the customer,
   even though the Lob PDF mailpiece contains the carrier page plus the written
   page.
+
+Implementation status:
+
+- The deterministic app-generated PDF now has a carrier page as mailpiece page
+  1 and starts written content on page 2.
+- The persisted rendered artifact stores both mailpiece PDF page count and
+  customer-written page count.
+- Customer quote, Stripe Checkout description/metadata, `MailOrder.PageCount`,
+  and `PaymentIntent.PageCount` use customer-written pages.
+- Fulfillment and `/pay/{token}/preview` remain tied to the exact mailpiece PDF
+  artifact hash and bytes.
 
 Rationale:
 
@@ -418,4 +429,3 @@ Do not change:
 - Public pricing copy unless the customer-visible page-count copy requires a
   small clarification.
 - Future catalog UI. This slice is only the basic Letter mailpiece contract.
-

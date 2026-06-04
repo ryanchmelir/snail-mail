@@ -250,7 +250,7 @@ func (s *CheckoutLinkService) PreviewArtifact(ctx context.Context, token string)
 		artifact.UserID != resolution.Payment.UserID ||
 		artifact.LetterID != resolution.Payment.LetterID ||
 		(resolution.Payment.ArtifactHash != "" && artifact.ContentHash != resolution.Payment.ArtifactHash) ||
-		(resolution.Payment.PageCount > 0 && artifact.PageCount != resolution.Payment.PageCount) {
+		(resolution.Payment.PageCount > 0 && artifact.CustomerPageCount() != resolution.Payment.PageCount) {
 		return CheckoutArtifactPreview{}, storage.ErrNotFound
 	}
 	if artifact.Format != render.FormatPDF || len(artifact.Content) == 0 {

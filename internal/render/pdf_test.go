@@ -51,9 +51,12 @@ func TestRenderPDFLetterCarriesPageMetadata(t *testing.T) {
 	if len(artifact.Pages) != artifact.PageCount {
 		t.Fatalf("pages = %d, page count = %d", len(artifact.Pages), artifact.PageCount)
 	}
+	if artifact.WrittenPageCount < 1 || artifact.WrittenPageCount >= artifact.PageCount {
+		t.Fatalf("written page count = %d, mailpiece page count = %d", artifact.WrittenPageCount, artifact.PageCount)
+	}
 }
 
-func TestRenderPDFLetterReservesFirstPageLobAddressBand(t *testing.T) {
+func TestRenderPDFLetterUsesCarrierPageBeforeBody(t *testing.T) {
 	letter := domain.NewLetterDraft(
 		"Ada Lovelace",
 		"Grace Hopper",
@@ -62,24 +65,30 @@ func TestRenderPDFLetterReservesFirstPageLobAddressBand(t *testing.T) {
 	)
 
 	artifact := RenderPDFLetter(letter, PDFOptions{})
-	content := string(artifact.Content)
+	streams := pdfContentStreams(artifact.Content)
 
 	if reserve := pdfPageHeightPoints - pdfFirstPageBodyTopPoints; reserve < 234 {
 		t.Fatalf("first-page reserve = %d points, want at least 234 points", reserve)
 	}
-	if !strings.Contains(content, "72 540 Td") {
-		t.Fatalf("PDF first-page text origin missing body-safe coordinate: %q", content)
+	if artifact.PageCount != 2 || artifact.WrittenPageCount != 1 {
+		t.Fatalf("page counts = mailpiece %d written %d, want 2/1", artifact.PageCount, artifact.WrittenPageCount)
 	}
-	if strings.Count(content, "72 540 Td") != 1 {
-		t.Fatalf("first-page body-safe coordinate count = %d, want 1", strings.Count(content, "72 540 Td"))
+	if len(streams) != 2 {
+		t.Fatalf("content streams = %d, want 2", len(streams))
 	}
-	if len(artifact.Pages[0].Lines) > pdfLinesThatFit(pdfFirstPageBodyTopPoints) {
-		t.Fatalf("first page lines = %d, exceeds first-page body capacity", len(artifact.Pages[0].Lines))
+	if len(artifact.Pages[0].Lines) != 0 {
+		t.Fatalf("carrier page lines = %#v, want no customer body text", artifact.Pages[0].Lines)
+	}
+	if strings.Contains(streams[0], "Hello from the safe body area.") || strings.Contains(streams[0], "72 540 Td") {
+		t.Fatalf("carrier page contains body content or old first-page body coordinate: %q", streams[0])
+	}
+	if !strings.Contains(streams[1], "72 720 Td") || !strings.Contains(streams[1], "Hello from the safe body area.") {
+		t.Fatalf("body page missing normal margin/body text: %q", streams[1])
 	}
 }
 
-func TestRenderPDFLetterIncludesQuietBrandMarkOutsideBodyFlow(t *testing.T) {
-	lines := make([]string, pdfLinesThatFit(pdfFirstPageBodyTopPoints)+1)
+func TestRenderPDFLetterIncludesQuietBrandMarkOnCarrierOnly(t *testing.T) {
+	lines := make([]string, pdfLinesThatFit(pdfPageHeightPoints-pdfMarginPoints)+1)
 	for i := range lines {
 		lines[i] = "line " + strconv.Itoa(i+1)
 	}
@@ -89,11 +98,11 @@ func TestRenderPDFLetterIncludesQuietBrandMarkOutsideBodyFlow(t *testing.T) {
 	)
 	content := string(artifact.Content)
 
-	if artifact.PageCount != 2 {
-		t.Fatalf("page count = %d, want 2", artifact.PageCount)
+	if artifact.PageCount != 3 || artifact.WrittenPageCount != 2 {
+		t.Fatalf("page counts = mailpiece %d written %d, want 3/2", artifact.PageCount, artifact.WrittenPageCount)
 	}
-	if got := strings.Count(content, "("+pdfBrandText+") Tj"); got != artifact.PageCount {
-		t.Fatalf("brand mark count = %d, want %d", got, artifact.PageCount)
+	if got := strings.Count(content, "("+pdfBrandText+") Tj"); got != 1 {
+		t.Fatalf("brand mark count = %d, want 1", got)
 	}
 	if !strings.Contains(content, "496 36 Td\n("+pdfBrandText+") Tj") {
 		t.Fatalf("brand mark missing footer coordinate: %q", content)
@@ -132,7 +141,7 @@ func TestRenderPDFLetterHandlesBlankAndShortBodies(t *testing.T) {
 		domain.NewLetterDraft("Ada", "Grace", domain.NewAddress("123 Main St\nArlington, VA 22201"), " \n\t "),
 		PDFOptions{},
 	)
-	if blank.PageCount != 1 || len(blank.Pages) != 1 || len(blank.Pages[0].Lines) != 0 {
+	if blank.PageCount != 2 || blank.WrittenPageCount != 1 || len(blank.Pages) != 2 || len(blank.Pages[0].Lines) != 0 || len(blank.Pages[1].Lines) != 0 {
 		t.Fatalf("blank artifact pages = %#v", blank.Pages)
 	}
 	if !bytes.HasPrefix(blank.Content, []byte("%PDF-1.4\n")) {
@@ -143,7 +152,7 @@ func TestRenderPDFLetterHandlesBlankAndShortBodies(t *testing.T) {
 		domain.NewLetterDraft("Ada", "Grace", domain.NewAddress("123 Main St\nArlington, VA 22201"), "Hi."),
 		PDFOptions{},
 	)
-	if short.PageCount != 1 || len(short.Pages[0].Lines) != 1 || short.Pages[0].Lines[0] != "Hi." {
+	if short.PageCount != 2 || short.WrittenPageCount != 1 || len(short.Pages[1].Lines) != 1 || short.Pages[1].Lines[0] != "Hi." {
 		t.Fatalf("short artifact pages = %#v", short.Pages)
 	}
 }
@@ -152,10 +161,10 @@ func TestRenderPDFLetterWrapsLongUnbrokenWords(t *testing.T) {
 	body := strings.Repeat("W", pdfDefaultLineWidth+17)
 	artifact := RenderPDFLetter(domain.NewLetterDraft("Ada", "Grace", domain.NewAddress("123 Main St\nArlington, VA 22201"), body), PDFOptions{})
 
-	if len(artifact.Pages[0].Lines) != 2 {
-		t.Fatalf("lines = %#v, want long word split into two lines", artifact.Pages[0].Lines)
+	if len(artifact.Pages[1].Lines) != 2 {
+		t.Fatalf("lines = %#v, want long word split into two lines", artifact.Pages[1].Lines)
 	}
-	for _, page := range artifact.Pages {
+	for _, page := range artifact.Pages[1:] {
 		for _, line := range page.Lines {
 			if len([]rune(line)) > pdfDefaultLineWidth {
 				t.Fatalf("line %q exceeds PDF default width %d", line, pdfDefaultLineWidth)
@@ -165,7 +174,8 @@ func TestRenderPDFLetterWrapsLongUnbrokenWords(t *testing.T) {
 }
 
 func TestRenderPDFLetterPaginatesLongLettersDeterministically(t *testing.T) {
-	lines := make([]string, pdfLinesThatFit(pdfFirstPageBodyTopPoints)+5)
+	bodyCapacity := pdfLinesThatFit(pdfPageHeightPoints - pdfMarginPoints)
+	lines := make([]string, bodyCapacity+5)
 	for i := range lines {
 		lines[i] = "line " + strconv.Itoa(i+1)
 	}
@@ -174,24 +184,27 @@ func TestRenderPDFLetterPaginatesLongLettersDeterministically(t *testing.T) {
 		PDFOptions{},
 	)
 
-	if artifact.PageCount != 2 {
-		t.Fatalf("page count = %d, want 2", artifact.PageCount)
+	if artifact.PageCount != 3 || artifact.WrittenPageCount != 2 {
+		t.Fatalf("page counts = mailpiece %d written %d, want 3/2", artifact.PageCount, artifact.WrittenPageCount)
 	}
-	if len(artifact.Pages[0].Lines) != pdfLinesThatFit(pdfFirstPageBodyTopPoints) {
-		t.Fatalf("first page line count = %d", len(artifact.Pages[0].Lines))
+	if len(artifact.Pages[0].Lines) != 0 {
+		t.Fatalf("carrier page line count = %d, want 0", len(artifact.Pages[0].Lines))
 	}
-	if len(artifact.Pages[1].Lines) != 5 {
-		t.Fatalf("second page line count = %d, want 5", len(artifact.Pages[1].Lines))
+	if len(artifact.Pages[1].Lines) != bodyCapacity {
+		t.Fatalf("first body page line count = %d, want %d", len(artifact.Pages[1].Lines), bodyCapacity)
+	}
+	if len(artifact.Pages[2].Lines) != 5 {
+		t.Fatalf("second body page line count = %d, want 5", len(artifact.Pages[2].Lines))
 	}
 	content := string(artifact.Content)
-	if strings.Count(content, "72 540 Td") != 1 {
-		t.Fatalf("first-page reserved body origin count = %d, want 1", strings.Count(content, "72 540 Td"))
+	if strings.Contains(content, "72 540 Td") {
+		t.Fatalf("old first-page reserved body origin should not be used")
 	}
-	if !strings.Contains(content, "72 720 Td") {
-		t.Fatalf("second-page body origin missing normal top margin coordinate: %q", content)
+	if got := strings.Count(content, "72 720 Td"); got != 2 {
+		t.Fatalf("normal body origin count = %d, want 2", got)
 	}
-	if !strings.Contains(string(artifact.Content), "/Count 2") {
-		t.Fatalf("PDF pages tree does not contain page count 2")
+	if !strings.Contains(string(artifact.Content), "/Count 3") {
+		t.Fatalf("PDF pages tree does not contain page count 3")
 	}
 }
 
@@ -205,6 +218,28 @@ func TestRenderPDFLetterEscapesSpecialCharacters(t *testing.T) {
 		if !strings.Contains(content, want) {
 			t.Fatalf("PDF content = %q, missing escaped sequence %q", content, want)
 		}
+	}
+}
+
+func pdfContentStreams(content []byte) []string {
+	remaining := string(content)
+	var streams []string
+	for {
+		start := strings.Index(remaining, "stream")
+		if start < 0 {
+			return streams
+		}
+		after := remaining[start+len("stream"):]
+		after = strings.TrimPrefix(after, "\r\n")
+		after = strings.TrimPrefix(after, "\n")
+		end := strings.Index(after, "endstream")
+		if end < 0 {
+			return streams
+		}
+		stream := strings.TrimSuffix(after[:end], "\n")
+		stream = strings.TrimSuffix(stream, "\r")
+		streams = append(streams, stream)
+		remaining = after[end+len("endstream"):]
 	}
 }
 

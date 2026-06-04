@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-06-04
+
+### Changed
+
+- Implemented the Lob basic Letter carrier-page renderer: generated PDF
+  mailpieces now use page 1 as a clean carrier page with only the tiny
+  `stamps.sh` footer mark, start customer-written content on page 2, omit
+  footer marks from body pages, keep recipient/return addresses out of the PDF
+  body, and continue sending `address_placement=top_first_page`.
+- Split page-count semantics for rendered artifacts. `RenderedArtifact.PageCount`
+  is now the Lob/mailpiece PDF page count, while
+  `RenderedArtifact.WrittenPageCount` drives customer quote, Stripe Checkout
+  page description/metadata, `MailOrder.PageCount`, and
+  `PaymentIntent.PageCount`, so a one-page written letter still prices at
+  `$2.99` while Lob receives a two-page mailpiece artifact.
+- Updated fulfillment/admin guardrails and support-safe output to validate the
+  exact mailpiece artifact hash/page count while showing redacted
+  `customer_letter_page_count`, `rendered_artifact_written_page_count`, and
+  `mailpiece_pdf_page_count` evidence for operators.
+
 ## 2026-06-03
 
 ### Added

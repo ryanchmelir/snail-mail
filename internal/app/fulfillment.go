@@ -515,7 +515,7 @@ func (s *FulfillmentService) queuePaidOrderIssues(ctx context.Context, result Fu
 		if result.PaymentIntent.UserID != result.Order.UserID || result.PaymentIntent.LetterID != result.Order.LetterID || result.PaymentIntent.ArtifactID != result.Order.ArtifactID {
 			add("payment_intent_order_mismatch")
 		}
-		if result.PaymentIntent.ArtifactHash != result.Artifact.ContentHash || result.PaymentIntent.PageCount != result.Artifact.PageCount {
+		if result.PaymentIntent.ArtifactHash != result.Artifact.ContentHash || result.PaymentIntent.PageCount != result.Artifact.CustomerPageCount() {
 			add("payment_intent_artifact_mismatch")
 		}
 		if result.PaymentIntent.Currency != result.Order.Currency || result.PaymentIntent.AmountCents != result.Order.AmountCents {
@@ -528,7 +528,7 @@ func (s *FulfillmentService) queuePaidOrderIssues(ctx context.Context, result Fu
 	if result.Order.ArtifactHash == "" || result.Artifact.ContentHash != result.Order.ArtifactHash {
 		add("artifact_hash_mismatch")
 	}
-	if result.Order.PageCount <= 0 || result.Artifact.PageCount != result.Order.PageCount {
+	if result.Order.PageCount <= 0 || result.Artifact.CustomerPageCount() != result.Order.PageCount {
 		add("artifact_page_count_mismatch")
 	}
 	if !renderedArtifactMatchesLetter(result.Letter, result.Artifact) {
@@ -1197,6 +1197,7 @@ func renderedArtifactMatchesLetter(letter domain.Letter, artifact domain.Rendere
 	rendered := render.RenderPDFLetter(letter, render.PDFOptions{})
 	return artifact.ContentHash == rendered.ContentHash &&
 		artifact.PageCount == rendered.PageCount &&
+		artifact.CustomerPageCount() == rendered.WrittenPageCount &&
 		artifact.Format == rendered.Format
 }
 

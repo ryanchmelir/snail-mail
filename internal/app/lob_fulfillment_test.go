@@ -49,6 +49,12 @@ func TestLobFulfillmentProviderSubmitsLetterWithIdempotencyAndAuth(t *testing.T)
 		if got := r.FormValue("metadata[rendered_artifact_id]"); got != "artifact_1" {
 			t.Fatalf("artifact metadata = %q", got)
 		}
+		if got := r.FormValue("metadata[mailpiece_page_count]"); got != "2" {
+			t.Fatalf("mailpiece page count metadata = %q", got)
+		}
+		if got := r.FormValue("metadata[written_page_count]"); got != "1" {
+			t.Fatalf("written page count metadata = %q", got)
+		}
 		files := r.MultipartForm.File["file"]
 		if len(files) != 1 || files[0].Filename != "letter.pdf" {
 			t.Fatalf("file uploads = %#v", files)
@@ -259,7 +265,7 @@ func TestVerifyLobTestSubmissionUsesTestKeyAndSyntheticLetter(t *testing.T) {
 		result.LiveSendsAllowed {
 		t.Fatalf("result = %#v", result)
 	}
-	if result.IdempotencyKey != "lob-test-verify" || result.PageCount != 1 || result.ArtifactHash == "" {
+	if result.IdempotencyKey != "lob-test-verify" || result.PageCount != 2 || result.WrittenPageCount != 1 || result.ArtifactHash == "" {
 		t.Fatalf("result metadata = %#v", result)
 	}
 }
@@ -517,15 +523,16 @@ func lobFulfillmentRequest() FulfillmentRequest {
 		ToName:         letter.ToName,
 		ToAddress:      letter.ToAddress,
 		Artifact: domain.RenderedArtifact{
-			ID:           "artifact_1",
-			LetterID:     letter.ID,
-			UserID:       letter.UserID,
-			Format:       pdf.Format,
-			ContentHash:  pdf.ContentHash,
-			PageCount:    pdf.PageCount,
-			ByteCount:    len(pdf.Content),
-			Content:      pdf.Content,
-			PreviewLines: render.PreviewLines(pdf, 6),
+			ID:               "artifact_1",
+			LetterID:         letter.ID,
+			UserID:           letter.UserID,
+			Format:           pdf.Format,
+			ContentHash:      pdf.ContentHash,
+			PageCount:        pdf.PageCount,
+			WrittenPageCount: pdf.WrittenPageCount,
+			ByteCount:        len(pdf.Content),
+			Content:          pdf.Content,
+			PreviewLines:     render.PreviewLines(pdf, 6),
 		},
 	}
 }

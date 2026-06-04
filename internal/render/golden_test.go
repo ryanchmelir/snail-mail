@@ -11,12 +11,13 @@ import (
 )
 
 type goldenMetadata struct {
-	Format      string `json:"format"`
-	ContentHash string `json:"content_hash"`
-	PageCount   int    `json:"page_count"`
-	CharCount   int    `json:"char_count"`
-	WordCount   int    `json:"word_count"`
-	ByteCount   int    `json:"byte_count"`
+	Format           string `json:"format"`
+	ContentHash      string `json:"content_hash"`
+	PageCount        int    `json:"page_count"`
+	WrittenPageCount int    `json:"written_page_count"`
+	CharCount        int    `json:"char_count"`
+	WordCount        int    `json:"word_count"`
+	ByteCount        int    `json:"byte_count"`
 }
 
 func TestRenderTextLetterGolden(t *testing.T) {
@@ -36,12 +37,13 @@ func TestRenderPreviewGolden(t *testing.T) {
 func TestRenderPDFMetadataGolden(t *testing.T) {
 	artifact := RenderPDFLetter(goldenLetter(), PDFOptions{LineWidth: 36, LinesPerPage: 8})
 	metadata := goldenMetadata{
-		Format:      artifact.Format,
-		ContentHash: artifact.ContentHash,
-		PageCount:   artifact.PageCount,
-		CharCount:   artifact.CharCount,
-		WordCount:   artifact.WordCount,
-		ByteCount:   artifact.ByteCount,
+		Format:           artifact.Format,
+		ContentHash:      artifact.ContentHash,
+		PageCount:        artifact.PageCount,
+		WrittenPageCount: artifact.WrittenPageCount,
+		CharCount:        artifact.CharCount,
+		WordCount:        artifact.WordCount,
+		ByteCount:        artifact.ByteCount,
 	}
 	gotBytes, err := json.MarshalIndent(metadata, "", "  ")
 	if err != nil {

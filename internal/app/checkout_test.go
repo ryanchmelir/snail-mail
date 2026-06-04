@@ -38,6 +38,22 @@ func TestCheckoutServiceCreatesFakePaymentIntentFromRenderedArtifact(t *testing.
 	}
 }
 
+func TestBuildSendReviewPricesWrittenPagesNotMailpiecePages(t *testing.T) {
+	review := BuildSendReview(DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 Main St",
+		Body:     "A one-page customer letter.",
+	}, DefaultPricingPolicy())
+
+	if review.Preview.Artifact.PageCount != 2 || review.Preview.Artifact.WrittenPageCount != 1 {
+		t.Fatalf("artifact page counts = mailpiece %d written %d, want 2/1", review.Preview.Artifact.PageCount, review.Preview.Artifact.WrittenPageCount)
+	}
+	if review.Quote.PageCount != 1 || review.Quote.Total.Cents != 299 {
+		t.Fatalf("quote = %#v, want one written page at $2.99", review.Quote)
+	}
+}
+
 func TestCheckoutServiceRejectsIncompleteDraft(t *testing.T) {
 	service := NewCheckoutService(DefaultPricingPolicy(), NewFakePaymentProvider())
 

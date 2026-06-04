@@ -1519,7 +1519,7 @@ func createPaidOrderFulfillmentFixture(t *testing.T, store storage.Store, paymen
 	order.Currency = base.intent.Currency
 	order.AmountCents = base.intent.AmountCents
 	order.ArtifactHash = base.artifact.ContentHash
-	order.PageCount = base.artifact.PageCount
+	order.PageCount = base.artifact.CustomerPageCount()
 	order.RecipientAddressValidationID = recipientValidation.ID
 	order, err = store.CreateMailOrder(ctx, order)
 	if err != nil {
@@ -1576,11 +1576,12 @@ func createPaidFulfillmentFixtureForUser(t *testing.T, store storage.Store, user
 		t.Fatalf("save letter: %v", err)
 	}
 	pdf := render.RenderPDFLetter(letter, render.PDFOptions{})
-	artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedArtifact(
+	artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedMailpieceArtifact(
 		letter,
 		pdf.Format,
 		pdf.ContentHash,
 		pdf.PageCount,
+		pdf.WrittenPageCount,
 		pdf.Content,
 		render.PreviewLines(pdf, 6),
 	))
@@ -1595,7 +1596,7 @@ func createPaidFulfillmentFixtureForUser(t *testing.T, store storage.Store, user
 	intent.Currency = "USD"
 	intent.AmountCents = 299
 	intent.ArtifactHash = artifact.ContentHash
-	intent.PageCount = artifact.PageCount
+	intent.PageCount = artifact.CustomerPageCount()
 	intent, err = store.CreatePaymentIntent(ctx, intent)
 	if err != nil {
 		t.Fatalf("create payment intent: %v", err)

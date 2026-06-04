@@ -317,8 +317,11 @@ func writePaymentOrderSupportDetail(w io.Writer, candidate paymentOrderSupportCa
 	fmt.Fprintf(w, "%scurrency: %s\n", prefix, emptyDash(candidate.Order.Currency))
 	fmt.Fprintf(w, "%samount_cents: %d\n", prefix, candidate.Order.AmountCents)
 	fmt.Fprintf(w, "%spage_count: %d\n", prefix, candidate.Order.PageCount)
+	fmt.Fprintf(w, "%scustomer_letter_page_count: %d\n", prefix, candidate.Order.PageCount)
 	fmt.Fprintf(w, "%srendered_artifact_id: %s\n", prefix, emptyDash(string(candidate.Artifact.ID)))
 	fmt.Fprintf(w, "%srendered_artifact_format: %s\n", prefix, emptyDash(candidate.Artifact.Format))
+	fmt.Fprintf(w, "%srendered_artifact_written_page_count: %d\n", prefix, candidate.Artifact.CustomerPageCount())
+	fmt.Fprintf(w, "%smailpiece_pdf_page_count: %d\n", prefix, candidate.Artifact.PageCount)
 	fmt.Fprintf(w, "%srendered_artifact_byte_count: %d\n", prefix, candidate.Artifact.ByteCount)
 	fmt.Fprintf(w, "%srendered_artifact_hash_present: %t\n", prefix, strings.TrimSpace(candidate.Artifact.ContentHash) != "")
 	fmt.Fprintf(w, "%sartifact_matches_order: %t\n", prefix, supportArtifactMatchesOrder(candidate))
@@ -363,6 +366,8 @@ func writePaymentOrderSupportCandidateSummary(w io.Writer, candidate paymentOrde
 	fmt.Fprintf(w, "%slatest_attempt_status: %s\n", prefix, emptyDash(string(candidate.Attempt.Status)))
 	fmt.Fprintf(w, "%scheckout_session_state: %s\n", prefix, supportCheckoutSessionState(candidate))
 	fmt.Fprintf(w, "%spage_count: %d\n", prefix, candidate.Order.PageCount)
+	fmt.Fprintf(w, "%scustomer_letter_page_count: %d\n", prefix, candidate.Order.PageCount)
+	fmt.Fprintf(w, "%smailpiece_pdf_page_count: %d\n", prefix, candidate.Artifact.PageCount)
 	fmt.Fprintf(w, "%sprice: %s\n", prefix, app.Money{Currency: candidate.Order.Currency, Cents: candidate.Order.AmountCents}.Display())
 	fmt.Fprintf(w, "%sfulfillment_submission_status: %s\n", prefix, supportFulfillmentState(candidate))
 	writeSupportOutcomeLatest(w, prefix, supportOutcomeRecordsFromEvents(candidate.MailEvents))
@@ -635,7 +640,7 @@ func supportArtifactMatchesOrder(candidate paymentOrderSupportCandidate) bool {
 		candidate.Artifact.UserID == candidate.Order.UserID &&
 		candidate.Artifact.LetterID == candidate.Order.LetterID &&
 		candidate.Artifact.ContentHash == candidate.Order.ArtifactHash &&
-		candidate.Artifact.PageCount == candidate.Order.PageCount
+		candidate.Artifact.CustomerPageCount() == candidate.Order.PageCount
 }
 
 func normalizeSupportMailReference(raw string) (string, error) {

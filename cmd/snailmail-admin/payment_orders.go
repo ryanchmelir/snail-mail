@@ -255,7 +255,7 @@ func paymentOrderPreflightIssues(view paymentOrderDetailView) []string {
 	if view.Order.ArtifactHash == "" || view.Artifact.ContentHash != view.Order.ArtifactHash {
 		issues = append(issues, "artifact_hash_mismatch")
 	}
-	if view.Order.PageCount <= 0 || view.Artifact.PageCount != view.Order.PageCount {
+	if view.Order.PageCount <= 0 || view.Artifact.CustomerPageCount() != view.Order.PageCount {
 		issues = append(issues, "artifact_page_count_mismatch")
 	}
 	if view.Submission.ID == "" {
@@ -292,7 +292,7 @@ func paymentOrderPreflightIssues(view paymentOrderDetailView) []string {
 		if view.PaymentIntent.UserID != view.Order.UserID || view.PaymentIntent.LetterID != view.Order.LetterID || view.PaymentIntent.ArtifactID != view.Order.ArtifactID {
 			issues = append(issues, "payment_intent_order_mismatch")
 		}
-		if view.PaymentIntent.ArtifactHash != view.Artifact.ContentHash || view.PaymentIntent.PageCount != view.Artifact.PageCount {
+		if view.PaymentIntent.ArtifactHash != view.Artifact.ContentHash || view.PaymentIntent.PageCount != view.Artifact.CustomerPageCount() {
 			issues = append(issues, "payment_intent_artifact_mismatch")
 		}
 	}
@@ -420,7 +420,10 @@ func writePaymentOrderDetail(w io.Writer, view paymentOrderDetailView) {
 	fmt.Fprintf(w, "rendered_artifact_id: %s\n", view.Artifact.ID)
 	fmt.Fprintf(w, "rendered_artifact_format: %s\n", emptyDash(view.Artifact.Format))
 	fmt.Fprintf(w, "rendered_artifact_hash: %s\n", emptyDash(view.Artifact.ContentHash))
+	fmt.Fprintf(w, "customer_letter_page_count: %d\n", view.Order.PageCount)
+	fmt.Fprintf(w, "rendered_artifact_written_page_count: %d\n", view.Artifact.CustomerPageCount())
 	fmt.Fprintf(w, "rendered_artifact_page_count: %d\n", view.Artifact.PageCount)
+	fmt.Fprintf(w, "mailpiece_pdf_page_count: %d\n", view.Artifact.PageCount)
 	fmt.Fprintf(w, "rendered_artifact_byte_count: %d\n", view.Artifact.ByteCount)
 	fmt.Fprintf(w, "artifact_matches_order: %t\n", artifactMatchesOrder(view))
 	fmt.Fprintf(w, "artifact_matches_submission: %t\n", artifactMatchesSubmission(view))
@@ -489,7 +492,7 @@ func artifactMatchesOrder(view paymentOrderDetailView) bool {
 		view.Artifact.UserID == view.Order.UserID &&
 		view.Artifact.LetterID == view.Order.LetterID &&
 		view.Artifact.ContentHash == view.Order.ArtifactHash &&
-		view.Artifact.PageCount == view.Order.PageCount
+		view.Artifact.CustomerPageCount() == view.Order.PageCount
 }
 
 func artifactMatchesSubmission(view paymentOrderDetailView) bool {
@@ -505,5 +508,5 @@ func paymentIntentArtifactMatches(view paymentOrderDetailView) bool {
 		view.PaymentIntent.LetterID == view.Order.LetterID &&
 		view.PaymentIntent.ArtifactID == view.Order.ArtifactID &&
 		view.PaymentIntent.ArtifactHash == view.Artifact.ContentHash &&
-		view.PaymentIntent.PageCount == view.Artifact.PageCount
+		view.PaymentIntent.PageCount == view.Artifact.CustomerPageCount()
 }

@@ -30,25 +30,26 @@ type PDFOptions struct {
 func RenderPDFLetter(letter domain.Letter, opts PDFOptions) Artifact {
 	normalized := normalizePDFOptions(opts)
 	lines := bodyLines(letter.Body, normalized.LineWidth)
-	pages := paginatePDFLines(lines, normalized.FirstPageLines, normalized.SubsequentPageLines)
+	bodyPages := paginatePDFLines(lines, normalized.SubsequentPageLines)
+	pages := carrierPDFPages(bodyPages)
 	body := normalizedLetterBody(letter.Body)
 	content := buildPDF(pages)
 
 	return Artifact{
-		Format:      FormatPDF,
-		ContentHash: hashBytes(content),
-		PageCount:   len(pages),
-		CharCount:   len([]rune(body)),
-		WordCount:   len(strings.Fields(body)),
-		ByteCount:   len(content),
-		Pages:       pages,
-		Content:     content,
+		Format:           FormatPDF,
+		ContentHash:      hashBytes(content),
+		PageCount:        len(pages),
+		WrittenPageCount: len(bodyPages),
+		CharCount:        len([]rune(body)),
+		WordCount:        len(strings.Fields(body)),
+		ByteCount:        len(content),
+		Pages:            pages,
+		Content:          content,
 	}
 }
 
 type normalizedPDFOptions struct {
 	LineWidth           int
-	FirstPageLines      int
 	SubsequentPageLines int
 }
 
@@ -57,15 +58,12 @@ func normalizePDFOptions(opts PDFOptions) normalizedPDFOptions {
 	if lineWidth <= 0 {
 		lineWidth = pdfDefaultLineWidth
 	}
-	firstPageLines := pdfLinesThatFit(pdfFirstPageBodyTopPoints)
 	subsequentPageLines := pdfLinesThatFit(pdfPageHeightPoints - pdfMarginPoints)
 	if opts.LinesPerPage > 0 {
-		firstPageLines = opts.LinesPerPage
 		subsequentPageLines = opts.LinesPerPage
 	}
 	return normalizedPDFOptions{
 		LineWidth:           lineWidth,
-		FirstPageLines:      firstPageLines,
 		SubsequentPageLines: subsequentPageLines,
 	}
 }
@@ -77,12 +75,9 @@ func pdfLinesThatFit(topY int) int {
 	return ((topY - pdfMarginPoints) / pdfLineHeightPoints) + 1
 }
 
-func paginatePDFLines(lines []string, firstPageLines, subsequentPageLines int) []Page {
-	if firstPageLines <= 0 {
-		firstPageLines = 1
-	}
-	if subsequentPageLines <= 0 {
-		subsequentPageLines = firstPageLines
+func paginatePDFLines(lines []string, linesPerPage int) []Page {
+	if linesPerPage <= 0 {
+		linesPerPage = 1
 	}
 	if len(lines) == 0 {
 		return []Page{{Number: 1}}
@@ -90,9 +85,8 @@ func paginatePDFLines(lines []string, firstPageLines, subsequentPageLines int) [
 
 	var pages []Page
 	start := 0
-	pageCapacity := firstPageLines
 	for start < len(lines) {
-		end := start + pageCapacity
+		end := start + linesPerPage
 		if end > len(lines) {
 			end = len(lines)
 		}
@@ -103,7 +97,19 @@ func paginatePDFLines(lines []string, firstPageLines, subsequentPageLines int) [
 			Lines:  pageLines,
 		})
 		start = end
-		pageCapacity = subsequentPageLines
+	}
+	return pages
+}
+
+func carrierPDFPages(bodyPages []Page) []Page {
+	if len(bodyPages) == 0 {
+		bodyPages = []Page{{Number: 1}}
+	}
+	pages := make([]Page, 0, len(bodyPages)+1)
+	pages = append(pages, Page{Number: 1})
+	for _, page := range bodyPages {
+		page.Number = len(pages) + 1
+		pages = append(pages, page)
 	}
 	return pages
 }
@@ -157,11 +163,11 @@ func buildPDF(pages []Page) []byte {
 
 func pdfPageStream(page Page) string {
 	var out strings.Builder
-	topY := pdfPageHeightPoints - pdfMarginPoints
 	if page.Number == 1 {
-		topY = pdfFirstPageBodyTopPoints
+		fmt.Fprintf(&out, "0.55 g\nBT\n/F1 %d Tf\n%d %d Td\n(%s) Tj\nET\n0 g\n", pdfBrandFontSizePoints, pdfBrandXPoints, pdfBrandYPoints, escapePDFString(pdfBrandText))
+		return out.String()
 	}
-	fmt.Fprintf(&out, "0.55 g\nBT\n/F1 %d Tf\n%d %d Td\n(%s) Tj\nET\n0 g\n", pdfBrandFontSizePoints, pdfBrandXPoints, pdfBrandYPoints, escapePDFString(pdfBrandText))
+	topY := pdfPageHeightPoints - pdfMarginPoints
 	fmt.Fprintf(&out, "BT\n/F1 %d Tf\n%d TL\n%d %d Td\n", pdfFontSizePoints, pdfLineHeightPoints, pdfMarginPoints, topY)
 	for i, line := range page.Lines {
 		if i > 0 {

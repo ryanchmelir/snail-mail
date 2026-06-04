@@ -4167,8 +4167,8 @@ func TestPreviewScrollsWithinSingleRenderedPage(t *testing.T) {
 		"Hello from the terminal.",
 	}, "\n"))
 
-	if got := m.draftPreview().Artifact.PageCount; got != 1 {
-		t.Fatalf("test draft page count = %d, want 1", got)
+	if artifact := m.draftPreview().Artifact; artifact.PageCount != 2 || artifact.WrittenPageCount != 1 {
+		t.Fatalf("test draft page counts = mailpiece %d written %d, want 2/1", artifact.PageCount, artifact.WrittenPageCount)
 	}
 	if view := m.View(); strings.Contains(view, "Hello from the terminal.") {
 		t.Fatalf("short terminal preview should start clipped before scroll: %q", view)

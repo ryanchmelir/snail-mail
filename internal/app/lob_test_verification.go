@@ -29,6 +29,7 @@ type LobTestSubmissionVerificationResult struct {
 	RawStatusValidated   bool
 	ArtifactHash         string
 	PageCount            int
+	WrittenPageCount     int
 	VerifiedAt           string
 	Message              string
 }
@@ -94,6 +95,7 @@ func VerifyLobTestSubmission(ctx context.Context, provider *LobFulfillmentProvid
 		RawStatusValidated:   true,
 		ArtifactHash:         request.Artifact.ContentHash,
 		PageCount:            request.Artifact.PageCount,
+		WrittenPageCount:     request.Artifact.CustomerPageCount(),
 		VerifiedAt:           verifiedAt.UTC().Format(time.RFC3339),
 		Message:              "Lob test-mode submission returned a known status; no live mail was authorized by this command",
 	}, nil
@@ -126,7 +128,7 @@ func lobTestVerificationRequest(now time.Time) FulfillmentRequest {
 	}
 	pdf := render.RenderPDFLetter(letter, render.PDFOptions{})
 	artifactID := domain.RenderedArtifactID("artifact_lob_verify_" + now.UTC().Format("20060102T150405Z"))
-	artifact := domain.NewRenderedArtifact(letter, pdf.Format, pdf.ContentHash, pdf.PageCount, pdf.Content, render.PreviewLines(pdf, 6))
+	artifact := domain.NewRenderedMailpieceArtifact(letter, pdf.Format, pdf.ContentHash, pdf.PageCount, pdf.WrittenPageCount, pdf.Content, render.PreviewLines(pdf, 6))
 	artifact.ID = artifactID
 	return FulfillmentRequest{
 		LetterID:    letter.ID,

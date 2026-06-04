@@ -1070,9 +1070,9 @@ func (s *Store) CreateRenderedArtifact(ctx context.Context, artifact domain.Rend
 	}
 
 	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO rendered_artifacts (id, letter_id, user_id, format, content_hash, page_count, byte_count, content, preview_lines, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)
-	`, artifact.ID, artifact.LetterID, artifact.UserID, artifact.Format, artifact.ContentHash, artifact.PageCount, artifact.ByteCount, artifact.Content, previewLines, artifact.CreatedAt)
+		INSERT INTO rendered_artifacts (id, letter_id, user_id, format, content_hash, page_count, written_page_count, byte_count, content, preview_lines, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11)
+	`, artifact.ID, artifact.LetterID, artifact.UserID, artifact.Format, artifact.ContentHash, artifact.PageCount, artifact.CustomerPageCount(), artifact.ByteCount, artifact.Content, previewLines, artifact.CreatedAt)
 	if err != nil {
 		if isConstraintError(err) {
 			return domain.RenderedArtifact{}, storage.ErrConflict
@@ -1089,7 +1089,7 @@ func (s *Store) GetRenderedArtifact(ctx context.Context, id domain.RenderedArtif
 	)
 
 	err := s.db.QueryRowContext(ctx, `
-		SELECT id, letter_id, user_id, format, content_hash, page_count, byte_count, content, preview_lines, created_at
+		SELECT id, letter_id, user_id, format, content_hash, page_count, written_page_count, byte_count, content, preview_lines, created_at
 		FROM rendered_artifacts
 		WHERE id = $1
 	`, id).Scan(
@@ -1099,6 +1099,7 @@ func (s *Store) GetRenderedArtifact(ctx context.Context, id domain.RenderedArtif
 		&artifact.Format,
 		&artifact.ContentHash,
 		&artifact.PageCount,
+		&artifact.WrittenPageCount,
 		&artifact.ByteCount,
 		&artifact.Content,
 		&previewJSON,

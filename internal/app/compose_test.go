@@ -22,8 +22,8 @@ func TestBuildDraftPreviewNormalizesInput(t *testing.T) {
 	if preview.Letter.State != domain.StateDraft {
 		t.Fatalf("state = %s, want %s", preview.Letter.State, domain.StateDraft)
 	}
-	if preview.Artifact.PageCount == 0 {
-		t.Fatal("artifact page count should be populated")
+	if preview.Artifact.PageCount != 2 || preview.Artifact.WrittenPageCount != 1 {
+		t.Fatalf("artifact page counts = mailpiece %d written %d, want 2/1", preview.Artifact.PageCount, preview.Artifact.WrittenPageCount)
 	}
 	if preview.Artifact.ContentHash == "" {
 		t.Fatal("artifact content hash should be populated")

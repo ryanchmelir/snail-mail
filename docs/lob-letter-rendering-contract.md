@@ -1,7 +1,7 @@
 # Lob Letter Rendering Contract
 
-Status: current production renderer implemented; next accepted product slice is
-the carrier-page basic Letter contract described below.
+Status: current production renderer implements the carrier-page basic Letter
+contract described below.
 
 This document defines the production mailpiece contract for stamps.sh letters.
 The goal is a reliable, professional, boring-in-the-best-way letter layout that
@@ -44,11 +44,12 @@ letter body. It renders a deterministic PDF artifact in `internal/render` and
 Fulfillment submits that artifact as `file=letter.pdf` to `/v1/letters`.
 
 Implementation note: the launch path is deterministic app-generated PDF. The
-renderer keeps the PDF body to user letter content only, reserves a 3.5-inch
-top band on the first page for Lob's address/window/barcode area, and
-fulfillment sends `address_placement=top_first_page` explicitly. The Lob
-test-mode visual proof record for this implementation is
-`docs/lob-letter-rendered-proof-2026-06-02.md`.
+renderer now generates a clean carrier page as PDF page 1, starts the
+customer-written letter on PDF page 2, keeps the tiny `stamps.sh` footer on the
+carrier page only, and fulfillment sends `address_placement=top_first_page`
+explicitly. The previous Lob test-mode visual proof record is
+`docs/lob-letter-rendered-proof-2026-06-02.md`; the carrier-page renderer still
+requires a fresh Lob test-mode rendered proof after deployment.
 
 Therefore, experimenting in the Lob Dashboard can help us understand Lob's
 preview behavior, but it cannot be accepted as the production launch path unless
@@ -73,11 +74,10 @@ Default launch recommendation: deterministic app-generated PDF. It gives us the
 most control, avoids remote HTML/font asset failures, keeps the approved artifact
 stable, and matches the current fulfillment boundary.
 
-## Accepted Next Contract: Carrier Page
+## Current Contract: Carrier Page
 
-The next basic Letter product slice changes the generated mailpiece shape while
-keeping Lob as the fulfillment provider and keeping
-`address_placement=top_first_page`.
+The basic Letter product generates a carrier-page mailpiece while keeping Lob as
+the fulfillment provider and keeping `address_placement=top_first_page`.
 
 Accepted contract:
 
@@ -146,20 +146,7 @@ Letter format:
   explicitly approved.
 - `address_placement=top_first_page` should be sent explicitly.
 
-Current first-page launch renderer:
-
-- Reserve a full-width top band of at least 3.25" from the top edge.
-- No user letter body, heading, decorative mark, provider metadata, or sensitive
-  content may appear in that reserved band.
-- The reserved band exists because Lob owns the address/window/barcode area.
-- Body text starts below the reserved band, not underneath Lob's address block.
-- The recipient address is not duplicated in our content. Lob receives the
-  recipient through the Letter API `to` address and prints the envelope-window
-  address.
-- The return address is supplied through the Letter API `from` address, not
-  hand-composed in the letter body.
-
-Accepted next first-page carrier renderer:
+Current first-page carrier renderer:
 
 - Page 1 reserves Lob's address/window/barcode areas and contains no customer
   body text.
@@ -168,6 +155,11 @@ Accepted next first-page carrier renderer:
 - Page 1 may include a tiny `stamps.sh` footer mark in an already-proofed safe
   area.
 - Customer body text starts on page 2.
+- The recipient address is not duplicated in our content. Lob receives the
+  recipient through the Letter API `to` address and prints the envelope-window
+  address.
+- The return address is supplied through the Letter API `from` address, not
+  hand-composed in the letter body.
 
 Subsequent pages:
 
@@ -210,7 +202,8 @@ The renderer must accept plain text input and produce a stable PDF artifact:
 - escape PDF text safely;
 - wrap long lines deterministically;
 - paginate deterministically;
-- record page count, byte count, content hash, and preview lines;
+- record mailpiece PDF page count, customer-written page count, byte count,
+  content hash, and preview lines;
 - keep preview and submitted artifact tied to the same bytes;
 - never include checkout URLs, invite codes, provider IDs, internal IDs, or
   hidden operator metadata in the user-visible letter body.
@@ -218,6 +211,19 @@ The renderer must accept plain text input and produce a stable PDF artifact:
 The TUI Preview may show the final selected recipient and return address as
 confirmation UI, but the PDF body sent to Lob must not duplicate the Lob address
 window block.
+
+## Page Count Semantics
+
+The repo deliberately separates two page-count meanings:
+
+- `RenderedArtifact.PageCount` is the Lob/mailpiece PDF page count. It includes
+  the carrier page and is used for artifact/hash and fulfillment validation.
+- `RenderedArtifact.WrittenPageCount` is the customer-written letter page count.
+  It excludes the carrier page and is used for customer quote, Stripe Checkout
+  description/metadata, `MailOrder.PageCount`, and `PaymentIntent.PageCount`.
+- Admin/support output may show both `customer_letter_page_count` and
+  `mailpiece_pdf_page_count`. These counts are safe operational evidence and do
+  not expose addresses, body text, provider IDs, checkout URLs, or secrets.
 
 ## Test Requirements
 

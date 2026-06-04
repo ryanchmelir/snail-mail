@@ -175,11 +175,12 @@ func createBackfillLetterArtifact(t *testing.T, store storage.Store, suffix stri
 		t.Fatalf("save letter: %v", err)
 	}
 	pdf := render.RenderPDFLetter(letter, render.PDFOptions{})
-	artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedArtifact(
+	artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedMailpieceArtifact(
 		letter,
 		pdf.Format,
 		pdf.ContentHash,
 		pdf.PageCount,
+		pdf.WrittenPageCount,
 		pdf.Content,
 		render.PreviewLines(pdf, 6),
 	))
@@ -201,7 +202,7 @@ func createLegacyBackfillPayment(t *testing.T, store storage.Store, userID domai
 	intent.Currency = "USD"
 	intent.AmountCents = 299
 	intent.ArtifactHash = artifact.ContentHash
-	intent.PageCount = artifact.PageCount
+	intent.PageCount = artifact.CustomerPageCount()
 	created, err := store.CreatePaymentIntent(context.Background(), intent)
 	if err != nil {
 		t.Fatalf("create legacy payment %s: %v", idempotencyKey, err)

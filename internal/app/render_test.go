@@ -40,6 +40,9 @@ func TestRenderServiceStoresRenderedArtifact(t *testing.T) {
 	if !bytes.HasPrefix(artifact.Content, []byte("%PDF-1.4\n")) {
 		t.Fatal("artifact content should be PDF bytes")
 	}
+	if artifact.PageCount != 2 || artifact.WrittenPageCount != 1 {
+		t.Fatalf("page counts = mailpiece %d written %d, want 2/1", artifact.PageCount, artifact.WrittenPageCount)
+	}
 	if len(artifact.PreviewLines) == 0 {
 		t.Fatal("artifact preview lines should be stored")
 	}

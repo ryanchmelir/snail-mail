@@ -2893,7 +2893,7 @@ func (m *Model) previewSummaryLines(preview app.DraftPreview, artifact render.Ar
 	lines = append(lines,
 		"",
 		"Letter:",
-		m.kv("Pages", fmt.Sprintf("%d", artifact.PageCount)),
+		m.kv("Pages", fmt.Sprintf("%d", render.CustomerPageCount(artifact))),
 		m.kv("Words", fmt.Sprintf("%d", artifact.WordCount)),
 		m.kv("Price", price),
 		m.kv("Reference", previewMailReference(artifact)),
@@ -2913,7 +2913,7 @@ func (m *Model) previewSummaryLines(preview app.DraftPreview, artifact render.Ar
 		lines = append(lines, validationLines...)
 	}
 	lines = append(lines,
-		m.kv("Pages", fmt.Sprintf("%d", artifact.PageCount)),
+		m.kv("Pages", fmt.Sprintf("%d", render.CustomerPageCount(artifact))),
 		m.kv("Price", price),
 		m.kv("Reference", previewMailReference(artifact)),
 	)
@@ -2940,16 +2940,34 @@ func (m *Model) previewViewportLines(artifact render.Artifact, summaryLineCount 
 }
 
 func (m *Model) previewFullPageLines(artifact render.Artifact) []string {
-	if len(artifact.Pages) == 0 {
+	pages := customerPreviewPages(artifact)
+	if len(pages) == 0 {
 		return nil
 	}
-	pageIndex := clamp(m.previewPage, 0, len(artifact.Pages)-1)
-	page := artifact.Pages[pageIndex]
-	lines := []string{fmt.Sprintf("--- page %d/%d ---", page.Number, artifact.PageCount)}
+	pageIndex := clamp(m.previewPage, 0, len(pages)-1)
+	page := pages[pageIndex]
+	lines := []string{fmt.Sprintf("--- page %d/%d ---", page.Number, len(pages))}
 	for _, line := range page.Lines {
 		lines = append(lines, strings.TrimRight(line, " \t"))
 	}
 	return lines
+}
+
+func customerPreviewPages(artifact render.Artifact) []render.Page {
+	if len(artifact.Pages) == 0 {
+		return nil
+	}
+	writtenPageCount := render.CustomerPageCount(artifact)
+	if writtenPageCount <= 0 || writtenPageCount >= len(artifact.Pages) {
+		return artifact.Pages
+	}
+	source := artifact.Pages[len(artifact.Pages)-writtenPageCount:]
+	pages := make([]render.Page, len(source))
+	for i, page := range source {
+		pages[i] = page
+		pages[i].Number = i + 1
+	}
+	return pages
 }
 
 func (m *Model) previewViewportHeightFor(summaryLineCount int, stacked bool) int {
@@ -2977,11 +2995,12 @@ func (m *Model) previewScrollLabel(artifact render.Artifact, visible int) string
 }
 
 func (m *Model) previewPageLabel(artifact render.Artifact) string {
-	if len(artifact.Pages) == 0 {
+	pages := customerPreviewPages(artifact)
+	if len(pages) == 0 {
 		return "page 1/1"
 	}
-	pageIndex := clamp(m.previewPage, 0, len(artifact.Pages)-1)
-	return fmt.Sprintf("page %d/%d", artifact.Pages[pageIndex].Number, artifact.PageCount)
+	pageIndex := clamp(m.previewPage, 0, len(pages)-1)
+	return fmt.Sprintf("page %d/%d", pages[pageIndex].Number, len(pages))
 }
 
 func (m *Model) draftPreview() app.DraftPreview {
@@ -6531,12 +6550,13 @@ func (m *Model) checkoutIdempotencyKey() string {
 
 func (m *Model) movePreviewPage(delta int) {
 	artifact := m.draftPreview().Artifact
-	if len(artifact.Pages) == 0 {
+	pages := customerPreviewPages(artifact)
+	if len(pages) == 0 {
 		m.previewPage = 0
 		m.previewScroll = 0
 		return
 	}
-	m.previewPage = clamp(m.previewPage+delta, 0, len(artifact.Pages)-1)
+	m.previewPage = clamp(m.previewPage+delta, 0, len(pages)-1)
 	m.previewScroll = 0
 }
 

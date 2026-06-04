@@ -155,6 +155,8 @@ func (p *LobFulfillmentProvider) submitLetterRaw(ctx context.Context, request Fu
 	_ = writer.WriteField("metadata[user_id]", string(request.UserID))
 	_ = writer.WriteField("metadata[rendered_artifact_id]", string(request.Artifact.ID))
 	_ = writer.WriteField("metadata[artifact_hash]", request.Artifact.ContentHash)
+	_ = writer.WriteField("metadata[mailpiece_page_count]", strconv.Itoa(request.Artifact.PageCount))
+	_ = writer.WriteField("metadata[written_page_count]", strconv.Itoa(request.Artifact.CustomerPageCount()))
 	part, err := writer.CreateFormFile("file", "letter.pdf")
 	if err != nil {
 		return lobLetterResponse{}, err

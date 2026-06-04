@@ -688,11 +688,12 @@ func Run(t *testing.T, factory Factory) {
 		}
 
 		pdf := render.RenderPDFLetter(letter, render.PDFOptions{LineWidth: 24, LinesPerPage: 5})
-		artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedArtifact(
+		artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedMailpieceArtifact(
 			letter,
 			pdf.Format,
 			pdf.ContentHash,
 			pdf.PageCount,
+			pdf.WrittenPageCount,
 			pdf.Content,
 			render.PreviewLines(pdf, 6),
 		))
@@ -708,6 +709,9 @@ func Run(t *testing.T, factory Factory) {
 		if artifact.ByteCount != len(pdf.Content) {
 			t.Fatalf("artifact byte count = %d, want %d", artifact.ByteCount, len(pdf.Content))
 		}
+		if artifact.PageCount != pdf.PageCount || artifact.CustomerPageCount() != pdf.WrittenPageCount {
+			t.Fatalf("artifact page counts = mailpiece %d written %d, want %d/%d", artifact.PageCount, artifact.CustomerPageCount(), pdf.PageCount, pdf.WrittenPageCount)
+		}
 
 		got, err := store.GetRenderedArtifact(ctx, artifact.ID)
 		if err != nil {
@@ -715,6 +719,9 @@ func Run(t *testing.T, factory Factory) {
 		}
 		if got.ContentHash != pdf.ContentHash {
 			t.Fatalf("content hash = %q, want %q", got.ContentHash, pdf.ContentHash)
+		}
+		if got.PageCount != pdf.PageCount || got.CustomerPageCount() != pdf.WrittenPageCount {
+			t.Fatalf("stored artifact page counts = mailpiece %d written %d, want %d/%d", got.PageCount, got.CustomerPageCount(), pdf.PageCount, pdf.WrittenPageCount)
 		}
 		if !bytes.Equal(got.Content, pdf.Content) {
 			t.Fatal("stored artifact content does not match rendered PDF")
@@ -733,11 +740,12 @@ func Run(t *testing.T, factory Factory) {
 			t.Fatal("artifact reads should return defensive copies")
 		}
 
-		_, err = store.CreateRenderedArtifact(ctx, domain.NewRenderedArtifact(
+		_, err = store.CreateRenderedArtifact(ctx, domain.NewRenderedMailpieceArtifact(
 			letter,
 			pdf.Format,
 			pdf.ContentHash,
 			pdf.PageCount,
+			pdf.WrittenPageCount,
 			pdf.Content,
 			render.PreviewLines(pdf, 6),
 		))
@@ -763,11 +771,12 @@ func Run(t *testing.T, factory Factory) {
 		}
 
 		pdf := render.RenderPDFLetter(letter, render.PDFOptions{})
-		artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedArtifact(
+		artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedMailpieceArtifact(
 			letter,
 			pdf.Format,
 			pdf.ContentHash,
 			pdf.PageCount,
+			pdf.WrittenPageCount,
 			pdf.Content,
 			render.PreviewLines(pdf, 6),
 		))
@@ -784,7 +793,7 @@ func Run(t *testing.T, factory Factory) {
 		intent.Currency = "USD"
 		intent.AmountCents = 299
 		intent.ArtifactHash = artifact.ContentHash
-		intent.PageCount = artifact.PageCount
+		intent.PageCount = artifact.CustomerPageCount()
 
 		intent, err = store.CreatePaymentIntent(ctx, intent)
 		if err != nil {
@@ -961,7 +970,7 @@ func Run(t *testing.T, factory Factory) {
 		reserved.Currency = "USD"
 		reserved.AmountCents = 299
 		reserved.ArtifactHash = artifact.ContentHash
-		reserved.PageCount = artifact.PageCount
+		reserved.PageCount = artifact.CustomerPageCount()
 		reserved, err = store.CreatePaymentIntent(ctx, reserved)
 		if err != nil {
 			t.Fatalf("create reserved payment intent: %v", err)
@@ -1032,11 +1041,12 @@ func Run(t *testing.T, factory Factory) {
 		}
 
 		pdf := render.RenderPDFLetter(letter, render.PDFOptions{})
-		artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedArtifact(
+		artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedMailpieceArtifact(
 			letter,
 			pdf.Format,
 			pdf.ContentHash,
 			pdf.PageCount,
+			pdf.WrittenPageCount,
 			pdf.Content,
 			render.PreviewLines(pdf, 6),
 		))
@@ -1048,7 +1058,7 @@ func Run(t *testing.T, factory Factory) {
 		order.Currency = "USD"
 		order.AmountCents = 299
 		order.ArtifactHash = artifact.ContentHash
-		order.PageCount = artifact.PageCount
+		order.PageCount = artifact.CustomerPageCount()
 		order.ReceiptEmail = "ada@example.test"
 		order.ReturnName = "Ada"
 		order.ReturnAddress = domain.NewAddress("1 Return Way\nArlington, VA 22201")
@@ -1258,11 +1268,12 @@ func Run(t *testing.T, factory Factory) {
 		}
 
 		pdf := render.RenderPDFLetter(letter, render.PDFOptions{})
-		artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedArtifact(
+		artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedMailpieceArtifact(
 			letter,
 			pdf.Format,
 			pdf.ContentHash,
 			pdf.PageCount,
+			pdf.WrittenPageCount,
 			pdf.Content,
 			render.PreviewLines(pdf, 6),
 		))
@@ -1278,7 +1289,7 @@ func Run(t *testing.T, factory Factory) {
 		intent.Currency = "USD"
 		intent.AmountCents = 299
 		intent.ArtifactHash = artifact.ContentHash
-		intent.PageCount = artifact.PageCount
+		intent.PageCount = artifact.CustomerPageCount()
 		intent, err = store.CreatePaymentIntent(ctx, intent)
 		if err != nil {
 			t.Fatalf("create payment intent: %v", err)
@@ -1550,11 +1561,12 @@ func createStoretestFulfillmentSubmission(t *testing.T, store storage.Store, pro
 		t.Fatalf("save letter: %v", err)
 	}
 	pdf := render.RenderPDFLetter(letter, render.PDFOptions{})
-	artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedArtifact(
+	artifact, err := store.CreateRenderedArtifact(ctx, domain.NewRenderedMailpieceArtifact(
 		letter,
 		pdf.Format,
 		pdf.ContentHash,
 		pdf.PageCount,
+		pdf.WrittenPageCount,
 		pdf.Content,
 		render.PreviewLines(pdf, 6),
 	))
@@ -1569,7 +1581,7 @@ func createStoretestFulfillmentSubmission(t *testing.T, store storage.Store, pro
 	intent.Currency = "USD"
 	intent.AmountCents = 299
 	intent.ArtifactHash = artifact.ContentHash
-	intent.PageCount = artifact.PageCount
+	intent.PageCount = artifact.CustomerPageCount()
 	intent, err = store.CreatePaymentIntent(ctx, intent)
 	if err != nil {
 		t.Fatalf("create payment intent: %v", err)

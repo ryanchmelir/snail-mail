@@ -31,6 +31,9 @@ func TestCheckoutCoordinatorCreatesTokenBeforeProviderSession(t *testing.T) {
 		id:        "cs_test_coordinator",
 		expiresAt: expiresAt,
 		onCreate: func(request PaymentIntentRequest) {
+			if request.PageCount != 1 {
+				t.Fatalf("provider checkout page count = %d, want written page count 1", request.PageCount)
+			}
 			if !strings.HasPrefix(request.SuccessURL, "https://stamps.sh/pay/") || !strings.HasSuffix(request.SuccessURL, "/success") {
 				t.Fatalf("success url = %q", request.SuccessURL)
 			}

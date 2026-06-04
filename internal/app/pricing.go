@@ -45,7 +45,7 @@ func DefaultPricingPolicy() PricingPolicy {
 }
 
 func (p PricingPolicy) QuoteArtifact(artifact render.Artifact) PriceQuote {
-	pageCount := artifact.PageCount
+	pageCount := render.CustomerPageCount(artifact)
 	if pageCount < 1 {
 		pageCount = 1
 	}
