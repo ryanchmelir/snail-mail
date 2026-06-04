@@ -20,6 +20,9 @@ const (
 	pdfBrandXPoints           = 496
 	pdfBrandYPoints           = 36
 	pdfBrandText              = "stamps.sh"
+	pdfCarrierTextFontSize    = 11
+	pdfCarrierTextXPoints     = 72
+	pdfCarrierTextYPoints     = 360
 )
 
 type PDFOptions struct {
@@ -31,7 +34,7 @@ func RenderPDFLetter(letter domain.Letter, opts PDFOptions) Artifact {
 	normalized := normalizePDFOptions(opts)
 	lines := bodyLines(letter.Body, normalized.LineWidth)
 	bodyPages := paginatePDFLines(lines, normalized.SubsequentPageLines)
-	pages := carrierPDFPages(bodyPages)
+	pages := carrierPDFPages(letter, bodyPages)
 	body := normalizedLetterBody(letter.Body)
 	content := buildPDF(pages)
 
@@ -101,12 +104,12 @@ func paginatePDFLines(lines []string, linesPerPage int) []Page {
 	return pages
 }
 
-func carrierPDFPages(bodyPages []Page) []Page {
+func carrierPDFPages(letter domain.Letter, bodyPages []Page) []Page {
 	if len(bodyPages) == 0 {
 		bodyPages = []Page{{Number: 1}}
 	}
 	pages := make([]Page, 0, len(bodyPages)+1)
-	pages = append(pages, Page{Number: 1})
+	pages = append(pages, Page{Number: 1, Lines: carrierPageLines(letter)})
 	for _, page := range bodyPages {
 		page.Number = len(pages) + 1
 		pages = append(pages, page)
@@ -165,6 +168,18 @@ func pdfPageStream(page Page) string {
 	var out strings.Builder
 	if page.Number == 1 {
 		fmt.Fprintf(&out, "0.55 g\nBT\n/F1 %d Tf\n%d %d Td\n(%s) Tj\nET\n0 g\n", pdfBrandFontSizePoints, pdfBrandXPoints, pdfBrandYPoints, escapePDFString(pdfBrandText))
+		if len(page.Lines) > 0 {
+			fmt.Fprintf(&out, "0.45 g\nBT\n/F1 %d Tf\n%d %d Td\n", pdfCarrierTextFontSize, pdfCarrierTextXPoints, pdfCarrierTextYPoints)
+			for i, line := range page.Lines {
+				if i > 0 {
+					out.WriteString("T*\n")
+				}
+				out.WriteString("(")
+				out.WriteString(escapePDFString(line))
+				out.WriteString(") Tj\n")
+			}
+			out.WriteString("ET\n0 g\n")
+		}
 		return out.String()
 	}
 	topY := pdfPageHeightPoints - pdfMarginPoints
@@ -182,6 +197,14 @@ func pdfPageStream(page Page) string {
 	}
 	out.WriteString("ET")
 	return out.String()
+}
+
+func carrierPageLines(letter domain.Letter) []string {
+	name := strings.TrimSpace(letter.FromName)
+	if name == "" {
+		return nil
+	}
+	return []string{"A letter from " + name}
 }
 
 func escapePDFString(s string) string {

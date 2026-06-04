@@ -5,10 +5,10 @@
 ### Changed
 
 - Implemented the Lob basic Letter carrier-page renderer: generated PDF
-  mailpieces now use page 1 as a clean carrier page with only the tiny
-  `stamps.sh` footer mark, start customer-written content on page 2, omit
-  footer marks from body pages, keep recipient/return addresses out of the PDF
-  body, and continue sending `address_placement=top_first_page`.
+  mailpieces now use page 1 as a clean carrier page with a quiet sender line
+  and the tiny `stamps.sh` footer mark, start customer-written content on page
+  2, omit footer marks from body pages, keep recipient/return addresses out of
+  the PDF body, and continue sending `address_placement=top_first_page`.
 - Split page-count semantics for rendered artifacts. `RenderedArtifact.PageCount`
   is now the Lob/mailpiece PDF page count, while
   `RenderedArtifact.WrittenPageCount` drives customer quote, Stripe Checkout

@@ -38,6 +38,7 @@ For the immediate product polish slice:
 - Start the customer-written letter body on physical/PDF page 2.
 - Do not make page 1 a marketing page.
 - Do not make page 1 primarily a stamps.sh brand page.
+- Include a quiet sender line, such as `A letter from {sender name}`.
 - Keep a small `stamps.sh` footer mark on page 1 only.
 - Do not print the footer mark on customer body pages.
 - Customer-facing page count and price are based on customer-written letter
@@ -49,7 +50,7 @@ For the immediate product polish slice:
 Implementation status:
 
 - The deterministic app-generated PDF now has a carrier page as mailpiece page
-  1 and starts written content on page 2.
+  1, includes a quiet sender line, and starts written content on page 2.
 - The persisted rendered artifact stores both mailpiece PDF page count and
   customer-written page count.
 - Customer quote, Stripe Checkout description/metadata, `MailOrder.PageCount`,

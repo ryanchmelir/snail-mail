@@ -76,11 +76,14 @@ func TestRenderPDFLetterUsesCarrierPageBeforeBody(t *testing.T) {
 	if len(streams) != 2 {
 		t.Fatalf("content streams = %d, want 2", len(streams))
 	}
-	if len(artifact.Pages[0].Lines) != 0 {
-		t.Fatalf("carrier page lines = %#v, want no customer body text", artifact.Pages[0].Lines)
+	if got, want := strings.Join(artifact.Pages[0].Lines, "\n"), "A letter from Ada Lovelace"; got != want {
+		t.Fatalf("carrier page lines = %q, want %q", got, want)
 	}
 	if strings.Contains(streams[0], "Hello from the safe body area.") || strings.Contains(streams[0], "72 540 Td") {
 		t.Fatalf("carrier page contains body content or old first-page body coordinate: %q", streams[0])
+	}
+	if !strings.Contains(streams[0], "A letter from Ada Lovelace") {
+		t.Fatalf("carrier page missing quiet sender line: %q", streams[0])
 	}
 	if !strings.Contains(streams[1], "72 720 Td") || !strings.Contains(streams[1], "Hello from the safe body area.") {
 		t.Fatalf("body page missing normal margin/body text: %q", streams[1])
@@ -121,7 +124,6 @@ func TestRenderPDFLetterDoesNotDuplicateEnvelopeAddressContent(t *testing.T) {
 	bodyPreview := strings.Join(PreviewLines(artifact, 20), "\n")
 	content := string(artifact.Content)
 	for _, leaked := range []string{
-		"Private Sender",
 		"Private Recipient",
 		"123 Private Lane",
 		"Arlington",
@@ -141,7 +143,7 @@ func TestRenderPDFLetterHandlesBlankAndShortBodies(t *testing.T) {
 		domain.NewLetterDraft("Ada", "Grace", domain.NewAddress("123 Main St\nArlington, VA 22201"), " \n\t "),
 		PDFOptions{},
 	)
-	if blank.PageCount != 2 || blank.WrittenPageCount != 1 || len(blank.Pages) != 2 || len(blank.Pages[0].Lines) != 0 || len(blank.Pages[1].Lines) != 0 {
+	if blank.PageCount != 2 || blank.WrittenPageCount != 1 || len(blank.Pages) != 2 || strings.Join(blank.Pages[0].Lines, "\n") != "A letter from Ada" || len(blank.Pages[1].Lines) != 0 {
 		t.Fatalf("blank artifact pages = %#v", blank.Pages)
 	}
 	if !bytes.HasPrefix(blank.Content, []byte("%PDF-1.4\n")) {
@@ -187,8 +189,8 @@ func TestRenderPDFLetterPaginatesLongLettersDeterministically(t *testing.T) {
 	if artifact.PageCount != 3 || artifact.WrittenPageCount != 2 {
 		t.Fatalf("page counts = mailpiece %d written %d, want 3/2", artifact.PageCount, artifact.WrittenPageCount)
 	}
-	if len(artifact.Pages[0].Lines) != 0 {
-		t.Fatalf("carrier page line count = %d, want 0", len(artifact.Pages[0].Lines))
+	if got, want := strings.Join(artifact.Pages[0].Lines, "\n"), "A letter from Ada"; got != want {
+		t.Fatalf("carrier page lines = %q, want %q", got, want)
 	}
 	if len(artifact.Pages[1].Lines) != bodyCapacity {
 		t.Fatalf("first body page line count = %d, want %d", len(artifact.Pages[1].Lines), bodyCapacity)

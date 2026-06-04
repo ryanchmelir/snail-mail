@@ -84,6 +84,8 @@ Accepted contract:
 - Page 1 is a clean mailing cover/carrier page.
 - The customer-written letter starts on page 2.
 - Page 1 is not a marketing page and not a brand splash.
+- Page 1 includes a quiet sender line, such as
+  `A letter from {sender name}`, outside Lob's address/window/barcode areas.
 - A tiny `stamps.sh` footer mark may appear on page 1 only.
 - No `stamps.sh` footer mark should appear on customer body pages.
 - Customer-facing page count and price are based on written letter pages, not
@@ -152,6 +154,8 @@ Current first-page carrier renderer:
   body text.
 - Page 1 may include only quiet carrier-page content that is safe outside Lob's
   no-ink/window areas.
+- Current carrier-page content is a quiet `A letter from {sender name}` line
+  plus the page-1-only footer mark.
 - Page 1 may include a tiny `stamps.sh` footer mark in an already-proofed safe
   area.
 - Customer body text starts on page 2.
