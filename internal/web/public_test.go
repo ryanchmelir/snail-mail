@@ -90,6 +90,8 @@ func TestPublicBrandAssets(t *testing.T) {
 		{path: "/icon-192.png", contentType: "image/png", wantPrefix: []byte{0x89, 0x50, 0x4e, 0x47}},
 		{path: "/icon-512.png", contentType: "image/png", wantPrefix: []byte{0x89, 0x50, 0x4e, 0x47}},
 		{path: "/brand/stamps-stripe-icon.png", contentType: "image/png", wantPrefix: []byte{0x89, 0x50, 0x4e, 0x47}},
+		{path: "/brand/terminal-trove-preview.png", contentType: "image/png", wantPrefix: []byte{0x89, 0x50, 0x4e, 0x47}},
+		{path: "/brand/terminal-trove-preview.gif", contentType: "image/gif", wantPrefix: []byte{'G', 'I', 'F', '8'}},
 		{path: "/site.webmanifest", contentType: "application/manifest+json; charset=utf-8", wantBody: `"name": "stamps.sh"`},
 	} {
 		rec := httptest.NewRecorder()

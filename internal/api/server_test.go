@@ -157,6 +157,8 @@ func TestProductionDomainLaunchRouteSmoke(t *testing.T) {
 		{path: "/favicon.ico", contentType: "image/x-icon"},
 		{path: "/favicon.svg", contentType: "image/svg+xml; charset=utf-8"},
 		{path: "/apple-touch-icon.png", contentType: "image/png"},
+		{path: "/brand/terminal-trove-preview.png", contentType: "image/png"},
+		{path: "/brand/terminal-trove-preview.gif", contentType: "image/gif"},
 		{path: "/site.webmanifest", contentType: "application/manifest+json; charset=utf-8"},
 	} {
 		rec := httptest.NewRecorder()

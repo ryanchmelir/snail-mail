@@ -25,6 +25,12 @@ var icon512 []byte
 //go:embed assets/stripe-icon.png
 var stripeIcon []byte
 
+//go:embed assets/terminal-trove-preview.png
+var terminalTrovePreviewPNG []byte
+
+//go:embed assets/terminal-trove-preview.gif
+var terminalTrovePreviewGIF []byte
+
 //go:embed assets/site.webmanifest
 var siteManifest []byte
 
@@ -35,6 +41,8 @@ func (h PublicHandler) registerAssets(mux *http.ServeMux) {
 	mux.HandleFunc("GET /icon-192.png", h.asset("image/png", icon192))
 	mux.HandleFunc("GET /icon-512.png", h.asset("image/png", icon512))
 	mux.HandleFunc("GET /brand/stamps-stripe-icon.png", h.asset("image/png", stripeIcon))
+	mux.HandleFunc("GET /brand/terminal-trove-preview.png", h.asset("image/png", terminalTrovePreviewPNG))
+	mux.HandleFunc("GET /brand/terminal-trove-preview.gif", h.asset("image/gif", terminalTrovePreviewGIF))
 	mux.HandleFunc("GET /site.webmanifest", h.asset("application/manifest+json; charset=utf-8", siteManifest))
 }
 
