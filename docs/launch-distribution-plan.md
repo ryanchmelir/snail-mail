@@ -28,6 +28,7 @@ first-user recruiting.
 - [CLI Directory submission](cli-directory-submission.md)
 - [ToolShelf submission](toolshelf-submission.md)
 - [StackShare submission](stackshare-submission.md)
+- [trmn submission](trmn-submission.md)
 
 Create one new markdown file per future submission target, and link it here.
 
@@ -86,13 +87,15 @@ Prepared packet: [StackShare submission](stackshare-submission.md)
 
 Link: https://trmn.sh/
 
-Why: Terminal-tool discovery audience. Fit appears strong, but submission
-surface should be rechecked before spending time on a draft.
+Why: Strong terminal-tool discovery audience. The submission form is explicitly
+for CLI/TUI-focused tools.
 
 Timing: After the first two niche directory submissions.
 
-Owner action: Recheck current submit/request process, then draft a dedicated
-packet if the fit is still good.
+Owner action: Submit from the prepared trmn packet if the repository is public
+and intentionally shareable.
+
+Prepared packet: [trmn submission](trmn-submission.md)
 
 ### 6. Hacker News Show HN
 
