@@ -1,7 +1,7 @@
 # Lob Letter Rendering Contract
 
-Status: code implementation complete; launch blocker until Lob test-mode visual
-proof and owner-controlled physical proof are accepted.
+Status: current production renderer implemented; next accepted product slice is
+the carrier-page basic Letter contract described below.
 
 This document defines the production mailpiece contract for stamps.sh letters.
 The goal is a reliable, professional, boring-in-the-best-way letter layout that
@@ -73,6 +73,38 @@ Default launch recommendation: deterministic app-generated PDF. It gives us the
 most control, avoids remote HTML/font asset failures, keeps the approved artifact
 stable, and matches the current fulfillment boundary.
 
+## Accepted Next Contract: Carrier Page
+
+The next basic Letter product slice changes the generated mailpiece shape while
+keeping Lob as the fulfillment provider and keeping
+`address_placement=top_first_page`.
+
+Accepted contract:
+
+- Page 1 is a clean mailing cover/carrier page.
+- The customer-written letter starts on page 2.
+- Page 1 is not a marketing page and not a brand splash.
+- A tiny `stamps.sh` footer mark may appear on page 1 only.
+- No `stamps.sh` footer mark should appear on customer body pages.
+- Customer-facing page count and price are based on written letter pages, not
+  carrier/mailpiece pages.
+- A one-page customer letter remains a one-page letter send to the customer,
+  even though the Lob mailpiece PDF contains a carrier page plus the written
+  page.
+
+Rationale:
+
+- Lob standard letters use a double-window envelope and provider/postal marks.
+- Writing body text around the first-page address block makes the opened letter
+  feel mechanical.
+- `insert_blank_page` would add an extra charged provider page that we do not
+  own as product design.
+- Owning page 1 keeps the exact app-generated preview while making the physical
+  letter feel intentional.
+
+The detailed PRD and implementation slice live in
+`docs/future-mail-product-direction-prd.md`.
+
 ## Preview Product Decision
 
 The launch preview source of truth is the generated PDF artifact, not a terminal
@@ -114,7 +146,7 @@ Letter format:
   explicitly approved.
 - `address_placement=top_first_page` should be sent explicitly.
 
-First page:
+Current first-page launch renderer:
 
 - Reserve a full-width top band of at least 3.25" from the top edge.
 - No user letter body, heading, decorative mark, provider metadata, or sensitive
@@ -126,6 +158,16 @@ First page:
   address.
 - The return address is supplied through the Letter API `from` address, not
   hand-composed in the letter body.
+
+Accepted next first-page carrier renderer:
+
+- Page 1 reserves Lob's address/window/barcode areas and contains no customer
+  body text.
+- Page 1 may include only quiet carrier-page content that is safe outside Lob's
+  no-ink/window areas.
+- Page 1 may include a tiny `stamps.sh` footer mark in an already-proofed safe
+  area.
+- Customer body text starts on page 2.
 
 Subsequent pages:
 
@@ -148,8 +190,10 @@ Typography:
 Branding:
 
 - Keep branding extremely small.
-- Launch branding is a small `stamps.sh` footer mark outside the body flow and
-  outside Lob's first-page address/window/barcode reserve.
+- Current launch branding is a small `stamps.sh` footer mark outside the body
+  flow and outside Lob's first-page address/window/barcode reserve.
+- Accepted next branding is a small `stamps.sh` footer mark on the carrier page
+  only, with no footer mark on customer body pages.
 - If a mark is placed in the first-page reserved band, it must not overlap Lob's
   red address/barcode area or the visible envelope-window areas. This requires a
   Lob-rendered proof before acceptance.

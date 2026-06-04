@@ -4,6 +4,12 @@
 
 ### Added
 
+- Added `docs/future-mail-product-direction-prd.md`, recording the accepted
+  future mail catalog direction, vendor landscape, and the immediate Lob
+  carrier-page basic Letter slice: keep `top_first_page`, make page 1 a clean
+  mailing carrier, start the customer-written letter on page 2, preserve
+  customer-facing page count/pricing, and keep `stamps.sh` footer branding on
+  the carrier page only.
 - Added the production browser/Stripe icon asset set under `internal/web/assets`
   plus public routes for `/favicon.ico`, `/favicon.svg`,
   `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png`,
