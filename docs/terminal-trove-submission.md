@@ -121,6 +121,7 @@ Recommended URLs once assets are hosted:
 ```text
 https://stamps.sh/brand/terminal-trove-preview.png
 https://stamps.sh/brand/stamps-public-launch-demo.gif
+https://stamps.sh/brand/stamps-public-launch-demo-light.gif
 ```
 
 Preview direction:
@@ -129,6 +130,7 @@ Preview direction:
 - GIF: 8-12 second loop showing connect, write, review, and payment handoff.
 - Do not include invite tokens, real addresses, checkout tokens, raw order IDs, or personal email addresses.
 - Reproducible source: `internal/web/assets/stamps-public-launch-demo.tape`.
+- Light source: `internal/web/assets/stamps-public-launch-demo-light.tape`.
 
 ## Pre-Submit Check
 

@@ -61,6 +61,7 @@ Optional demo asset if ToolShelf accepts media or a note link:
 
 ```text
 https://stamps.sh/brand/stamps-public-launch-demo.gif
+https://stamps.sh/brand/stamps-public-launch-demo-light.gif
 ```
 
 ## Alternate Category

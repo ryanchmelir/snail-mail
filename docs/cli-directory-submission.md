@@ -80,6 +80,7 @@ If the generated issue or maintainer thread supports media, use the public demo:
 ```text
 https://stamps.sh/brand/stamps-public-launch-demo.gif
 https://stamps.sh/brand/stamps-public-launch-demo.mp4
+https://stamps.sh/brand/stamps-public-launch-demo-light.gif
 ```
 
 Do not attach screenshots or recordings that show invite usernames, checkout

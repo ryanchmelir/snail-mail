@@ -7,11 +7,20 @@ esc=$'\033'
 reset="${esc}[0m"
 bold="${esc}[1m"
 dim="${esc}[2m"
-red="${esc}[38;2;229;72;62m"
-muted="${esc}[38;2;156;148;136m"
-paper="${esc}[38;2;247;242;232m"
-line="${esc}[38;2;75;70;64m"
-ok="${esc}[38;2;141;199;140m"
+
+if [ "${STAMPS_DEMO_MODE:-dark}" = "light" ]; then
+  red="${esc}[38;2;229;72;62m"
+  muted="${esc}[38;2;85;95;90m"
+  paper="${esc}[38;2;23;23;23m"
+  line="${esc}[38;2;210;214;212m"
+  ok="${esc}[38;2;35;122;64m"
+else
+  red="${esc}[38;2;229;72;62m"
+  muted="${esc}[38;2;156;148;136m"
+  paper="${esc}[38;2;247;242;232m"
+  line="${esc}[38;2;75;70;64m"
+  ok="${esc}[38;2;141;199;140m"
+fi
 
 delay=${STAMPS_DEMO_DELAY:-0.72}
 short_delay=${STAMPS_DEMO_SHORT_DELAY:-0.38}

@@ -7,10 +7,10 @@ Require ffmpeg
 
 Set Shell "bash"
 Set FontFamily "Menlo"
-Set FontSize 20
-Set Width 800
-Set Height 600
-Set Padding 24
+Set FontSize 30
+Set Width 1200
+Set Height 900
+Set Padding 36
 Set BorderRadius 0
 Set Framerate 24
 Set TypingSpeed 38ms

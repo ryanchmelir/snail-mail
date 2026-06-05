@@ -90,6 +90,7 @@ asset, use:
 
 ```text
 https://stamps.sh/brand/stamps-public-launch-demo.gif
+https://stamps.sh/brand/stamps-public-launch-demo-light.gif
 ```
 
 Do not use the asset to imply the core product repository is open source.

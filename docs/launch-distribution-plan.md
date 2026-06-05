@@ -22,6 +22,10 @@ Submit to public directories only after all of these are true:
   - `https://stamps.sh/brand/stamps-public-launch-demo.mp4`
   - `https://stamps.sh/brand/stamps-public-launch-demo.webm`
   - `https://stamps.sh/brand/stamps-public-launch-demo.tape`
+  - `https://stamps.sh/brand/stamps-public-launch-demo-light.gif`
+  - `https://stamps.sh/brand/stamps-public-launch-demo-light.mp4`
+  - `https://stamps.sh/brand/stamps-public-launch-demo-light.webm`
+  - `https://stamps.sh/brand/stamps-public-launch-demo-light.tape`
 
 Before that point, use this packet only for draft preparation and private
 first-user recruiting.
@@ -64,6 +68,10 @@ terminal demo:
 - MP4: `internal/web/assets/stamps-public-launch-demo.mp4`
 - WebM: `internal/web/assets/stamps-public-launch-demo.webm`
 - VHS source: `internal/web/assets/stamps-public-launch-demo.tape`
+- Light GIF: `internal/web/assets/stamps-public-launch-demo-light.gif`
+- Light MP4: `internal/web/assets/stamps-public-launch-demo-light.mp4`
+- Light WebM: `internal/web/assets/stamps-public-launch-demo-light.webm`
+- Light VHS source: `internal/web/assets/stamps-public-launch-demo-light.tape`
 
 Public URLs after deploy:
 
@@ -72,11 +80,19 @@ https://stamps.sh/brand/stamps-public-launch-demo.gif
 https://stamps.sh/brand/stamps-public-launch-demo.mp4
 https://stamps.sh/brand/stamps-public-launch-demo.webm
 https://stamps.sh/brand/stamps-public-launch-demo.tape
+https://stamps.sh/brand/stamps-public-launch-demo-light.gif
+https://stamps.sh/brand/stamps-public-launch-demo-light.mp4
+https://stamps.sh/brand/stamps-public-launch-demo-light.webm
+https://stamps.sh/brand/stamps-public-launch-demo-light.tape
 ```
 
 The demo is generated with Charm VHS from the checked-in tape. It uses public
 sample data only: no real names, real addresses, emails, invite tokens, checkout
 tokens, provider IDs, or raw payment links.
+
+Use the dark version when a surface expects terminal-native media. Use the light
+version for white-background cards, posts, and pages where the asset should feel
+more like paper. Both variants are rendered at 1200x900.
 
 ## Target Order
 

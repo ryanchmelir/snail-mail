@@ -96,6 +96,10 @@ func TestPublicBrandAssets(t *testing.T) {
 		{path: "/brand/stamps-public-launch-demo.mp4", contentType: "video/mp4", wantBody: "ftyp"},
 		{path: "/brand/stamps-public-launch-demo.webm", contentType: "video/webm", wantPrefix: []byte{0x1a, 0x45, 0xdf, 0xa3}},
 		{path: "/brand/stamps-public-launch-demo.tape", contentType: "text/plain; charset=utf-8", wantBody: "Output internal/web/assets/stamps-public-launch-demo.gif"},
+		{path: "/brand/stamps-public-launch-demo-light.gif", contentType: "image/gif", wantPrefix: []byte{'G', 'I', 'F', '8'}},
+		{path: "/brand/stamps-public-launch-demo-light.mp4", contentType: "video/mp4", wantBody: "ftyp"},
+		{path: "/brand/stamps-public-launch-demo-light.webm", contentType: "video/webm", wantPrefix: []byte{0x1a, 0x45, 0xdf, 0xa3}},
+		{path: "/brand/stamps-public-launch-demo-light.tape", contentType: "text/plain; charset=utf-8", wantBody: "Output internal/web/assets/stamps-public-launch-demo-light.gif"},
 		{path: "/site.webmanifest", contentType: "application/manifest+json; charset=utf-8", wantBody: `"name": "stamps.sh"`},
 	} {
 		rec := httptest.NewRecorder()

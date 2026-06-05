@@ -43,6 +43,18 @@ var stampsPublicLaunchDemoWebM []byte
 //go:embed assets/stamps-public-launch-demo.tape
 var stampsPublicLaunchDemoTape []byte
 
+//go:embed assets/stamps-public-launch-demo-light.gif
+var stampsPublicLaunchDemoLightGIF []byte
+
+//go:embed assets/stamps-public-launch-demo-light.mp4
+var stampsPublicLaunchDemoLightMP4 []byte
+
+//go:embed assets/stamps-public-launch-demo-light.webm
+var stampsPublicLaunchDemoLightWebM []byte
+
+//go:embed assets/stamps-public-launch-demo-light.tape
+var stampsPublicLaunchDemoLightTape []byte
+
 //go:embed assets/site.webmanifest
 var siteManifest []byte
 
@@ -59,6 +71,10 @@ func (h PublicHandler) registerAssets(mux *http.ServeMux) {
 	mux.HandleFunc("GET /brand/stamps-public-launch-demo.mp4", h.asset("video/mp4", stampsPublicLaunchDemoMP4))
 	mux.HandleFunc("GET /brand/stamps-public-launch-demo.webm", h.asset("video/webm", stampsPublicLaunchDemoWebM))
 	mux.HandleFunc("GET /brand/stamps-public-launch-demo.tape", h.asset("text/plain; charset=utf-8", stampsPublicLaunchDemoTape))
+	mux.HandleFunc("GET /brand/stamps-public-launch-demo-light.gif", h.asset("image/gif", stampsPublicLaunchDemoLightGIF))
+	mux.HandleFunc("GET /brand/stamps-public-launch-demo-light.mp4", h.asset("video/mp4", stampsPublicLaunchDemoLightMP4))
+	mux.HandleFunc("GET /brand/stamps-public-launch-demo-light.webm", h.asset("video/webm", stampsPublicLaunchDemoLightWebM))
+	mux.HandleFunc("GET /brand/stamps-public-launch-demo-light.tape", h.asset("text/plain; charset=utf-8", stampsPublicLaunchDemoLightTape))
 	mux.HandleFunc("GET /site.webmanifest", h.asset("application/manifest+json; charset=utf-8", siteManifest))
 }
 
