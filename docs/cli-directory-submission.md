@@ -73,6 +73,18 @@ submitted honestly as a hosted SSH app:
   available.
 - The core product repository is not open source.
 
+## Optional Media
+
+If the generated issue or maintainer thread supports media, use the public demo:
+
+```text
+https://stamps.sh/brand/stamps-public-launch-demo.gif
+https://stamps.sh/brand/stamps-public-launch-demo.mp4
+```
+
+Do not attach screenshots or recordings that show invite usernames, checkout
+tokens, real addresses, order IDs, raw payment links, or personal data.
+
 ## Pre-Submit Check
 
 - Confirm the generated GitHub issue body uses `ssh stamps.sh` as the command.

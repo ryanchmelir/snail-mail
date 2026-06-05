@@ -57,6 +57,12 @@ Notes:
 stamps.sh is a hosted SSH app for sending real postal letters from the terminal. It gives developers a keyboard-first TUI for writing a one-off letter, validating sender and recipient addresses, previewing the exact PDF, paying through Stripe, and letting the service handle printing, postage, and mailing. No local binary is required: the command is the product.
 ```
 
+Optional demo asset if ToolShelf accepts media or a note link:
+
+```text
+https://stamps.sh/brand/stamps-public-launch-demo.gif
+```
+
 ## Alternate Category
 
 If `CLI Tools & Terminal` is unavailable when submitting, use:

@@ -31,6 +31,18 @@ var terminalTrovePreviewPNG []byte
 //go:embed assets/terminal-trove-preview.gif
 var terminalTrovePreviewGIF []byte
 
+//go:embed assets/stamps-public-launch-demo.gif
+var stampsPublicLaunchDemoGIF []byte
+
+//go:embed assets/stamps-public-launch-demo.mp4
+var stampsPublicLaunchDemoMP4 []byte
+
+//go:embed assets/stamps-public-launch-demo.webm
+var stampsPublicLaunchDemoWebM []byte
+
+//go:embed assets/stamps-public-launch-demo.tape
+var stampsPublicLaunchDemoTape []byte
+
 //go:embed assets/site.webmanifest
 var siteManifest []byte
 
@@ -43,6 +55,10 @@ func (h PublicHandler) registerAssets(mux *http.ServeMux) {
 	mux.HandleFunc("GET /brand/stamps-stripe-icon.png", h.asset("image/png", stripeIcon))
 	mux.HandleFunc("GET /brand/terminal-trove-preview.png", h.asset("image/png", terminalTrovePreviewPNG))
 	mux.HandleFunc("GET /brand/terminal-trove-preview.gif", h.asset("image/gif", terminalTrovePreviewGIF))
+	mux.HandleFunc("GET /brand/stamps-public-launch-demo.gif", h.asset("image/gif", stampsPublicLaunchDemoGIF))
+	mux.HandleFunc("GET /brand/stamps-public-launch-demo.mp4", h.asset("video/mp4", stampsPublicLaunchDemoMP4))
+	mux.HandleFunc("GET /brand/stamps-public-launch-demo.webm", h.asset("video/webm", stampsPublicLaunchDemoWebM))
+	mux.HandleFunc("GET /brand/stamps-public-launch-demo.tape", h.asset("text/plain; charset=utf-8", stampsPublicLaunchDemoTape))
 	mux.HandleFunc("GET /site.webmanifest", h.asset("application/manifest+json; charset=utf-8", siteManifest))
 }
 

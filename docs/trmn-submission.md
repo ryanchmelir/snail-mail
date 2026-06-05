@@ -83,6 +83,17 @@ stamps.sh is hosted over SSH rather than distributed as a local binary. The inst
 
 Also state clearly that the core service is closed source if asked.
 
+## Optional Media
+
+If trmn confirms closed-source hosted SSH apps are eligible and accepts a demo
+asset, use:
+
+```text
+https://stamps.sh/brand/stamps-public-launch-demo.gif
+```
+
+Do not use the asset to imply the core product repository is open source.
+
 ## Pre-Submit Check
 
 - Confirm trmn has not already listed `stamps.sh`.

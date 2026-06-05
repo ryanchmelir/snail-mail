@@ -18,6 +18,10 @@ Submit to public directories only after all of these are true:
 - Public preview assets are live:
   - `https://stamps.sh/brand/terminal-trove-preview.png`
   - `https://stamps.sh/brand/terminal-trove-preview.gif`
+  - `https://stamps.sh/brand/stamps-public-launch-demo.gif`
+  - `https://stamps.sh/brand/stamps-public-launch-demo.mp4`
+  - `https://stamps.sh/brand/stamps-public-launch-demo.webm`
+  - `https://stamps.sh/brand/stamps-public-launch-demo.tape`
 
 Before that point, use this packet only for draft preparation and private
 first-user recruiting.
@@ -50,6 +54,29 @@ Use this rule:
 - [trmn submission](trmn-submission.md)
 
 Create one new markdown file per future submission target, and link it here.
+
+## Public Launch Demo Assets
+
+Use these when a directory, launch post, or social surface accepts an animated
+terminal demo:
+
+- GIF: `internal/web/assets/stamps-public-launch-demo.gif`
+- MP4: `internal/web/assets/stamps-public-launch-demo.mp4`
+- WebM: `internal/web/assets/stamps-public-launch-demo.webm`
+- VHS source: `internal/web/assets/stamps-public-launch-demo.tape`
+
+Public URLs after deploy:
+
+```text
+https://stamps.sh/brand/stamps-public-launch-demo.gif
+https://stamps.sh/brand/stamps-public-launch-demo.mp4
+https://stamps.sh/brand/stamps-public-launch-demo.webm
+https://stamps.sh/brand/stamps-public-launch-demo.tape
+```
+
+The demo is generated with Charm VHS from the checked-in tape. It uses public
+sample data only: no real names, real addresses, emails, invite tokens, checkout
+tokens, provider IDs, or raw payment links.
 
 ## Target Order
 

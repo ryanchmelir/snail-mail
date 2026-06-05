@@ -120,7 +120,7 @@ Recommended URLs once assets are hosted:
 
 ```text
 https://stamps.sh/brand/terminal-trove-preview.png
-https://stamps.sh/brand/terminal-trove-preview.gif
+https://stamps.sh/brand/stamps-public-launch-demo.gif
 ```
 
 Preview direction:
@@ -128,6 +128,7 @@ Preview direction:
 - PNG: clean terminal screenshot of the Write or Review screen.
 - GIF: 8-12 second loop showing connect, write, review, and payment handoff.
 - Do not include invite tokens, real addresses, checkout tokens, raw order IDs, or personal email addresses.
+- Reproducible source: `internal/web/assets/stamps-public-launch-demo.tape`.
 
 ## Pre-Submit Check
 
@@ -135,3 +136,5 @@ Preview direction:
 - Confirm the public SSH command is `ssh stamps.sh`.
 - Confirm the preview PNG URL returns a public `image/png`.
 - Confirm the preview GIF URL returns a public `image/gif` if used.
+- Confirm the GIF is the current VHS-generated launch demo, not an old static
+  preview loop.
