@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+codex_node="$HOME/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node"
+codex_node_modules="$HOME/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules"
+
+if [[ -n "${NODE_BIN:-}" ]]; then
+  node_bin="$NODE_BIN"
+elif [[ -x "$codex_node" ]]; then
+  node_bin="$codex_node"
+else
+  node_bin="$(command -v node)"
+fi
+
+if [[ -d "$codex_node_modules" ]]; then
+  export NODE_PATH="${codex_node_modules}${NODE_PATH:+:${NODE_PATH}}"
+fi
+
+REPO_ROOT="$repo_root" "$node_bin" --input-type=module <<'NODE'
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+let sharp;
+try {
+  sharp = require('sharp');
+} catch (error) {
+  console.error('Unable to load sharp. Run from Codex or set NODE_PATH to a node_modules directory that contains sharp.');
+  throw error;
+}
+
+const repoRoot = process.env.REPO_ROOT;
+const assetsDir = path.join(repoRoot, 'internal/web/assets');
+const svg = await fs.readFile(path.join(assetsDir, 'favicon.svg'));
+
+async function renderPNG(size, filename) {
+  await sharp(svg, { density: 1024 })
+    .resize(size, size, { fit: 'contain' })
+    .png({ compressionLevel: 9, adaptiveFiltering: true })
+    .toFile(path.join(assetsDir, filename));
+}
+
+await renderPNG(180, 'apple-touch-icon.png');
+await renderPNG(192, 'icon-192.png');
+await renderPNG(512, 'icon-512.png');
+await renderPNG(512, 'stripe-icon.png');
+
+const icoSizes = [16, 32, 48];
+const pngs = [];
+for (const size of icoSizes) {
+  const data = await sharp(svg, { density: 1024 })
+    .resize(size, size, { fit: 'contain' })
+    .png({ compressionLevel: 9, adaptiveFiltering: true })
+    .toBuffer();
+  pngs.push({ size, data });
+}
+
+const headerSize = 6 + pngs.length * 16;
+let offset = headerSize;
+const header = Buffer.alloc(headerSize);
+header.writeUInt16LE(0, 0);
+header.writeUInt16LE(1, 2);
+header.writeUInt16LE(pngs.length, 4);
+
+for (let i = 0; i < pngs.length; i++) {
+  const { size, data } = pngs[i];
+  const entry = 6 + i * 16;
+  header[entry] = size;
+  header[entry + 1] = size;
+  header[entry + 2] = 0;
+  header[entry + 3] = 0;
+  header.writeUInt16LE(1, entry + 4);
+  header.writeUInt16LE(32, entry + 6);
+  header.writeUInt32LE(data.length, entry + 8);
+  header.writeUInt32LE(offset, entry + 12);
+  offset += data.length;
+}
+
+await fs.writeFile(path.join(assetsDir, 'favicon.ico'), Buffer.concat([
+  header,
+  ...pngs.map(({ data }) => data),
+]));
+
+console.log('Rendered brand icon assets from internal/web/assets/favicon.svg');
+NODE
