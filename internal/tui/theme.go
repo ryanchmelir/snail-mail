@@ -34,7 +34,6 @@ const (
 	tuiRoleError
 	tuiRoleFieldText
 	tuiRoleFieldPlaceholder
-	tuiRoleFieldCursorLine
 )
 
 type tuiRoleColor struct {
@@ -63,7 +62,6 @@ var tuiPalette = map[tuiRole]tuiRoleColor{
 	tuiRoleError:            {light: "#b42318", dark: "#ff6b5f"},
 	tuiRoleFieldText:        {light: "#111827", dark: "#ffffff"},
 	tuiRoleFieldPlaceholder: {light: "#6b7280", dark: "#8a8a8a"},
-	tuiRoleFieldCursorLine:  {light: "#f4e9e8", dark: "#262626"},
 }
 
 func resolveTUITheme() tuiTheme {

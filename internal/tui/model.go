@@ -356,7 +356,7 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 	addr.Prompt = "> "
 	addr.ShowLineNumbers = false
 	addr.Cursor.Style = r.NewStyle().Foreground(theme.color(tuiRoleAccent))
-	addr.FocusedStyle.CursorLine = r.NewStyle().Background(theme.color(tuiRoleFieldCursorLine))
+	addr.FocusedStyle.CursorLine = r.NewStyle()
 	addr.FocusedStyle.Text = r.NewStyle().Foreground(theme.color(tuiRoleFieldText))
 	addr.FocusedStyle.Placeholder = r.NewStyle().Foreground(theme.color(tuiRoleFieldPlaceholder))
 	addr.BlurredStyle.Placeholder = r.NewStyle().Foreground(theme.color(tuiRoleFieldPlaceholder))
@@ -367,7 +367,7 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 	returnAddr.Prompt = "> "
 	returnAddr.ShowLineNumbers = false
 	returnAddr.Cursor.Style = r.NewStyle().Foreground(theme.color(tuiRoleAccent))
-	returnAddr.FocusedStyle.CursorLine = r.NewStyle().Background(theme.color(tuiRoleFieldCursorLine))
+	returnAddr.FocusedStyle.CursorLine = r.NewStyle()
 	returnAddr.FocusedStyle.Text = r.NewStyle().Foreground(theme.color(tuiRoleFieldText))
 	returnAddr.FocusedStyle.Placeholder = r.NewStyle().Foreground(theme.color(tuiRoleFieldPlaceholder))
 	returnAddr.BlurredStyle.Placeholder = r.NewStyle().Foreground(theme.color(tuiRoleFieldPlaceholder))
@@ -402,7 +402,7 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 	body.Prompt = ""
 	body.ShowLineNumbers = false
 	body.Cursor.Style = r.NewStyle().Foreground(theme.color(tuiRoleAccent))
-	body.FocusedStyle.CursorLine = r.NewStyle().Background(theme.color(tuiRoleFieldCursorLine))
+	body.FocusedStyle.CursorLine = r.NewStyle()
 	body.FocusedStyle.Text = r.NewStyle().Foreground(theme.color(tuiRoleFieldText))
 	body.FocusedStyle.Placeholder = r.NewStyle().Foreground(theme.color(tuiRoleFieldPlaceholder))
 	body.BlurredStyle.Placeholder = r.NewStyle().Foreground(theme.color(tuiRoleFieldPlaceholder))

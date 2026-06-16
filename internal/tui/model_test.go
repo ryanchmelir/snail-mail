@@ -142,6 +142,7 @@ func TestTUIThemeLightRendersReadableSemanticColors(t *testing.T) {
 		trueColorFG(242, 242, 242),
 		trueColorFG(184, 184, 184),
 		trueColorFG(166, 166, 166),
+		trueColorBG(244, 233, 232),
 	} {
 		if strings.Contains(view, forbidden) {
 			t.Fatalf("light theme render leaked dark/near-white color %q in %q", forbidden, view)
@@ -161,6 +162,9 @@ func TestTUIThemeDarkRendersSemanticColors(t *testing.T) {
 		if !strings.Contains(view, want) {
 			t.Fatalf("dark theme render missing semantic color %q in %q", want, view)
 		}
+	}
+	if strings.Contains(view, trueColorBG(38, 38, 38)) {
+		t.Fatalf("dark theme render leaked textarea cursor-line background in %q", view)
 	}
 }
 
@@ -4424,6 +4428,10 @@ func renderThemeProof(t *testing.T, mode tuiThemeMode, darkBackground bool) stri
 
 func trueColorFG(r, g, b int) string {
 	return fmt.Sprintf("\x1b[38;2;%d;%d;%dm", r, g, b)
+}
+
+func trueColorBG(r, g, b int) string {
+	return fmt.Sprintf("\x1b[48;2;%d;%d;%dm", r, g, b)
 }
 
 func focusAccountMenuSection(t *testing.T, m *Model, section accountSection) {
