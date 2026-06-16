@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
 
 	addressvalidation "github.com/ryanchmelir/snail-mail/internal/address"
 	"github.com/ryanchmelir/snail-mail/internal/app"
@@ -119,6 +121,46 @@ func TestTopLevelTabsDoNotCaptureEditingText(t *testing.T) {
 	}
 	if got := m.fromName.Value(); got != "a" {
 		t.Fatalf("from name after typing a = %q, want a", got)
+	}
+}
+
+func TestTUIThemeLightRendersReadableSemanticColors(t *testing.T) {
+	view := renderThemeProof(t, tuiThemeLight, false)
+	for _, want := range []string{
+		trueColorFG(17, 24, 39),    // title/value text
+		trueColorFG(95, 102, 112),  // muted/help text
+		trueColorFG(75, 85, 99),    // labels/inactive nav
+		trueColorFG(183, 52, 44),   // stamps.sh accent
+		trueColorFG(185, 192, 201), // borders/dividers
+	} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("light theme render missing semantic color %q in %q", want, view)
+		}
+	}
+	for _, forbidden := range []string{
+		trueColorFG(255, 255, 255),
+		trueColorFG(242, 242, 242),
+		trueColorFG(184, 184, 184),
+		trueColorFG(166, 166, 166),
+	} {
+		if strings.Contains(view, forbidden) {
+			t.Fatalf("light theme render leaked dark/near-white color %q in %q", forbidden, view)
+		}
+	}
+}
+
+func TestTUIThemeDarkRendersSemanticColors(t *testing.T) {
+	view := renderThemeProof(t, tuiThemeDark, true)
+	for _, want := range []string{
+		trueColorFG(242, 242, 242), // normal text
+		trueColorFG(255, 255, 255), // value/title text
+		trueColorFG(166, 166, 166), // muted/help text
+		trueColorFG(229, 72, 62),   // stamps.sh accent
+		trueColorFG(107, 107, 107), // borders/dividers
+	} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("dark theme render missing semantic color %q in %q", want, view)
+		}
 	}
 }
 
@@ -4326,6 +4368,62 @@ func updateForTest(t *testing.T, m *Model, msg tea.Msg) tea.Cmd {
 		t.Fatalf("update returned model %T, want original model pointer", got)
 	}
 	return cmd
+}
+
+func renderThemeProof(t *testing.T, mode tuiThemeMode, darkBackground bool) string {
+	t.Helper()
+	t.Setenv("SNAILMAIL_TUI_THEME", string(mode))
+	renderer := lipgloss.NewRenderer(&bytes.Buffer{})
+	renderer.SetColorProfile(termenv.TrueColor)
+	renderer.SetHasDarkBackground(darkBackground)
+
+	m := newModel(renderer)
+	m.width = 80
+	m.height = 24
+	fillCompleteDraft(m)
+	m.returnAddressStatus = "Address checked"
+	m.addressStatus = "Address check unavailable; keep editing or retry"
+	m.contactStatus = "Saved Grace Hopper. Address is checked."
+
+	views := []string{m.View()}
+
+	m.step = stepFrom
+	m.senderField = senderFieldName
+	m.focusForStep()
+	views = append(views, m.View())
+
+	m.step = stepTo
+	m.recipientField = recipientFieldAddress
+	m.focusForStep()
+	views = append(views, m.View())
+
+	m.step = stepBody
+	m.focusForStep()
+	views = append(views, m.View())
+
+	m.sendReview = m.buildSendReview()
+	m.step = stepReview
+	m.blurInputs()
+	views = append(views, m.View())
+
+	m.step = stepSent
+	m.paymentStatus = app.PaymentStatusView{State: app.PaymentStatusWaiting}
+	views = append(views, m.View())
+
+	m.step = stepAccount
+	m.accountSection = accountSectionSettings
+	m.accountFocus = accountFocusDashboard
+	views = append(views, m.View())
+
+	m.accountSection = accountSectionRecipients
+	m.accountFocus = accountFocusRecipientDeleteConfirm
+	views = append(views, m.View())
+
+	return strings.Join(views, "\n")
+}
+
+func trueColorFG(r, g, b int) string {
+	return fmt.Sprintf("\x1b[38;2;%d;%d;%dm", r, g, b)
 }
 
 func focusAccountMenuSection(t *testing.T, m *Model, section accountSection) {

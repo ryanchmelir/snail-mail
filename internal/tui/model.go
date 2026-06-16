@@ -112,11 +112,6 @@ const (
 	mailPaidNotQueuedStatus = "paid, not queued yet"
 )
 
-var tuiAccent = lipgloss.AdaptiveColor{
-	Light: "#b7352d",
-	Dark:  "#e5483e",
-}
-
 type launchReadyMsg struct{}
 type paymentStatusTickMsg struct{}
 type clearTerminalSequenceMsg struct{}
@@ -194,7 +189,8 @@ type fulfillmentStatusReader interface {
 }
 
 type Model struct {
-	r *lipgloss.Renderer
+	r     *lipgloss.Renderer
+	theme tuiTheme
 
 	width  int
 	height int
@@ -342,15 +338,16 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 	if r == nil {
 		r = lipgloss.DefaultRenderer()
 	}
+	theme := resolveTUITheme()
 
 	inp := func(ph string) textinput.Model {
 		ti := textinput.New()
 		ti.Placeholder = ph
 		ti.Prompt = "> "
 		ti.Width = 32
-		ti.TextStyle = r.NewStyle().Foreground(lipgloss.Color("15"))
-		ti.PlaceholderStyle = r.NewStyle().Foreground(lipgloss.Color("241"))
-		ti.Cursor.Style = r.NewStyle().Foreground(tuiAccent)
+		ti.TextStyle = r.NewStyle().Foreground(theme.color(tuiRoleFieldText))
+		ti.PlaceholderStyle = r.NewStyle().Foreground(theme.color(tuiRoleFieldPlaceholder))
+		ti.Cursor.Style = r.NewStyle().Foreground(theme.color(tuiRoleAccent))
 		return ti
 	}
 
@@ -358,22 +355,22 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 	addr.Placeholder = "example: 123 Main St\nCity, ST 12345"
 	addr.Prompt = "> "
 	addr.ShowLineNumbers = false
-	addr.Cursor.Style = r.NewStyle().Foreground(tuiAccent)
-	addr.FocusedStyle.CursorLine = r.NewStyle().Background(lipgloss.Color("235"))
-	addr.FocusedStyle.Text = r.NewStyle().Foreground(lipgloss.Color("15"))
-	addr.FocusedStyle.Placeholder = r.NewStyle().Foreground(lipgloss.Color("241"))
-	addr.BlurredStyle.Placeholder = r.NewStyle().Foreground(lipgloss.Color("241"))
+	addr.Cursor.Style = r.NewStyle().Foreground(theme.color(tuiRoleAccent))
+	addr.FocusedStyle.CursorLine = r.NewStyle().Background(theme.color(tuiRoleFieldCursorLine))
+	addr.FocusedStyle.Text = r.NewStyle().Foreground(theme.color(tuiRoleFieldText))
+	addr.FocusedStyle.Placeholder = r.NewStyle().Foreground(theme.color(tuiRoleFieldPlaceholder))
+	addr.BlurredStyle.Placeholder = r.NewStyle().Foreground(theme.color(tuiRoleFieldPlaceholder))
 	addr.KeyMap.InsertNewline.SetEnabled(true)
 
 	returnAddr := textarea.New()
 	returnAddr.Placeholder = "example: 1 Return Way\nCity, ST 12345"
 	returnAddr.Prompt = "> "
 	returnAddr.ShowLineNumbers = false
-	returnAddr.Cursor.Style = r.NewStyle().Foreground(tuiAccent)
-	returnAddr.FocusedStyle.CursorLine = r.NewStyle().Background(lipgloss.Color("235"))
-	returnAddr.FocusedStyle.Text = r.NewStyle().Foreground(lipgloss.Color("15"))
-	returnAddr.FocusedStyle.Placeholder = r.NewStyle().Foreground(lipgloss.Color("241"))
-	returnAddr.BlurredStyle.Placeholder = r.NewStyle().Foreground(lipgloss.Color("241"))
+	returnAddr.Cursor.Style = r.NewStyle().Foreground(theme.color(tuiRoleAccent))
+	returnAddr.FocusedStyle.CursorLine = r.NewStyle().Background(theme.color(tuiRoleFieldCursorLine))
+	returnAddr.FocusedStyle.Text = r.NewStyle().Foreground(theme.color(tuiRoleFieldText))
+	returnAddr.FocusedStyle.Placeholder = r.NewStyle().Foreground(theme.color(tuiRoleFieldPlaceholder))
+	returnAddr.BlurredStyle.Placeholder = r.NewStyle().Foreground(theme.color(tuiRoleFieldPlaceholder))
 	returnAddr.KeyMap.InsertNewline.SetEnabled(true)
 
 	returnStreet1 := inp("1 Return Way")
@@ -404,15 +401,16 @@ func newModel(r *lipgloss.Renderer, opts ...Option) *Model {
 	body.Placeholder = "start typing your letter"
 	body.Prompt = ""
 	body.ShowLineNumbers = false
-	body.Cursor.Style = r.NewStyle().Foreground(tuiAccent)
-	body.FocusedStyle.CursorLine = r.NewStyle().Background(lipgloss.Color("235"))
-	body.FocusedStyle.Text = r.NewStyle().Foreground(lipgloss.Color("15"))
-	body.FocusedStyle.Placeholder = r.NewStyle().Foreground(lipgloss.Color("241"))
-	body.BlurredStyle.Placeholder = r.NewStyle().Foreground(lipgloss.Color("241"))
+	body.Cursor.Style = r.NewStyle().Foreground(theme.color(tuiRoleAccent))
+	body.FocusedStyle.CursorLine = r.NewStyle().Background(theme.color(tuiRoleFieldCursorLine))
+	body.FocusedStyle.Text = r.NewStyle().Foreground(theme.color(tuiRoleFieldText))
+	body.FocusedStyle.Placeholder = r.NewStyle().Foreground(theme.color(tuiRoleFieldPlaceholder))
+	body.BlurredStyle.Placeholder = r.NewStyle().Foreground(theme.color(tuiRoleFieldPlaceholder))
 	body.KeyMap.InsertNewline.SetEnabled(true)
 
 	m := &Model{
 		r:                  r,
+		theme:              theme,
 		step:               stepWelcome,
 		returnStep:         stepWelcome,
 		fromName:           inp("Ada Lovelace"),
@@ -680,6 +678,62 @@ func (m *Model) viewBody() string {
 	default:
 		return ""
 	}
+}
+
+func (m *Model) color(role tuiRole) lipgloss.TerminalColor {
+	return m.theme.color(role)
+}
+
+func (m *Model) roleStyle(role tuiRole) lipgloss.Style {
+	return m.r.NewStyle().Foreground(m.color(role))
+}
+
+func (m *Model) text(value string) string {
+	return m.roleStyle(tuiRoleNormal).Render(value)
+}
+
+func (m *Model) value(value string) string {
+	return m.roleStyle(tuiRoleValue).Render(value)
+}
+
+func (m *Model) label(value string) string {
+	return m.roleStyle(tuiRoleLabel).Render(value)
+}
+
+func (m *Model) muted(value string) string {
+	return m.roleStyle(tuiRoleMuted).Render(value)
+}
+
+func (m *Model) disabled(value string) string {
+	return m.roleStyle(tuiRoleDisabled).Render(value)
+}
+
+func (m *Model) divider(value string) string {
+	return m.roleStyle(tuiRoleBorder).Render(value)
+}
+
+func (m *Model) title(value string) string {
+	return m.roleStyle(tuiRoleSectionTitle).Bold(true).Render(value)
+}
+
+func (m *Model) shortcut(value string) string {
+	return m.roleStyle(tuiRoleShortcut).Bold(true).Render(value)
+}
+
+func (m *Model) accent(value string) string {
+	return m.roleStyle(tuiRoleAccent).Bold(true).Render(value)
+}
+
+func (m *Model) success(value string) string {
+	return m.roleStyle(tuiRoleSuccess).Render(value)
+}
+
+func (m *Model) warning(value string) string {
+	return m.roleStyle(tuiRoleWarning).Render(value)
+}
+
+func (m *Model) errorText(value string) string {
+	return m.roleStyle(tuiRoleError).Render(value)
 }
 
 func (m *Model) statusText() string {
@@ -2573,11 +2627,11 @@ func (m *Model) welcomeView() string {
 	return m.joinPanels(
 		m.panel("start", lipgloss.JoinVertical(
 			lipgloss.Left,
-			m.r.NewStyle().Bold(true).Render(lead),
-			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(sub),
+			m.title(lead),
+			m.muted(sub),
 			"",
 			m.kv("draft", draft),
-			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(price),
+			m.muted(price),
 		)),
 		m.panel("sender", lipgloss.JoinVertical(
 			lipgloss.Left,
@@ -2591,8 +2645,8 @@ func (m *Model) welcomeView() string {
 func (m *Model) splashView() string {
 	return lipgloss.JoinVertical(
 		lipgloss.Center,
-		m.r.NewStyle().Bold(true).Render("stamps.sh"),
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("real mail, sent like code"),
+		m.title("stamps.sh"),
+		m.muted("real mail, sent like code"),
 	)
 }
 
@@ -2634,9 +2688,9 @@ func (m *Model) centerInTerminal(content string) string {
 func (m *Model) senderView() string {
 	if m.senderProfileNeedsAttention() {
 		lines := []string{
-			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Sender profile: saved sender; US return address."),
+			m.muted("Sender profile: saved sender; US return address."),
 			m.compactInputView("name", m.fromName.View(), m.senderField == senderFieldName),
-			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("return address"),
+			m.muted("return address"),
 		}
 		lines = append(lines, m.senderReturnAddressFormLines()...)
 		lines = append(lines,
@@ -2660,15 +2714,15 @@ func (m *Model) senderView() string {
 
 func (m *Model) senderProfilePanel() string {
 	lines := []string{
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("One saved sender profile for outgoing mail."),
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Save stores defaults; check verifies return address."),
+		m.muted("One saved sender profile for outgoing mail."),
+		m.muted("Save stores defaults; check verifies return address."),
 		"",
 		m.kv("sender", m.valueOr(m.fromName.Value(), m.senderProfileNameSummary())),
 		m.kv("contact email", m.senderProfileReceiptSummary()),
 	}
 	lines = append(lines,
 		m.kv("return address", m.returnAddressSummary()),
-		m.kv("address check", m.returnAddressValidationSummary()),
+		m.statusKV("address check", m.returnAddressValidationSummary()),
 	)
 	return m.panel("sender profile", lipgloss.JoinVertical(lipgloss.Left, lines...))
 }
@@ -2677,7 +2731,7 @@ func (m *Model) recipientView() string {
 	lines := []string{
 		m.compactInputView("name", m.toName.View(), m.recipientField == recipientFieldName && m.step != stepAddress),
 		"",
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("mailing address"),
+		m.muted("mailing address"),
 	}
 	lines = append(lines, m.recipientAddressFormLines()...)
 	if m.addressStatus != "" || m.recipientValidationMatchesCurrent() {
@@ -2710,12 +2764,12 @@ func (m *Model) savedContactListText() string {
 	if len(m.accountContacts) > 0 {
 		if m.recipientField == recipientFieldSaved {
 			lines = append(lines,
-				m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("enter use recipient"),
-				m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("up/down choose"),
-				m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("left returns to form"),
+				m.muted("enter use recipient"),
+				m.muted("up/down choose"),
+				m.muted("left returns to form"),
 			)
 		} else {
-			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("right to choose saved recipient"))
+			lines = append(lines, m.muted("right to choose saved recipient"))
 		}
 	}
 	if m.recipientSaveAvailable() {
@@ -2723,40 +2777,40 @@ func (m *Model) savedContactListText() string {
 		if m.editingContact != "" {
 			label = "ctrl+s update current"
 		}
-		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(label))
+		lines = append(lines, m.muted(label))
 	}
 	if m.contactStatus != "" {
-		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.contactStatus))
+		lines = append(lines, m.muted(m.contactStatus))
 	}
 	lines = append(lines, "")
 	if len(m.accountContacts) == 0 {
-		lines = append(lines, "No saved recipients yet.")
+		lines = append(lines, m.text("No saved recipients yet."))
 		if !m.currentRecipientComplete() {
-			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Add a name and address, then save."))
+			lines = append(lines, m.muted("Add a name and address, then save."))
 		}
 		return lipgloss.JoinVertical(lipgloss.Left, lines...)
 	}
 	selected := m.selectedContactIndex()
 	start, end := visibleWindow(len(m.accountContacts), selected, accountListWindowSize)
 	if start > 0 {
-		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(fmt.Sprintf("↑ %d more", start)))
+		lines = append(lines, m.muted(fmt.Sprintf("↑ %d more", start)))
 	}
 	for i := start; i < end; i++ {
 		contact := m.accountContacts[i]
 		prefix := "  "
-		style := m.r.NewStyle().Foreground(lipgloss.Color("244"))
+		style := m.roleStyle(tuiRoleMuted)
 		if i == selected && m.recipientField == recipientFieldSaved {
 			prefix = "› "
-			style = m.r.NewStyle().Bold(true).Foreground(tuiAccent)
+			style = m.roleStyle(tuiRoleAccent).Bold(true)
 		}
 		lines = append(lines, style.Render(prefix+contact.Name))
 		if firstLine := contactAddressFirstLine(contact); firstLine != "" {
-			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("  "+firstLine))
+			lines = append(lines, m.muted("  "+firstLine))
 		}
-		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("  address check: "+contactAddressCheckLabel(contact)))
+		lines = append(lines, "  "+m.statusLine("address check: ", contactAddressCheckLabel(contact)))
 	}
 	if end < len(m.accountContacts) {
-		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(fmt.Sprintf("↓ %d more", len(m.accountContacts)-end)))
+		lines = append(lines, m.muted(fmt.Sprintf("↓ %d more", len(m.accountContacts)-end)))
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, lines...)
 }
@@ -2764,27 +2818,27 @@ func (m *Model) savedContactListText() string {
 func (m *Model) letterView() string {
 	editor := m.r.NewStyle().
 		Border(lipgloss.Border{Left: "│"}).
-		BorderForeground(tuiAccent).
+		BorderForeground(m.color(tuiRoleAccent)).
 		PaddingLeft(1).
 		Width(m.appWidth() - 2).
 		Render(m.body.View())
 	return lipgloss.JoinVertical(
 		lipgloss.Left,
-		m.r.NewStyle().Bold(true).Render("letter"),
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Plain text becomes a print-ready letter."),
+		m.title("letter"),
+		m.muted("Plain text becomes a print-ready letter."),
 		"",
 		editor,
 	)
 }
 
 func (m *Model) fieldView(label, control string, focused bool) string {
-	labelStyle := m.r.NewStyle().Foreground(lipgloss.Color("244"))
+	labelStyle := m.roleStyle(tuiRoleLabel)
 	fieldStyle := m.r.NewStyle().
 		Border(lipgloss.Border{Left: "│"}).
-		BorderForeground(lipgloss.Color("238"))
+		BorderForeground(m.color(tuiRoleBorder))
 	if focused {
-		fieldStyle = fieldStyle.BorderForeground(tuiAccent)
-		labelStyle = labelStyle.Foreground(lipgloss.Color("15")).Bold(true)
+		fieldStyle = fieldStyle.BorderForeground(m.color(tuiRoleAccent))
+		labelStyle = labelStyle.Foreground(m.color(tuiRoleAccent)).Bold(true)
 	}
 	return fieldStyle.
 		PaddingLeft(1).
@@ -2797,10 +2851,10 @@ func (m *Model) fieldView(label, control string, focused bool) string {
 
 func (m *Model) compactInputView(label, control string, focused bool) string {
 	marker := "  "
-	labelStyle := m.r.NewStyle().Foreground(lipgloss.Color("244"))
+	labelStyle := m.roleStyle(tuiRoleLabel)
 	if focused {
 		marker = "› "
-		labelStyle = labelStyle.Foreground(tuiAccent).Bold(true)
+		labelStyle = labelStyle.Foreground(m.color(tuiRoleAccent)).Bold(true)
 	}
 	return marker + labelStyle.Width(13).Render(label) + " " + control
 }
@@ -3663,10 +3717,10 @@ func (m *Model) recipientValidationSummaryLines() []string {
 		status = recipientAddressReviewStatus(m.recipientValidation)
 	}
 
-	lines := []string{m.kv("Address check", addressCheckMessage(status))}
+	lines := []string{m.statusKV("Address check", addressCheckMessage(status))}
 	if m.recipientAddressNeedsDecision() {
 		lines = append(lines,
-			m.r.NewStyle().Bold(true).Render("Address needs a choice."),
+			m.title("Address needs a choice."),
 		)
 	}
 	if m.recipientAddressNeedsDecision() &&
@@ -4166,11 +4220,11 @@ func (m *Model) returnValidationSummaryLines() []string {
 	if m.returnValidationMatchesCurrent() {
 		status = returnAddressReviewStatus(m.returnAddressView.Validation)
 	}
-	lines := []string{m.kv("Address check", returnAddressCheckMessage(status))}
+	lines := []string{m.statusKV("Address check", returnAddressCheckMessage(status))}
 	validation := m.returnAddressView.Validation
 	if m.returnAddressNeedsDecision() {
 		lines = append(lines,
-			m.r.NewStyle().Bold(true).Render("Return address needs a choice."),
+			m.title("Return address needs a choice."),
 		)
 	}
 	if m.returnAddressNeedsDecision() &&
@@ -4326,13 +4380,13 @@ func (m *Model) reviewText() string {
 	}
 
 	lines := []string{
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Confirm these mail details before payment."),
+		m.muted("Confirm these mail details before payment."),
 		"",
 		m.kv("Sender", m.reviewValue(review.Preview.DisplayFromName())),
 		m.kv("Return", m.reviewValue(m.reviewReturnAddressSummary())),
 		m.kv("Recipient", m.reviewValue(review.Preview.DisplayToName())),
 		m.kv("Mailing", m.reviewValue(singleLineAddress(review.Preview.Letter.ToAddress))),
-		m.kv("Address check", m.reviewRecipientAddressStatus()),
+		m.statusKV("Address check", m.reviewRecipientAddressStatus()),
 		m.kv("Pages", fmt.Sprintf("%d", review.Quote.PageCount)),
 		m.kv("Price", review.Quote.Total.Display()),
 		m.kv("Reference", previewMailReference(review.Preview.Artifact)),
@@ -4410,42 +4464,47 @@ func (m *Model) sentText() string {
 	intent := m.currentPaymentIntent()
 	statusView := m.paymentStatus
 	if intent.ID == "" && statusView.PaymentIntent.ID == "" {
-		return "Payment unavailable.\n\nReturn to review and try again."
+		return lipgloss.JoinVertical(
+			lipgloss.Left,
+			m.errorText("Payment unavailable."),
+			"",
+			m.text("Return to review and try again."),
+		)
 	}
 	lines := []string{
 		m.paymentHeadline(),
 	}
 	if mailStatus, ok := m.mailStatusSummary(); ok {
-		lines = append(lines, m.kv("Mail", mailStatus))
+		lines = append(lines, m.statusKV("Mail", mailStatus))
 	}
 	if checkoutURL := m.shortCheckoutURL(); checkoutURL != "" {
 		lines = append(lines, "", "Payment link:")
 		lines = append(lines, m.checkoutLinkLine(checkoutURL))
 	} else if m.rawCheckoutURL() != "" {
-		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Payment link unavailable. Press R for backup link."))
+		lines = append(lines, "", m.muted("Payment link unavailable. Press R for backup link."))
 	}
 	if rawURL := m.rawCheckoutURL(); rawURL != "" {
 		if m.showRawCheckout {
 			lines = append(lines, "", "Backup payment link:", rawURL)
 		} else if m.shortCheckoutURL() != "" {
-			lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Backup payment link hidden. Press R only if the payment link fails."))
+			lines = append(lines, "", m.muted("Backup payment link hidden. Press R only if the payment link fails."))
 		}
 	}
 	lines = append(lines,
 		"",
 		m.kv("Amount", intent.Amount.Display()),
-		m.kv("Payment", m.currentPaymentStatusLabel()),
+		m.statusKV("Payment", m.currentPaymentStatusLabel()),
 		m.kv("Reference", m.currentMailReference()),
 	)
 	if attempt := m.paymentAttemptLabel(statusView); attempt != "" {
 		lines = append(lines, m.kv("Attempt", attempt))
 	}
-	lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.paymentNextStep()))
+	lines = append(lines, "", m.muted(m.paymentNextStep()))
 	if help := m.paymentBackHelp(); help != "" {
-		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(help))
+		lines = append(lines, m.muted(help))
 	}
 	if m.checkoutStatus != "" {
-		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.checkoutStatus))
+		lines = append(lines, "", m.muted(m.checkoutStatus))
 	}
 	return m.widePanel("payment", lipgloss.JoinVertical(
 		lipgloss.Left,
@@ -4488,9 +4547,9 @@ func (m *Model) accountMenuText() string {
 	lines := make([]string, 0, len(items))
 	for _, item := range items {
 		prefix := "  "
-		style := m.r.NewStyle().Foreground(lipgloss.Color("244"))
+		style := m.roleStyle(tuiRoleNavInactive)
 		if m.accountSection == item.section {
-			style = style.Bold(true).Foreground(tuiAccent)
+			style = style.Bold(true).Foreground(m.color(tuiRoleNavActive))
 			if m.accountFocus == accountFocusDashboard {
 				prefix = "› "
 			}
@@ -4507,7 +4566,7 @@ func (m *Model) accountCompactMenuText() string {
 	}
 	return m.r.NewStyle().
 		Bold(true).
-		Foreground(tuiAccent).
+		Foreground(m.color(tuiRoleNavActive)).
 		Render(prefix + m.accountSectionLabel(m.accountSection))
 }
 
@@ -4605,7 +4664,7 @@ func (m *Model) copyCheckoutURL() string {
 }
 
 func (m *Model) checkoutLinkLine(url string) string {
-	label := m.r.NewStyle().Bold(true).Foreground(tuiAccent).Render(url)
+	label := m.roleStyle(tuiRoleAccent).Bold(true).Render(url)
 	return osc8Link(url, label)
 }
 
@@ -4726,7 +4785,7 @@ func (m *Model) accountDashboardText() string {
 			m.kv("saved recipients", "SSH key required"),
 			m.kv("recent mail", "SSH key required"),
 			"",
-			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Write works here; connect with an SSH key to keep account data."),
+			m.muted("Write works here; connect with an SSH key to keep account data."),
 		}
 		return lipgloss.JoinVertical(lipgloss.Left, lines...)
 	}
@@ -4739,7 +4798,7 @@ func (m *Model) accountDashboardText() string {
 		m.kv("recent mail", fmt.Sprintf("%d", len(m.accountPayments))),
 	}
 	if m.accountStatus != "" {
-		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.accountStatus))
+		lines = append(lines, "", m.muted(m.accountStatus))
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, lines...)
 }
@@ -4751,17 +4810,17 @@ func (m *Model) accountAddressBookText() string {
 	case m.userID == "":
 		lines = append(lines,
 			"Saved recipients need an SSH account.",
-			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Use Write locally, or reconnect with an SSH key to keep an address book."),
+			m.muted("Use Write locally, or reconnect with an SSH key to keep an address book."),
 		)
 	case m.contactService == nil:
 		lines = append(lines, "Address book is unavailable in this session.")
 	case len(m.accountContacts) == 0:
-		lines = append(lines, "No saved recipients yet.")
+		lines = append(lines, m.text("No saved recipients yet."))
 	default:
 		selected := m.selectedContactIndex()
 		start, end := visibleWindow(len(m.accountContacts), selected, m.accountListWindowSize())
 		if start > 0 {
-			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(fmt.Sprintf("↑ %d more", start)))
+			lines = append(lines, m.muted(fmt.Sprintf("↑ %d more", start)))
 		}
 		for i := start; i < end; i++ {
 			contact := m.accountContacts[i]
@@ -4769,31 +4828,31 @@ func (m *Model) accountAddressBookText() string {
 			style := m.r.NewStyle()
 			if i == selected && listActive {
 				prefix = "› "
-				style = style.Bold(true).Foreground(tuiAccent)
+				style = style.Bold(true).Foreground(m.color(tuiRoleAccent))
 			}
 			lines = append(lines, style.Render(prefix+contact.Name))
 			if firstLine := contactAddressFirstLine(contact); firstLine != "" {
-				lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("  "+firstLine))
+				lines = append(lines, m.muted("  "+firstLine))
 			}
-			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("  address check: "+contactAddressCheckLabel(contact)))
+			lines = append(lines, "  "+m.statusLine("address check: ", contactAddressCheckLabel(contact)))
 		}
 		if end < len(m.accountContacts) {
-			lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(fmt.Sprintf("↓ %d more", len(m.accountContacts)-end)))
+			lines = append(lines, m.muted(fmt.Sprintf("↓ %d more", len(m.accountContacts)-end)))
 		}
 	}
 
 	if m.recipientSaveAvailable() && m.currentRecipientComplete() {
-		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("s save current recipient"))
+		lines = append(lines, "", m.muted("s save current recipient"))
 	} else if m.userID != "" && m.contactService != nil && len(m.accountContacts) == 0 {
-		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Fill a recipient in Write, then ctrl+s to save."))
+		lines = append(lines, "", m.muted("Fill a recipient in Write, then ctrl+s to save."))
 	}
 	if len(m.accountContacts) > 0 && listActive {
-		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("enter details • u use • e edit • x delete"))
+		lines = append(lines, m.muted("enter details • u use • e edit • x delete"))
 	} else if len(m.accountContacts) > 0 && m.accountSection == accountSectionRecipients && m.accountFocus == accountFocusDashboard {
-		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("press enter or right to manage saved recipients"))
+		lines = append(lines, m.muted("press enter or right to manage saved recipients"))
 	}
 	if m.contactStatus != "" {
-		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.contactStatus))
+		lines = append(lines, "", m.muted(m.contactStatus))
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, lines...)
 }
@@ -4804,7 +4863,7 @@ func (m *Model) localSessionDetailText() string {
 		m.kv("Mode", "local compose"),
 		m.kv("Saved data", "not attached"),
 		"",
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Use an SSH key to keep recipients and order history across sessions."),
+		m.muted("Use an SSH key to keep recipients and order history across sessions."),
 	)
 }
 
@@ -4813,11 +4872,11 @@ func (m *Model) mailHistoryText() string {
 		return lipgloss.JoinVertical(
 			lipgloss.Left,
 			"Recent mail needs an SSH account.",
-			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Reconnect with an SSH key to save sent mail and payment attempts."),
+			m.muted("Reconnect with an SSH key to save sent mail and payment attempts."),
 		)
 	}
 	if len(m.accountPayments) == 0 {
-		return "No sent mail yet."
+		return m.text("No sent mail yet.")
 	}
 
 	listActive := m.accountFocus == accountFocusOrders
@@ -4826,7 +4885,7 @@ func (m *Model) mailHistoryText() string {
 	start, end := visibleWindow(len(m.accountPayments), selected, windowSize)
 	lines := make([]string, 0, min(len(m.accountPayments), windowSize)+2)
 	if start > 0 {
-		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(fmt.Sprintf("↑ %d more", start)))
+		lines = append(lines, m.muted(fmt.Sprintf("↑ %d more", start)))
 	}
 	for i := start; i < end; i++ {
 		payment := m.accountPayments[i]
@@ -4835,19 +4894,19 @@ func (m *Model) mailHistoryText() string {
 		nameStyle := m.r.NewStyle()
 		if i == selected && listActive {
 			prefix = "› "
-			nameStyle = nameStyle.Bold(true).Foreground(tuiAccent)
+			nameStyle = nameStyle.Bold(true).Foreground(m.color(tuiRoleAccent))
 		}
 		lines = append(lines, lipgloss.JoinVertical(
 			lipgloss.Left,
 			nameStyle.Render(prefix+name+"  "+m.paymentStatusLabel(payment)),
-			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.paymentSummary(payment)),
+			m.muted(m.paymentSummary(payment)),
 		))
 	}
 	if end < len(m.accountPayments) {
-		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(fmt.Sprintf("↓ %d more", len(m.accountPayments)-end)))
+		lines = append(lines, m.muted(fmt.Sprintf("↓ %d more", len(m.accountPayments)-end)))
 	}
 	if !listActive && m.accountSection == accountSectionOrders && m.accountFocus == accountFocusDashboard {
-		lines = append(lines, m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("press enter or right to manage letters"))
+		lines = append(lines, m.muted("press enter or right to manage letters"))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -4859,7 +4918,7 @@ func (m *Model) accountIdentityText() string {
 			m.kv("identity", "local session"),
 			m.kv("signed in", "no"),
 			"",
-			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Use an SSH key to keep saved recipients and letters."),
+			m.muted("Use an SSH key to keep saved recipients and letters."),
 		)
 	}
 	key := m.sessionFingerprint
@@ -4878,25 +4937,25 @@ func (m *Model) accountSettingsText() string {
 	lines := []string{
 		m.kv("name", m.senderProfileNameSummary()),
 		m.kv("return address", m.returnAddressSummary()),
-		m.kv("address check", m.returnAddressValidationSummary()),
+		m.statusKV("address check", m.returnAddressValidationSummary()),
 		m.kv("contact email", m.senderProfileReceiptSummary()),
 	}
 	if m.returnAddressStatus != "" {
-		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.returnAddressStatus))
+		lines = append(lines, "", m.muted(m.returnAddressStatus))
 	}
 	if m.accountFocus == accountFocusDashboard {
-		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("press enter or right to edit sender profile"))
+		lines = append(lines, "", m.muted("press enter or right to edit sender profile"))
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, lines...)
 }
 
 func (m *Model) returnAddressEditorText() string {
 	lines := []string{
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("One saved sender profile for outgoing mail."),
+		m.muted("One saved sender profile for outgoing mail."),
 		"",
 		m.compactInputView("name", m.returnName.View(), m.returnField == returnAddressFieldName),
 		"",
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("return address"),
+		m.muted("return address"),
 	}
 	lines = append(lines, m.accountReturnAddressFormLines()...)
 	lines = append(lines,
@@ -4909,7 +4968,7 @@ func (m *Model) returnAddressEditorText() string {
 		lines = append(lines, validationLines...)
 	}
 	if m.returnAddressStatus != "" {
-		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.returnAddressStatus))
+		lines = append(lines, "", m.muted(m.returnAddressStatus))
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, lines...)
 }
@@ -4919,8 +4978,8 @@ func (m *Model) orderDetailText() string {
 	if !ok {
 		return lipgloss.JoinVertical(
 			lipgloss.Left,
-			"No selected order.",
-			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Sent letters and payment attempts will appear here."),
+			m.text("No selected order."),
+			m.muted("Sent letters and payment attempts will appear here."),
 		)
 	}
 
@@ -4928,15 +4987,15 @@ func (m *Model) orderDetailText() string {
 	lines := []string{
 		m.kv("To", m.valueOr(payment.Letter.ToName, "letter")),
 		m.kv("Amount", amount.Display()),
-		m.kv("Payment", m.paymentStatusLabel(payment)),
+		m.statusKV("Payment", m.paymentStatusLabel(payment)),
 	}
 	if view, ok := m.accountMail[payment.Letter.ID]; ok && (view.Status != "" || view.LetterState != "") {
-		lines = append(lines, m.kv("Mail", m.fulfillmentStatusLabel(view)))
+		lines = append(lines, m.statusKV("Mail", m.fulfillmentStatusLabel(view)))
 	} else if payment.Paid {
-		lines = append(lines, m.kv("Mail", mailPaidNotQueuedStatus))
+		lines = append(lines, m.statusKV("Mail", mailPaidNotQueuedStatus))
 	}
 	if addr := payment.Letter.ToAddress.String(); addr != "" {
-		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Address:"), addr)
+		lines = append(lines, "", m.muted("Address:"), addr)
 	}
 	if (m.accountFocus == accountFocusOrders || m.accountFocus == accountFocusOrderDetail) && m.paymentCheckoutAvailable(payment) && payment.ShortCheckoutURL != "" {
 		lines = append(lines, "", "Payment link:", m.checkoutLinkLine(payment.ShortCheckoutURL))
@@ -4957,15 +5016,15 @@ func (m *Model) contactDetailText() string {
 	if !ok {
 		return lipgloss.JoinVertical(
 			lipgloss.Left,
-			"No selected recipient.",
-			m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Saved recipients will appear after you save one from Write."),
+			m.text("No selected recipient."),
+			m.muted("Saved recipients will appear after you save one from Write."),
 		)
 	}
 	lines := []string{
 		m.kv("Name", contact.Name),
-		m.kv("address check", contactAddressCheckLabel(contact)),
+		m.statusKV("address check", contactAddressCheckLabel(contact)),
 		"",
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Address:"),
+		m.muted("Address:"),
 		contact.MailingAddress().String(),
 		"",
 		m.kv("Use", "u start a letter"),
@@ -4977,15 +5036,15 @@ func (m *Model) contactDetailText() string {
 
 func (m *Model) contactEditorText() string {
 	lines := []string{
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("Edit this saved recipient in Account."),
+		m.muted("Edit this saved recipient in Account."),
 		"",
 		m.compactInputView("name", m.contactName.View(), m.contactField == contactFieldName),
 		"",
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("mailing address"),
+		m.muted("mailing address"),
 	}
 	lines = append(lines, m.contactAddressFormLines()...)
 	if m.contactStatus != "" {
-		lines = append(lines, "", m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(m.contactStatus))
+		lines = append(lines, "", m.muted(m.contactStatus))
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, lines...)
 }
@@ -4994,8 +5053,8 @@ func (m *Model) contactDeleteConfirmText() string {
 	name := m.selectedContactDeleteName()
 	return lipgloss.JoinVertical(
 		lipgloss.Left,
-		m.r.NewStyle().Bold(true).Render("Delete "+name+"?"),
-		m.r.NewStyle().Foreground(lipgloss.Color("244")).Render("This removes the saved recipient only. Past letters are unchanged."),
+		m.title("Delete "+name+"?"),
+		m.muted("This removes the saved recipient only. Past letters are unchanged."),
 	)
 }
 
@@ -5696,17 +5755,17 @@ func (m *Model) navBar() string {
 	for i, item := range labels {
 		isActive := item.tab == active
 		style := m.r.NewStyle().Width(widths[i]).Align(lipgloss.Center)
-		textStyle := m.r.NewStyle().Foreground(lipgloss.Color("244"))
+		textStyle := m.roleStyle(tuiRoleNavInactive)
 		if item.tab == "brand" {
-			textStyle = textStyle.Bold(true).Foreground(lipgloss.Color("15"))
+			textStyle = textStyle.Bold(true).Foreground(m.color(tuiRoleSectionTitle))
 		}
 		if isActive {
-			textStyle = textStyle.Bold(true).Foreground(tuiAccent)
+			textStyle = textStyle.Bold(true).Foreground(m.color(tuiRoleNavActive))
 		}
 		cells = append(cells, style.Render(textStyle.Render(fitNavLabel(item.label, widths[i]))))
 	}
 
-	border := m.r.NewStyle().Foreground(lipgloss.Color("238"))
+	border := m.roleStyle(tuiRoleBorder)
 	return lipgloss.JoinVertical(
 		lipgloss.Left,
 		border.Render(top),
@@ -5756,7 +5815,7 @@ func (m *Model) contextBar() string {
 	}
 	return m.r.NewStyle().
 		Width(m.appWidth()).
-		Foreground(lipgloss.Color("244")).
+		Foreground(m.color(tuiRoleMuted)).
 		Render(left)
 }
 
@@ -5838,14 +5897,14 @@ func (m *Model) promoLine() string {
 	return m.r.NewStyle().
 		Width(m.appWidth()).
 		Align(lipgloss.Center).
-		Foreground(lipgloss.Color("244")).
+		Foreground(m.color(tuiRoleMuted)).
 		Render("paper mail sent from your terminal")
 }
 
 func (m *Model) ruleLine() string {
 	return m.r.NewStyle().
 		Width(m.appWidth()).
-		Foreground(lipgloss.Color("238")).
+		Foreground(m.color(tuiRoleBorder)).
 		Render(strings.Repeat("─", m.appWidth()))
 }
 
@@ -5853,7 +5912,7 @@ func (m *Model) footerBar() string {
 	return m.r.NewStyle().
 		Width(m.appWidth()).
 		Align(lipgloss.Center).
-		Foreground(lipgloss.Color("244")).
+		Foreground(m.color(tuiRoleMuted)).
 		Render(m.shortcutText(m.statusText()))
 }
 
@@ -5866,7 +5925,7 @@ func (m *Model) widePanel(title, body string) string {
 }
 
 func (m *Model) panelWithWidth(title, body string, width int) string {
-	header := m.r.NewStyle().Bold(true).Foreground(lipgloss.Color("15")).Render(title)
+	header := m.title(title)
 	return m.r.NewStyle().
 		Width(width).
 		Render(lipgloss.JoinVertical(lipgloss.Left, header, body))
@@ -5881,12 +5940,12 @@ func (m *Model) shortcutText(text string) string {
 		}
 		key := fields[0]
 		label := strings.TrimSpace(strings.TrimPrefix(part, key))
-		parts[i] = m.r.NewStyle().Bold(true).Foreground(lipgloss.Color("15")).Render(key)
+		parts[i] = m.shortcut(key)
 		if label != "" {
-			parts[i] += " " + m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(label)
+			parts[i] += " " + m.muted(label)
 		}
 	}
-	return strings.Join(parts, m.r.NewStyle().Foreground(lipgloss.Color("238")).Render(" • "))
+	return strings.Join(parts, m.divider(" • "))
 }
 
 func (m *Model) joinPanels(left, right string) string {
@@ -5916,8 +5975,73 @@ func (m *Model) kv(label, value string) string {
 	if strings.TrimSpace(value) == "" {
 		value = "-"
 	}
-	key := m.r.NewStyle().Foreground(lipgloss.Color("244")).Render(label + ":")
-	return key + " " + value
+	key := m.label(label + ":")
+	return key + " " + m.value(value)
+}
+
+func (m *Model) statusKV(label, value string) string {
+	if strings.TrimSpace(value) == "" {
+		value = "-"
+	}
+	key := m.label(label + ":")
+	return key + " " + m.statusValue(value)
+}
+
+func (m *Model) statusLine(label, value string) string {
+	return m.label(label) + m.statusValue(value)
+}
+
+func (m *Model) statusValue(value string) string {
+	switch statusRole(value) {
+	case tuiRoleSuccess:
+		return m.success(value)
+	case tuiRoleWarning:
+		return m.warning(value)
+	case tuiRoleError:
+		return m.errorText(value)
+	default:
+		return m.value(value)
+	}
+}
+
+func statusRole(value string) tuiRole {
+	lower := strings.ToLower(strings.TrimSpace(value))
+	switch {
+	case lower == "":
+		return tuiRoleValue
+	case strings.Contains(lower, "failed"),
+		strings.Contains(lower, "could not"),
+		strings.Contains(lower, "unavailable"),
+		strings.Contains(lower, "blocked"),
+		strings.Contains(lower, "undeliverable"),
+		strings.Contains(lower, "not verified"),
+		strings.Contains(lower, "expired"),
+		strings.Contains(lower, "canceled"),
+		strings.Contains(lower, "cancelled"):
+		return tuiRoleError
+	case strings.Contains(lower, "not checked"),
+		strings.Contains(lower, "waiting"),
+		strings.Contains(lower, "retry"),
+		strings.Contains(lower, "changed"),
+		strings.Contains(lower, "suggested"),
+		strings.Contains(lower, "choice"),
+		strings.Contains(lower, "processing"):
+		return tuiRoleWarning
+	case strings.Contains(lower, "checked"),
+		strings.Contains(lower, "standardized"),
+		strings.Contains(lower, "paid"),
+		strings.Contains(lower, "saved"),
+		strings.Contains(lower, "complete"),
+		strings.Contains(lower, "ready"),
+		strings.Contains(lower, "updated"),
+		strings.Contains(lower, "queued"),
+		strings.Contains(lower, "mailed"),
+		strings.Contains(lower, "submitted"),
+		strings.Contains(lower, "accepted"):
+		return tuiRoleSuccess
+	default:
+		return tuiRoleValue
+	}
 }
 
 func (m *Model) gap() string {

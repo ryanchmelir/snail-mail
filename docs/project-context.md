@@ -1888,7 +1888,13 @@ false promises:
   for active top navigation, focused field/cursor indicators, selected menu or
   list rows, and the primary first-party payment link. Do not use it for
   success, warning, error, paid, checked, blocked, provider, payment, or
-  fulfillment status, and do not use accent as decorative panel trim.
+  fulfillment status, and do not use accent as decorative panel trim. TUI color
+  now flows through semantic roles with explicit dark and light palettes; light
+  terminals are a first-class target, so customer-facing labels, values, body
+  copy, key hints, focused fields, borders, and status text must not rely on
+  faint or near-white styling for readability. Theme selection supports
+  `SNAILMAIL_TUI_THEME=auto|dark|light`, and manual QA/render proof lives in
+  `docs/tui-theme-manual-qa.md`.
 - TUI launch Write flow: normal progression is `sender -> recipient -> letter ->
   review -> payment`. Review is a compact order confirmation, not exact PDF
   preview. It shows sender/return, recipient/mailing address, resolved address
