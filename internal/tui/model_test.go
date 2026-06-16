@@ -130,7 +130,7 @@ func TestTUIThemeLightRendersReadableSemanticColors(t *testing.T) {
 		trueColorFG(17, 24, 39),    // title/value text
 		trueColorFG(95, 102, 112),  // muted/help text
 		trueColorFG(75, 85, 99),    // labels/inactive nav
-		trueColorFG(183, 52, 44),   // stamps.sh accent
+		trueColorFG(229, 72, 62),   // stamps.sh accent
 		trueColorFG(185, 192, 201), // borders/dividers
 	} {
 		if !strings.Contains(view, want) {
