@@ -85,6 +85,17 @@ Recommended default:
 - Payment data stays with Stripe.
 - Future retention controls can be a user setting, not a launch blocker.
 
+## Production Fulfillment Invariant
+
+If a customer can pay for a letter, the paid order must already contain the
+immutable fulfillment inputs required to queue and submit it: rendered
+mailpiece artifact, approved recipient validation, and approved sender/return
+snapshot plus return validation. Do not let payment succeed with a hidden
+post-payment validation blocker. Historical repair paths may exist for legacy
+orders, but they must be one-order, dry-run-first, support-confirmed,
+redacted, and implemented through app/store commands rather than direct
+database edits.
+
 ## Completed Slices
 
 Slice 0: prototype stabilization.

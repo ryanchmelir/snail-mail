@@ -1098,6 +1098,13 @@ func Run(t *testing.T, factory Factory) {
 		if gotOrder.ReturnAddressValidationID != returnValidation.ID {
 			t.Fatalf("updated mail order return validation id = %s, want %s", gotOrder.ReturnAddressValidationID, returnValidation.ID)
 		}
+		gotOrder, err = store.UpdateMailOrderReturnAddressSnapshot(ctx, order.ID, "Ada Updated", domain.NewAddress("2 Return Way\nArlington, VA 22201"), returnValidation.ID)
+		if err != nil {
+			t.Fatalf("update mail order return snapshot: %v", err)
+		}
+		if gotOrder.ReturnName != "Ada Updated" || gotOrder.ReturnAddress.String() != "2 Return Way\nArlington, VA 22201" || gotOrder.ReturnAddressValidationID != returnValidation.ID {
+			t.Fatalf("updated mail order return snapshot = %#v", gotOrder)
+		}
 		gotOrder, err = store.GetMailOrderByIdempotencyKey(ctx, user.ID, order.IdempotencyKey)
 		if err != nil {
 			t.Fatalf("get mail order by idempotency key: %v", err)

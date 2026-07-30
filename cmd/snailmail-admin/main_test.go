@@ -722,6 +722,127 @@ func TestAdminPaymentsOrdersDetailByOrderIDWithoutSubmissionReportsQueueReadines
 	}
 }
 
+func TestAdminPaymentsOrdersAttachReturnProfileSnapshotRepairsHistoricalPaidOrder(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createAdminLobPaidOrderMissingReturnSnapshotFixture(t, store, "return-profile-snapshot")
+
+	var dryRunOut bytes.Buffer
+	err := runAdmin(ctx, []string{
+		"payments", "orders", "attach-return-profile-snapshot",
+		"--order-id", string(fixture.order.ID),
+		"--dry-run",
+	}, &dryRunOut, ioDiscard(), testStoreOpener(store))
+	if err != nil {
+		t.Fatalf("run attach return profile snapshot dry-run: %v", err)
+	}
+	dryRunText := dryRunOut.String()
+	for _, want := range []string{
+		"payment_order_attach_return_profile_snapshot=true",
+		"mode: dry-run",
+		"mail_order_id: " + string(fixture.order.ID),
+		"mail_order_status: paid",
+		"order_return_address_present_before: false",
+		"sender_profile_present: true",
+		"sender_profile_return_validation_present: false",
+		"return_validation_ready: true",
+		"fulfillment_submission_present: false",
+		"snapshot_ready: true",
+		"order_return_validation_id_present_before: false",
+		"order_return_validation_id_present_after: true",
+		"applied: false",
+		"issue_count: 0",
+	} {
+		if !strings.Contains(dryRunText, want) {
+			t.Fatalf("dry-run output = %q, missing %q", dryRunText, want)
+		}
+	}
+	assertAdminRecoveryOutputNoLeaks(t, dryRunText)
+	before, err := store.GetMailOrder(ctx, fixture.order.ID)
+	if err != nil {
+		t.Fatalf("get order before apply: %v", err)
+	}
+	if before.ReturnAddressValidationID != "" || strings.TrimSpace(before.ReturnName) != "" || !before.ReturnAddress.Empty() {
+		t.Fatalf("dry-run mutated order: %#v", before)
+	}
+
+	var applyOut bytes.Buffer
+	err = runAdmin(ctx, []string{
+		"payments", "orders", "attach-return-profile-snapshot",
+		"--order-id", string(fixture.order.ID),
+		"--apply",
+		"--confirm-current-sender-profile-snapshot",
+	}, &applyOut, ioDiscard(), testStoreOpener(store))
+	if err != nil {
+		t.Fatalf("run attach return profile snapshot apply: %v", err)
+	}
+	applyText := applyOut.String()
+	for _, want := range []string{
+		"mode: apply",
+		"sender_profile_present: true",
+		"snapshot_ready: true",
+		"order_return_validation_id_present_after: true",
+		"order_return_address_present_after: true",
+		"applied: true",
+		"issue_count: 0",
+	} {
+		if !strings.Contains(applyText, want) {
+			t.Fatalf("apply output = %q, missing %q", applyText, want)
+		}
+	}
+	assertAdminRecoveryOutputNoLeaks(t, applyText)
+	updated, err := store.GetMailOrder(ctx, fixture.order.ID)
+	if err != nil {
+		t.Fatalf("get order after apply: %v", err)
+	}
+	if updated.ReturnName != "Sensitive Sender" ||
+		updated.ReturnAddress.String() != "456 RETURN ROAD\nARLINGTON, VA 22201" ||
+		updated.ReturnAddressValidationID != fixture.returnValidation.ID {
+		t.Fatalf("updated order return snapshot = %#v", updated)
+	}
+}
+
+func TestAdminPaymentsOrdersAttachReturnProfileSnapshotBlocksUnsafeStates(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewStore()
+	fixture := createAdminLobPaidOrderFixture(t, store, "return-profile-snapshot-existing")
+
+	var existingOut bytes.Buffer
+	err := runAdmin(ctx, []string{
+		"payments", "orders", "attach-return-profile-snapshot",
+		"--order-id", string(fixture.order.ID),
+		"--dry-run",
+	}, &existingOut, ioDiscard(), testStoreOpener(store))
+	if err != nil {
+		t.Fatalf("run existing snapshot dry-run: %v", err)
+	}
+	if !strings.Contains(existingOut.String(), "issue: order_return_validation_already_present") ||
+		!strings.Contains(existingOut.String(), "applied: false") {
+		t.Fatalf("existing snapshot output = %q", existingOut.String())
+	}
+
+	missingSnapshot := createAdminLobPaidOrderMissingReturnSnapshotFixture(t, store, "return-profile-snapshot-submission")
+	submission := domain.NewFulfillmentSubmission(missingSnapshot.order.UserID, missingSnapshot.letter.ID, missingSnapshot.artifact.ID, missingSnapshot.intent.ID, "existing-submission")
+	submission.Provider = app.FulfillmentProviderLob
+	if _, err := store.CreateFulfillmentSubmission(ctx, submission); err != nil {
+		t.Fatalf("create existing fulfillment submission: %v", err)
+	}
+	var submissionOut bytes.Buffer
+	err = runAdmin(ctx, []string{
+		"payments", "orders", "attach-return-profile-snapshot",
+		"--order-id", string(missingSnapshot.order.ID),
+		"--dry-run",
+	}, &submissionOut, ioDiscard(), testStoreOpener(store))
+	if err != nil {
+		t.Fatalf("run submission snapshot dry-run: %v", err)
+	}
+	if !strings.Contains(submissionOut.String(), "fulfillment_submission_present: true") ||
+		!strings.Contains(submissionOut.String(), "issue: fulfillment_submission_already_exists") {
+		t.Fatalf("submission output = %q", submissionOut.String())
+	}
+	assertAdminRecoveryOutputNoLeaks(t, submissionOut.String())
+}
+
 func TestAdminPaymentsOrdersDetailRequiresSingleSelector(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
@@ -1486,6 +1607,14 @@ func createAdminLobPaidOrderFixture(t *testing.T, store storage.Store, idempoten
 }
 
 func createAdminLobPaidOrderFixtureWithReturnAddress(t *testing.T, store storage.Store, idempotencyKey string, returnAddressValue domain.Address) adminPaidOrderFulfillmentFixture {
+	return createAdminLobPaidOrderFixtureWithReturnSnapshot(t, store, idempotencyKey, returnAddressValue, true, true)
+}
+
+func createAdminLobPaidOrderMissingReturnSnapshotFixture(t *testing.T, store storage.Store, idempotencyKey string) adminPaidOrderFulfillmentFixture {
+	return createAdminLobPaidOrderFixtureWithReturnSnapshot(t, store, idempotencyKey, domain.NewAddress("456 Return Road\nArlington, VA 22201"), false, false)
+}
+
+func createAdminLobPaidOrderFixtureWithReturnSnapshot(t *testing.T, store storage.Store, idempotencyKey string, returnAddressValue domain.Address, includeReturnSnapshot bool, attachProfileValidation bool) adminPaidOrderFulfillmentFixture {
 	t.Helper()
 	ctx := context.Background()
 	user, err := store.CreateUser(ctx)
@@ -1509,7 +1638,9 @@ func createAdminLobPaidOrderFixtureWithReturnAddress(t *testing.T, store storage
 		t.Fatalf("get return validation approval: %v", err)
 	}
 	returnAddress := domain.NewReturnAddress(user.ID, returnCanonical.Name, returnCanonical.Address, returnCanonical.Country)
-	returnAddress.ApplyReturnAddressValidationApproval(returnApproval.ID, returnValidation.ID)
+	if attachProfileValidation {
+		returnAddress.ApplyReturnAddressValidationApproval(returnApproval.ID, returnValidation.ID)
+	}
 	if _, err := store.SaveReturnAddress(ctx, returnAddress); err != nil {
 		t.Fatalf("save return address: %v", err)
 	}
@@ -1555,10 +1686,12 @@ func createAdminLobPaidOrderFixtureWithReturnAddress(t *testing.T, store storage
 	order.AmountCents = 299
 	order.ArtifactHash = artifact.ContentHash
 	order.PageCount = artifact.CustomerPageCount()
-	order.ReturnName = returnCanonical.Name
-	order.ReturnAddress = returnCanonical.Address
 	order.RecipientAddressValidationID = recipientValidation.ID
-	order.ReturnAddressValidationID = returnValidation.ID
+	if includeReturnSnapshot {
+		order.ReturnName = returnCanonical.Name
+		order.ReturnAddress = returnCanonical.Address
+		order.ReturnAddressValidationID = returnValidation.ID
+	}
 	order, err = store.CreateMailOrder(ctx, order)
 	if err != nil {
 		t.Fatalf("create mail order: %v", err)
@@ -1635,6 +1768,25 @@ func assertNoSupportCancelOutputLeaks(t *testing.T, text string) {
 	} {
 		if strings.Contains(text, leaked) {
 			t.Fatalf("support cancel output leaked %q: %q", leaked, text)
+		}
+	}
+}
+
+func assertAdminRecoveryOutputNoLeaks(t *testing.T, text string) {
+	t.Helper()
+	for _, leaked := range []string{
+		"Sensitive Sender",
+		"Sensitive Recipient",
+		"Secret body",
+		"Secret preview",
+		"123 Private",
+		"456 Return",
+		"pi_secret",
+		"cs_secret",
+		"https://checkout.example.test/private",
+	} {
+		if strings.Contains(text, leaked) {
+			t.Fatalf("admin recovery output leaked %q: %q", leaked, text)
 		}
 	}
 }

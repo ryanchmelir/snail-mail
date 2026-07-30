@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-07-30
+
+### Added
+
+- Added `snailmail-admin payments orders attach-return-profile-snapshot`, a
+  support-confirmed recovery command for historical paid orders that are missing
+  the order-level return-address snapshot. The command dry-runs by default,
+  verifies the current approved sender profile for the same order user, refuses
+  existing fulfillment submissions, avoids printing address/body/provider
+  details, and requires `--apply --confirm-current-sender-profile-snapshot` to
+  write the missing snapshot.
+
 ## 2026-06-04
 
 ### Changed

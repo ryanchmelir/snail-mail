@@ -12,11 +12,12 @@ Production support lookup showed:
 - order id: `order_43a55f0c7690b032279912314098a616`
 - order/payment state: paid
 - recipient validation: approved, Lob live
-- return address snapshot: present
+- return address snapshot: missing
 - return address validation on order: missing
 - fulfillment submission: missing
 
-The immediate blocker was `return_address_validation_missing`, followed by `fulfillment_submission_missing`.
+The immediate blocker was `order_return_address_missing`, followed by
+`return_address_validation_missing` and `fulfillment_submission_missing`.
 
 ## Root Cause
 
@@ -35,13 +36,38 @@ This slice adds an order-level return validation contract:
 - admin detail/support lookup report order-level return validation state
 - payment retry follows the same return-validation gate
 
-The slice also adds a support-safe recovery command for historical paid orders that already have a return address snapshot but are missing the validation id:
+The slice also adds support-safe recovery commands for historical paid orders:
 
-- dry-run by default
-- apply requires `--apply --confirm-order-return-validation`
-- no direct database edits
-- no address/body/provider id output
-- only attaches current sender-profile validation when it exactly matches the order return snapshot
+- `attach-return-validation` covers orders that already have a return-address
+  snapshot but are missing the validation id.
+- `attach-return-profile-snapshot` covers orders like `mail_WJGOQ`, where the
+  historical order is missing the whole return snapshot. It checks the current
+  approved sender profile for the same order user, refuses existing fulfillment
+  submissions, and applies only with
+  `--apply --confirm-current-sender-profile-snapshot`.
+- Both commands dry-run by default.
+- Neither command direct-edits database rows outside the app/store boundary.
+- Neither command prints full addresses, letter bodies, checkout URLs, raw
+  provider ids, or secrets.
+
+Important correction from the first production repair attempt: if
+`attach-return-validation` reports `order_return_address_missing`, it exits
+before checking the current sender profile. In that state,
+`sender_profile_present: false` is not evidence that the user's sender profile
+is absent; it only means that command was not the right recovery path for this
+legacy order shape.
+
+The corrected `attach-return-profile-snapshot` dry-run was tested read-only
+against production with a temporary admin binary built from this branch. It
+confirmed the real `mail_WJGOQ` shape:
+
+- order return snapshot missing
+- sender profile present
+- sender profile validation id not attached
+- app validation history resolves the return address as approved/ready
+- no fulfillment submission exists
+- snapshot repair is ready
+- issue count is zero
 
 ## Platform / Release Handoff
 
@@ -93,15 +119,20 @@ Required deploy evidence:
 - SSH TCP reaches the auth boundary.
 - Runtime posture: invite gate, Stripe mode, Lob mode, fulfillment provider,
   fulfillment enabled, worker loop, and live-send flag.
-- Admin binary exposes
-  `payments orders attach-return-validation` and
+- Admin binary exposes `payments orders attach-return-validation`,
+  `payments orders attach-return-profile-snapshot`, and
   `fulfillment queue paid-order --confirm-live-send --confirm-queue-one`.
 
 Required recovery evidence:
 
-- Dry-run return-validation attach for `order_43a55f0c7690b032279912314098a616`
-  reports no issues and `ready: true`.
-- Apply return-validation attach succeeds for only that order.
+- Dry-run return-profile snapshot attach for
+  `order_43a55f0c7690b032279912314098a616` reports no issues,
+  `sender_profile_present: true`, `return_validation_ready: true`, and
+  `snapshot_ready: true`. `sender_profile_return_validation_present` may be
+  false for this legacy order; that is acceptable when
+  `return_validation_ready` is true because the app validation history resolved
+  the approved return-address validation.
+- Apply return-profile snapshot attach succeeds for only that order.
 - Dry-run fulfillment queue reports no issues and exactly one ready order.
 - Apply fulfillment queue creates exactly one fulfillment submission for only
   that order.
@@ -116,8 +147,8 @@ Required recovery evidence:
 Stop immediately if:
 
 - Any dry-run reports a nonzero issue count.
-- The current sender-profile validation does not exactly match the order return
-  snapshot.
+- The current sender-profile validation is missing, stale, unapproved, or not
+  ready.
 - More than one order or more than one fulfillment submission is selected.
 - The admin command output exposes full address lines, body text, checkout URLs,
   raw provider ids, or secrets.
@@ -128,13 +159,15 @@ Stop immediately if:
 After deploying this slice, run the recovery as an operator:
 
 ```bash
-flyctl ssh console -a snailmail-production --command 'sh -lc "cd /app && SNAILMAIL_RUN_MIGRATIONS=false ./snailmail-admin payments orders attach-return-validation --order-id order_43a55f0c7690b032279912314098a616 --dry-run"'
+flyctl ssh console -a snailmail-production --command 'sh -lc "cd /app && SNAILMAIL_RUN_MIGRATIONS=false ./snailmail-admin payments orders attach-return-profile-snapshot --order-id order_43a55f0c7690b032279912314098a616 --dry-run"'
 ```
 
-If the dry-run reports no issues and `ready: true`, attach the validation:
+If the dry-run reports no issues, `sender_profile_present: true`,
+`return_validation_ready: true`, and `snapshot_ready: true`, attach the current
+approved sender profile snapshot to this historical order:
 
 ```bash
-flyctl ssh console -a snailmail-production --command 'sh -lc "cd /app && SNAILMAIL_RUN_MIGRATIONS=false ./snailmail-admin payments orders attach-return-validation --order-id order_43a55f0c7690b032279912314098a616 --apply --confirm-order-return-validation"'
+flyctl ssh console -a snailmail-production --command 'sh -lc "cd /app && SNAILMAIL_RUN_MIGRATIONS=false ./snailmail-admin payments orders attach-return-profile-snapshot --order-id order_43a55f0c7690b032279912314098a616 --apply --confirm-current-sender-profile-snapshot"'
 ```
 
 Then queue the already-paid order:

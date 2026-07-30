@@ -1655,6 +1655,49 @@ func (s *Store) ListMailOrders(ctx context.Context, userID domain.UserID) ([]dom
 	return orders, nil
 }
 
+func (s *Store) UpdateMailOrderReturnAddressSnapshot(ctx context.Context, id domain.MailOrderID, name string, address domain.Address, validationID domain.AddressValidationID) (domain.MailOrder, error) {
+	name = strings.TrimSpace(name)
+	validationID = domain.AddressValidationID(strings.TrimSpace(string(validationID)))
+	if id == "" || name == "" || address.Empty() || validationID == "" {
+		return domain.MailOrder{}, storage.ErrInvalidArgument
+	}
+	order, err := s.GetMailOrder(ctx, id)
+	if err != nil {
+		return domain.MailOrder{}, err
+	}
+	validation, err := s.GetAddressValidation(ctx, validationID)
+	if err != nil {
+		return domain.MailOrder{}, err
+	}
+	if validation.UserID != order.UserID || validation.Purpose != domain.AddressValidationPurposeReturn {
+		return domain.MailOrder{}, storage.ErrInvalidArgument
+	}
+	addressJSON, err := marshalAddressLines(address)
+	if err != nil {
+		return domain.MailOrder{}, err
+	}
+
+	now := s.now()
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE mail_orders
+		SET return_name = $2,
+			return_address_lines = $3,
+			return_address_validation_id = $4,
+			updated_at = $5
+		WHERE id = $1
+	`, id, name, addressJSON, validationID, now)
+	if err != nil {
+		if isConstraintError(err) {
+			return domain.MailOrder{}, storage.ErrConflict
+		}
+		return domain.MailOrder{}, err
+	}
+	if err := notFoundOnZeroRows(result); err != nil {
+		return domain.MailOrder{}, err
+	}
+	return s.GetMailOrder(ctx, id)
+}
+
 func (s *Store) UpdateMailOrderPaymentState(ctx context.Context, id domain.MailOrderID, status domain.MailOrderStatus, currentAttemptID domain.PaymentAttemptID, paidAttemptID domain.PaymentAttemptID) (domain.MailOrder, error) {
 	if id == "" || !status.Valid() {
 		return domain.MailOrder{}, storage.ErrInvalidArgument

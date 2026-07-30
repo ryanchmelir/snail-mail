@@ -1493,6 +1493,38 @@ func (s *Store) ListMailOrders(ctx context.Context, userID domain.UserID) ([]dom
 	return orders, nil
 }
 
+func (s *Store) UpdateMailOrderReturnAddressSnapshot(ctx context.Context, id domain.MailOrderID, name string, address domain.Address, validationID domain.AddressValidationID) (domain.MailOrder, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.MailOrder{}, err
+	}
+	name = strings.TrimSpace(name)
+	validationID = domain.AddressValidationID(strings.TrimSpace(string(validationID)))
+	if id == "" || name == "" || address.Empty() || validationID == "" {
+		return domain.MailOrder{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	order, ok := s.mailOrders[id]
+	if !ok {
+		return domain.MailOrder{}, storage.ErrNotFound
+	}
+	validation, ok := s.addressValidations[validationID]
+	if !ok {
+		return domain.MailOrder{}, storage.ErrNotFound
+	}
+	if validation.UserID != order.UserID || validation.Purpose != domain.AddressValidationPurposeReturn {
+		return domain.MailOrder{}, storage.ErrInvalidArgument
+	}
+	order.ReturnName = name
+	order.ReturnAddress = address
+	order.ReturnAddressValidationID = validationID
+	order.UpdatedAt = s.now()
+	s.mailOrders[id] = order
+	return order, nil
+}
+
 func (s *Store) UpdateMailOrderPaymentState(ctx context.Context, id domain.MailOrderID, status domain.MailOrderStatus, currentAttemptID domain.PaymentAttemptID, paidAttemptID domain.PaymentAttemptID) (domain.MailOrder, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.MailOrder{}, err

@@ -45,6 +45,8 @@ func runPaymentOrdersAdmin(ctx context.Context, args []string, stdout io.Writer,
 	switch args[0] {
 	case "attach-return-validation":
 		return runPaymentOrderAttachReturnValidation(ctx, args[1:], stdout, stderr, openStore)
+	case "attach-return-profile-snapshot":
+		return runPaymentOrderAttachReturnProfileSnapshot(ctx, args[1:], stdout, stderr, openStore)
 	case "detail":
 		return runPaymentOrderDetail(ctx, args[1:], stdout, stderr, openStore)
 	case "support-lookup":
@@ -90,6 +92,7 @@ func writePaymentOrdersUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage:")
 	fmt.Fprintln(w, "  snailmail-admin payments orders detail [--order-id ID|--submission-id ID]")
 	fmt.Fprintln(w, "  snailmail-admin payments orders attach-return-validation --order-id ID [--dry-run|--apply --confirm-order-return-validation]")
+	fmt.Fprintln(w, "  snailmail-admin payments orders attach-return-profile-snapshot --order-id ID [--dry-run|--apply --confirm-current-sender-profile-snapshot]")
 	fmt.Fprintln(w, "  snailmail-admin payments orders support-lookup --mail-ref mail_XXXXX [--receipt-email EMAIL] [--around RFC3339] [--window 24h]")
 	fmt.Fprintln(w, "prints paid order, attempt, artifact, and fulfillment-submission metadata only; no addresses, letter body, checkout URL, or raw provider ids")
 }
@@ -243,6 +246,184 @@ func writePaymentOrderAttachReturnValidation(w io.Writer, result paymentOrderAtt
 	fmt.Fprintf(w, "return_validation_ready: %t\n", result.ReturnValidationReady)
 	fmt.Fprintf(w, "order_return_validation_id_present_before: %t\n", result.ReturnValidationIDBefore != "")
 	fmt.Fprintf(w, "order_return_validation_id_present_after: %t\n", result.ReturnValidationIDAfter != "")
+	fmt.Fprintf(w, "applied: %t\n", result.Applied)
+	fmt.Fprintf(w, "issue_count: %d\n", len(result.Issues))
+	for _, issue := range result.Issues {
+		fmt.Fprintf(w, "issue: %s\n", issue)
+	}
+}
+
+type paymentOrderAttachReturnProfileSnapshotResult struct {
+	DryRun                         bool
+	Applied                        bool
+	Order                          domain.MailOrder
+	ReturnAddressFound             bool
+	ReturnAddressValidationPresent bool
+	ReturnValidationReady          bool
+	ReturnValidationIDBefore       domain.AddressValidationID
+	ReturnValidationIDAfter        domain.AddressValidationID
+	OrderReturnSnapshotBefore      bool
+	OrderReturnSnapshotAfter       bool
+	FulfillmentSubmissionFound     bool
+	SnapshotReady                  bool
+	Issues                         []string
+}
+
+func runPaymentOrderAttachReturnProfileSnapshot(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
+	fs := flag.NewFlagSet("snailmail-admin payments orders attach-return-profile-snapshot", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	orderIDRaw := fs.String("order-id", "", "mail order id")
+	dryRunFlag := fs.Bool("dry-run", false, "report readiness without updating the order")
+	applyFlag := fs.Bool("apply", false, "snapshot the current approved sender-profile return address onto this order")
+	confirmFlag := fs.Bool("confirm-current-sender-profile-snapshot", false, "confirm support approved using the current sender profile to repair a historical paid order missing its return snapshot")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	orderID := domain.MailOrderID(strings.TrimSpace(*orderIDRaw))
+	if orderID == "" {
+		return errors.New("--order-id is required")
+	}
+	if *dryRunFlag && *applyFlag {
+		return errors.New("--dry-run cannot be combined with --apply")
+	}
+	if *applyFlag && !*confirmFlag {
+		return errors.New("--apply requires --confirm-current-sender-profile-snapshot")
+	}
+
+	handle, err := openStore(ctx)
+	if err != nil {
+		return err
+	}
+	defer handle.Close()
+
+	result, err := attachReturnProfileSnapshotForOrder(ctx, handle.Store, orderID, !*applyFlag)
+	writePaymentOrderAttachReturnProfileSnapshot(stdout, result)
+	if err != nil {
+		return err
+	}
+	if *applyFlag && !result.Applied {
+		return storage.ErrConflict
+	}
+	return nil
+}
+
+func attachReturnProfileSnapshotForOrder(ctx context.Context, store storage.Store, orderID domain.MailOrderID, dryRun bool) (paymentOrderAttachReturnProfileSnapshotResult, error) {
+	result := paymentOrderAttachReturnProfileSnapshotResult{DryRun: dryRun}
+	if store == nil || orderID == "" {
+		return result, storage.ErrInvalidArgument
+	}
+	order, err := store.GetMailOrder(ctx, orderID)
+	if err != nil {
+		return result, err
+	}
+	result.Order = order
+	result.ReturnValidationIDBefore = order.ReturnAddressValidationID
+	result.OrderReturnSnapshotBefore = strings.TrimSpace(order.ReturnName) != "" && !order.ReturnAddress.Empty()
+	if order.Status != domain.MailOrderPaid {
+		result.Issues = append(result.Issues, "mail_order_not_paid")
+		return result, nil
+	}
+	if order.ReturnAddressValidationID != "" {
+		result.ReturnValidationIDAfter = order.ReturnAddressValidationID
+		result.Issues = append(result.Issues, "order_return_validation_already_present")
+		return result, nil
+	}
+	if result.OrderReturnSnapshotBefore {
+		result.Issues = append(result.Issues, "order_return_address_already_present")
+		return result, nil
+	}
+	submission, err := store.GetFulfillmentSubmissionByLetter(ctx, order.LetterID)
+	if err != nil && !errors.Is(err, storage.ErrNotFound) {
+		return result, err
+	}
+	if err == nil && submission.ID != "" {
+		result.FulfillmentSubmissionFound = true
+		result.Issues = append(result.Issues, "fulfillment_submission_already_exists")
+		return result, nil
+	}
+	returnAddress, err := store.GetReturnAddress(ctx, order.UserID)
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			result.Issues = append(result.Issues, "sender_profile_missing")
+			return result, nil
+		}
+		return result, err
+	}
+	result.ReturnAddressFound = true
+	result.ReturnAddressValidationPresent = returnAddress.AddressValidationID != ""
+	profileAddress := returnAddress.MailingAddress()
+	if strings.TrimSpace(returnAddress.Name) == "" || profileAddress.Empty() {
+		result.Issues = append(result.Issues, "sender_profile_return_address_missing")
+		return result, nil
+	}
+	validationService := app.NewAddressValidationService(store, nil)
+	input := app.AddressValidationInput{
+		UserID:  order.UserID,
+		Purpose: domain.AddressValidationPurposeReturn,
+		Name:    returnAddress.Name,
+		Address: profileAddress,
+		Country: returnAddress.Country,
+	}
+	var view app.AddressValidationGateView
+	if returnAddress.AddressValidationID != "" {
+		view, err = validationService.CheckApprovedAddressValidation(ctx, input, returnAddress.AddressValidationID)
+	} else {
+		view, err = validationService.CheckApprovedAddress(ctx, input)
+	}
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			result.Issues = append(result.Issues, "return_validation_not_found")
+			return result, nil
+		}
+		return result, err
+	}
+	if !view.Ready {
+		result.Issues = append(result.Issues, "return_validation_"+string(view.Reason))
+		return result, nil
+	}
+	if view.ValidationID == "" {
+		result.Issues = append(result.Issues, "sender_profile_return_validation_missing")
+		return result, nil
+	}
+	result.ReturnValidationReady = true
+	result.SnapshotReady = true
+	result.ReturnValidationIDAfter = view.ValidationID
+	if dryRun {
+		return result, nil
+	}
+	updated, err := store.UpdateMailOrderReturnAddressSnapshot(ctx, order.ID, returnAddress.Name, profileAddress, view.ValidationID)
+	if err != nil {
+		return result, err
+	}
+	result.Order = updated
+	result.ReturnValidationIDAfter = updated.ReturnAddressValidationID
+	result.OrderReturnSnapshotAfter = strings.TrimSpace(updated.ReturnName) != "" && !updated.ReturnAddress.Empty()
+	result.Applied = true
+	return result, nil
+}
+
+func writePaymentOrderAttachReturnProfileSnapshot(w io.Writer, result paymentOrderAttachReturnProfileSnapshotResult) {
+	mode := "apply"
+	if result.DryRun {
+		mode = "dry-run"
+	}
+	fmt.Fprintln(w, "payment_order_attach_return_profile_snapshot=true")
+	fmt.Fprintf(w, "mode: %s\n", mode)
+	fmt.Fprintf(w, "mail_order_id: %s\n", emptyDash(string(result.Order.ID)))
+	fmt.Fprintf(w, "letter_id: %s\n", emptyDash(string(result.Order.LetterID)))
+	fmt.Fprintf(w, "mail_order_status: %s\n", emptyDash(string(result.Order.Status)))
+	fmt.Fprintf(w, "order_return_address_present_before: %t\n", result.OrderReturnSnapshotBefore)
+	fmt.Fprintf(w, "sender_profile_present: %t\n", result.ReturnAddressFound)
+	fmt.Fprintf(w, "sender_profile_return_validation_present: %t\n", result.ReturnAddressValidationPresent)
+	fmt.Fprintf(w, "return_validation_ready: %t\n", result.ReturnValidationReady)
+	fmt.Fprintf(w, "fulfillment_submission_present: %t\n", result.FulfillmentSubmissionFound)
+	fmt.Fprintf(w, "snapshot_ready: %t\n", result.SnapshotReady)
+	fmt.Fprintf(w, "order_return_validation_id_present_before: %t\n", result.ReturnValidationIDBefore != "")
+	fmt.Fprintf(w, "order_return_validation_id_present_after: %t\n", result.ReturnValidationIDAfter != "")
+	fmt.Fprintf(w, "order_return_address_present_after: %t\n", result.OrderReturnSnapshotAfter)
 	fmt.Fprintf(w, "applied: %t\n", result.Applied)
 	fmt.Fprintf(w, "issue_count: %d\n", len(result.Issues))
 	for _, issue := range result.Issues {
