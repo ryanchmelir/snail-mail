@@ -1034,6 +1034,8 @@ func Run(t *testing.T, factory Factory) {
 		letter := domain.NewLetterDraft("Ada", "Grace", domain.NewAddress("123 Main St"), "Hello from order attempts")
 		letter.UserID = user.ID
 		recipientValidation := createStoreTestAddressValidation(t, ctx, store, user.ID, domain.AddressValidationPurposeRecipient, letter.ToName, letter.ToAddress)
+		returnAddress := domain.NewAddress("1 Return Way\nArlington, VA 22201")
+		returnValidation := createStoreTestAddressValidation(t, ctx, store, user.ID, domain.AddressValidationPurposeReturn, "Ada", returnAddress)
 		letter.RecipientAddressValidationID = recipientValidation.ID
 		letter, err = store.SaveLetter(ctx, letter)
 		if err != nil {
@@ -1061,8 +1063,9 @@ func Run(t *testing.T, factory Factory) {
 		order.PageCount = artifact.CustomerPageCount()
 		order.ReceiptEmail = "ada@example.test"
 		order.ReturnName = "Ada"
-		order.ReturnAddress = domain.NewAddress("1 Return Way\nArlington, VA 22201")
+		order.ReturnAddress = returnAddress
 		order.RecipientAddressValidationID = recipientValidation.ID
+		order.ReturnAddressValidationID = returnValidation.ID
 
 		order, err = store.CreateMailOrder(ctx, order)
 		if err != nil {
@@ -1084,6 +1087,16 @@ func Run(t *testing.T, factory Factory) {
 		}
 		if gotOrder.RecipientAddressValidationID != recipientValidation.ID {
 			t.Fatalf("mail order recipient validation id = %s, want %s", gotOrder.RecipientAddressValidationID, recipientValidation.ID)
+		}
+		if gotOrder.ReturnAddressValidationID != returnValidation.ID {
+			t.Fatalf("mail order return validation id = %s, want %s", gotOrder.ReturnAddressValidationID, returnValidation.ID)
+		}
+		gotOrder, err = store.UpdateMailOrderReturnAddressValidation(ctx, order.ID, returnValidation.ID)
+		if err != nil {
+			t.Fatalf("update mail order return validation: %v", err)
+		}
+		if gotOrder.ReturnAddressValidationID != returnValidation.ID {
+			t.Fatalf("updated mail order return validation id = %s, want %s", gotOrder.ReturnAddressValidationID, returnValidation.ID)
 		}
 		gotOrder, err = store.GetMailOrderByIdempotencyKey(ctx, user.ID, order.IdempotencyKey)
 		if err != nil {

@@ -571,15 +571,11 @@ func (s *FulfillmentService) queuePaidOrderIssues(ctx context.Context, result Fu
 		}
 	}
 
-	returnAddress, err := s.returnAddressForUser(ctx, result.Order.UserID)
-	if err != nil {
-		add("return_address_error")
-	} else if strings.TrimSpace(returnAddress.name) == "" || returnAddress.address.Empty() {
+	returnAddress := fulfillmentReturnAddressForOrder(result.Order)
+	if strings.TrimSpace(returnAddress.name) == "" || returnAddress.address.Empty() {
 		add("return_address_missing")
 	} else if returnAddress.validationID == "" {
 		add("return_validation_missing")
-	} else if returnAddress.approvalID == "" {
-		add("return_validation_stale")
 	} else {
 		input := AddressValidationInput{
 			UserID:  result.Order.UserID,
@@ -808,7 +804,22 @@ func (s *FulfillmentService) SubmitQueuedLetter(ctx context.Context, submissionI
 	if err != nil {
 		return submission, err
 	}
-	returnAddress, err := s.requireReturnAddressValidation(ctx, letter.UserID)
+	intent, err := s.store.GetPaymentIntent(ctx, submission.PaymentIntentID)
+	if err != nil {
+		return domain.FulfillmentSubmission{}, err
+	}
+	if !intent.Status.Paid() || intent.UserID != submission.UserID || intent.LetterID != submission.LetterID || intent.ArtifactID != submission.ArtifactID {
+		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
+	}
+	order, err := s.store.GetMailOrderByArtifact(ctx, submission.UserID, submission.LetterID, submission.ArtifactID)
+	var returnAddress fulfillmentReturnAddress
+	if err == nil {
+		returnAddress, err = s.requireOrderReturnAddressValidation(ctx, order)
+	} else if errors.Is(err, storage.ErrNotFound) {
+		returnAddress, err = s.requireReturnAddressValidation(ctx, letter.UserID)
+	} else {
+		return domain.FulfillmentSubmission{}, err
+	}
 	if err != nil {
 		return submission, err
 	}
@@ -831,13 +842,6 @@ func (s *FulfillmentService) SubmitQueuedLetter(ctx context.Context, submissionI
 		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
 	}
 
-	intent, err := s.store.GetPaymentIntent(ctx, submission.PaymentIntentID)
-	if err != nil {
-		return domain.FulfillmentSubmission{}, err
-	}
-	if !intent.Status.Paid() || intent.UserID != submission.UserID || intent.LetterID != submission.LetterID || intent.ArtifactID != submission.ArtifactID {
-		return domain.FulfillmentSubmission{}, storage.ErrInvalidArgument
-	}
 	artifact, err := s.store.GetRenderedArtifact(ctx, submission.ArtifactID)
 	if err != nil {
 		return domain.FulfillmentSubmission{}, err
@@ -1160,6 +1164,43 @@ func (s *FulfillmentService) requireReturnAddressValidation(ctx context.Context,
 		return fulfillmentReturnAddress{}, err
 	}
 	return returnAddress, nil
+}
+
+func (s *FulfillmentService) requireOrderReturnAddressValidation(ctx context.Context, order domain.MailOrder) (fulfillmentReturnAddress, error) {
+	returnAddress := fulfillmentReturnAddressForOrder(order)
+	if s.addressValidation == nil {
+		return returnAddress, nil
+	}
+	if order.UserID == "" {
+		return fulfillmentReturnAddress{}, storage.ErrInvalidArgument
+	}
+	if strings.TrimSpace(returnAddress.name) == "" || returnAddress.address.Empty() || returnAddress.validationID == "" {
+		return fulfillmentReturnAddress{}, AddressValidationGateError{
+			Purpose:      domain.AddressValidationPurposeReturn,
+			Reason:       AddressValidationGateMissing,
+			ValidationID: returnAddress.validationID,
+		}
+	}
+	input := AddressValidationInput{
+		UserID:  order.UserID,
+		Purpose: domain.AddressValidationPurposeReturn,
+		Name:    returnAddress.name,
+		Address: returnAddress.address,
+		Country: returnAddress.country,
+	}
+	if _, err := s.addressValidation.CheckAndRequireApprovedAddressValidation(ctx, input, returnAddress.validationID); err != nil {
+		return fulfillmentReturnAddress{}, err
+	}
+	return returnAddress, nil
+}
+
+func fulfillmentReturnAddressForOrder(order domain.MailOrder) fulfillmentReturnAddress {
+	return fulfillmentReturnAddress{
+		name:         strings.TrimSpace(order.ReturnName),
+		address:      order.ReturnAddress,
+		country:      "US",
+		validationID: order.ReturnAddressValidationID,
+	}
 }
 
 func (s *FulfillmentService) returnAddressForUser(ctx context.Context, userID domain.UserID) (fulfillmentReturnAddress, error) {

@@ -1520,7 +1520,10 @@ func createPaidOrderFulfillmentFixture(t *testing.T, store storage.Store, paymen
 	order.AmountCents = base.intent.AmountCents
 	order.ArtifactHash = base.artifact.ContentHash
 	order.PageCount = base.artifact.CustomerPageCount()
+	order.ReturnName = "Ada"
+	order.ReturnAddress = returnAddress
 	order.RecipientAddressValidationID = recipientValidation.ID
+	order.ReturnAddressValidationID = returnValidation.ID
 	order, err = store.CreateMailOrder(ctx, order)
 	if err != nil {
 		t.Fatalf("create mail order: %v", err)

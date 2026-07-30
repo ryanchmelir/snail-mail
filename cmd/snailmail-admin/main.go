@@ -453,6 +453,7 @@ func runQueuePaidOrder(ctx context.Context, args []string, stdout io.Writer, std
 	orderIDRaw := fs.String("order-id", "", "mail order id")
 	dryRunFlag := fs.Bool("dry-run", false, "report readiness without creating a fulfillment submission")
 	confirmLobTestMode := fs.Bool("confirm-lob-test-mode", false, "confirm Lob test credentials are configured and no real mail can be submitted")
+	confirmLiveSend := fs.Bool("confirm-live-send", false, "confirm this command may create one pending production Lob submission for real mail")
 	confirmQueueOne := fs.Bool("confirm-queue-one", false, "confirm this command may create one pending submission for the explicit order")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -464,17 +465,29 @@ func runQueuePaidOrder(ctx context.Context, args []string, stdout io.Writer, std
 	if orderID == "" {
 		return errors.New("--order-id is required")
 	}
-	if *dryRunFlag && (*confirmLobTestMode || *confirmQueueOne) {
+	if *dryRunFlag && (*confirmLobTestMode || *confirmLiveSend || *confirmQueueOne) {
 		return errors.New("--dry-run cannot be combined with queue confirmation flags")
 	}
-	if (*confirmLobTestMode || *confirmQueueOne) && !(*confirmLobTestMode && *confirmQueueOne) {
-		return errors.New("queue apply requires both --confirm-lob-test-mode and --confirm-queue-one")
+	if *confirmLobTestMode && *confirmLiveSend {
+		return errors.New("choose either --confirm-lob-test-mode or --confirm-live-send, not both")
 	}
-	dryRun := !(*confirmLobTestMode && *confirmQueueOne)
+	if (*confirmLobTestMode || *confirmLiveSend || *confirmQueueOne) && !(*confirmQueueOne && (*confirmLobTestMode || *confirmLiveSend)) {
+		return errors.New("queue apply requires --confirm-queue-one and exactly one of --confirm-lob-test-mode or --confirm-live-send")
+	}
+	dryRun := !(*confirmQueueOne && (*confirmLobTestMode || *confirmLiveSend))
 
-	provider, _, err := lobTestModeAdminProviderFromEnv()
-	if err != nil {
-		return err
+	var provider app.FulfillmentProvider
+	var err error
+	if *confirmLobTestMode {
+		provider, _, err = lobTestModeAdminProviderFromEnv()
+		if err != nil {
+			return err
+		}
+	} else {
+		provider, _, err = configuredLobAdminProviderFromEnv(*confirmLiveSend)
+		if err != nil {
+			return err
+		}
 	}
 
 	handle, err := openStore(ctx)
@@ -954,6 +967,28 @@ func lobTestModeAdminProviderFromEnv() (app.FulfillmentProvider, string, error) 
 	return provider, providerName, nil
 }
 
+func configuredLobAdminProviderFromEnv(confirmLiveSend bool) (app.FulfillmentProvider, string, error) {
+	provider, providerName, err := runtimecfg.FulfillmentProviderFromEnv()
+	if err != nil {
+		return nil, "", err
+	}
+	if providerName != app.FulfillmentProviderLob {
+		return nil, "", fmt.Errorf("SNAILMAIL_FULFILLMENT_PROVIDER must be lob for this operator path, got %q", providerName)
+	}
+	apiKey := runtimecfg.String("LOB_API_KEY", "")
+	if confirmLiveSend {
+		if !app.IsLobLiveAPIKey(apiKey) {
+			return nil, "", fmt.Errorf("%w: live production queue requires LOB_API_KEY to begin with live_", app.ErrFulfillmentConfigurationInvalid)
+		}
+		if !runtimecfg.Bool("SNAILMAIL_FULFILLMENT_LIVE_SENDS", false) {
+			return nil, "", fmt.Errorf("%w: SNAILMAIL_FULFILLMENT_LIVE_SENDS must be true for live production queue", app.ErrLiveFulfillmentDisabled)
+		}
+	} else if app.IsLobLiveAPIKey(apiKey) && !runtimecfg.Bool("SNAILMAIL_FULFILLMENT_LIVE_SENDS", false) {
+		return nil, "", fmt.Errorf("%w: live Lob key is configured but live sends are disabled", app.ErrLiveFulfillmentDisabled)
+	}
+	return provider, providerName, nil
+}
+
 func runRetryExhaustedRelease(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
 	fs := flag.NewFlagSet("snailmail-admin fulfillment submissions release-retry", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -1117,7 +1152,8 @@ func writeFulfillmentQueueUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage:")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment queue paid-order --order-id ID [--dry-run]")
 	fmt.Fprintln(w, "  snailmail-admin fulfillment queue paid-order --order-id ID --confirm-lob-test-mode --confirm-queue-one")
-	fmt.Fprintln(w, "creates at most one pending Lob test-mode submission for one explicit paid, validated order; it does not submit mail")
+	fmt.Fprintln(w, "  snailmail-admin fulfillment queue paid-order --order-id ID --confirm-live-send --confirm-queue-one")
+	fmt.Fprintln(w, "creates at most one pending Lob submission for one explicit paid, validated order; a running worker may submit it")
 }
 
 func writeUnknownUsage(w io.Writer) {
@@ -1278,6 +1314,7 @@ func writeFulfillmentQueuePaidOrderResult(w io.Writer, result app.FulfillmentQue
 	fmt.Fprintf(w, "mailpiece_pdf_page_count: %d\n", result.Artifact.PageCount)
 	fmt.Fprintf(w, "rendered_artifact_byte_count: %d\n", result.Artifact.ByteCount)
 	fmt.Fprintf(w, "recipient_validation_id_present: %t\n", result.Order.RecipientAddressValidationID != "")
+	fmt.Fprintf(w, "return_validation_id_present: %t\n", result.Order.ReturnAddressValidationID != "")
 	fmt.Fprintln(w, "return_validation_required: true")
 	fmt.Fprintf(w, "created: %t\n", result.Created)
 	fmt.Fprintf(w, "fulfillment_submission_id: %s\n", emptyDash(string(result.Submission.ID)))

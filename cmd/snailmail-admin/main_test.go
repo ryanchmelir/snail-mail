@@ -1045,29 +1045,8 @@ func TestAdminFulfillmentSubmitLobTestTargetsOneSubmissionAndRedactsProviderID(t
 func TestAdminFulfillmentSubmitLobTestReportsPreRequestAddressFailure(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewStore()
-	fixture := createAdminLobPaidOrderFixture(t, store, "lob-submit-address-failure")
+	fixture := createAdminLobPaidOrderFixtureWithReturnAddress(t, store, "lob-submit-address-failure", domain.NewAddress("456 Return Road\nParser Cannot Split"))
 	validationService := app.NewAddressValidationService(store, nil)
-	invalidReturnValidation := createAdminApprovedAddressValidation(
-		t,
-		validationService,
-		fixture.order.UserID,
-		domain.AddressValidationPurposeReturn,
-		"Sensitive Sender",
-		domain.NewAddress("456 Return Road\nParser Cannot Split"),
-	)
-	invalidReturnCanonical, ok := app.ApprovedCanonicalAddress(invalidReturnValidation)
-	if !ok {
-		t.Fatalf("return validation missing canonical address")
-	}
-	invalidReturnApproval, err := store.GetAddressValidationApprovalByValidation(ctx, invalidReturnValidation.ID)
-	if err != nil {
-		t.Fatalf("get invalid return validation approval: %v", err)
-	}
-	invalidReturnAddress := domain.NewReturnAddress(fixture.order.UserID, invalidReturnCanonical.Name, invalidReturnCanonical.Address, invalidReturnCanonical.Country)
-	invalidReturnAddress.ApplyReturnAddressValidationApproval(invalidReturnApproval.ID, invalidReturnValidation.ID)
-	if _, err := store.SaveReturnAddress(ctx, invalidReturnAddress); err != nil {
-		t.Fatalf("save invalid return address: %v", err)
-	}
 
 	var sawRequest bool
 	lobServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1462,6 +1441,7 @@ func createAdminPaidOrderFulfillmentFixture(t *testing.T, store storage.Store, i
 	order.ReturnName = "Sensitive Sender"
 	order.ReturnAddress = domain.NewAddress("456 Return Road\nArlington, VA 22201")
 	order.RecipientAddressValidationID = recipientValidation.ID
+	order.ReturnAddressValidationID = returnValidation.ID
 	order, err = store.CreateMailOrder(ctx, order)
 	if err != nil {
 		t.Fatalf("create mail order: %v", err)
@@ -1502,6 +1482,10 @@ func createAdminPaidOrderFulfillmentFixture(t *testing.T, store storage.Store, i
 }
 
 func createAdminLobPaidOrderFixture(t *testing.T, store storage.Store, idempotencyKey string) adminPaidOrderFulfillmentFixture {
+	return createAdminLobPaidOrderFixtureWithReturnAddress(t, store, idempotencyKey, domain.NewAddress("456 Return Road\nArlington, VA 22201"))
+}
+
+func createAdminLobPaidOrderFixtureWithReturnAddress(t *testing.T, store storage.Store, idempotencyKey string, returnAddressValue domain.Address) adminPaidOrderFulfillmentFixture {
 	t.Helper()
 	ctx := context.Background()
 	user, err := store.CreateUser(ctx)
@@ -1510,7 +1494,6 @@ func createAdminLobPaidOrderFixture(t *testing.T, store storage.Store, idempoten
 	}
 	validationService := app.NewAddressValidationService(store, nil)
 	recipientAddress := domain.NewAddress("123 Private Lane\nArlington, VA 22201")
-	returnAddressValue := domain.NewAddress("456 Return Road\nArlington, VA 22201")
 	recipientValidation := createAdminApprovedAddressValidation(t, validationService, user.ID, domain.AddressValidationPurposeRecipient, "Sensitive Recipient", recipientAddress)
 	returnValidation := createAdminApprovedAddressValidation(t, validationService, user.ID, domain.AddressValidationPurposeReturn, "Sensitive Sender", returnAddressValue)
 	recipientCanonical, ok := app.ApprovedCanonicalAddress(recipientValidation)
@@ -1575,6 +1558,7 @@ func createAdminLobPaidOrderFixture(t *testing.T, store storage.Store, idempoten
 	order.ReturnName = returnCanonical.Name
 	order.ReturnAddress = returnCanonical.Address
 	order.RecipientAddressValidationID = recipientValidation.ID
+	order.ReturnAddressValidationID = returnValidation.ID
 	order, err = store.CreateMailOrder(ctx, order)
 	if err != nil {
 		t.Fatalf("create mail order: %v", err)

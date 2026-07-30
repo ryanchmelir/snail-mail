@@ -1541,6 +1541,35 @@ func (s *Store) UpdateMailOrderPaymentState(ctx context.Context, id domain.MailO
 	return order, nil
 }
 
+func (s *Store) UpdateMailOrderReturnAddressValidation(ctx context.Context, id domain.MailOrderID, validationID domain.AddressValidationID) (domain.MailOrder, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.MailOrder{}, err
+	}
+	validationID = domain.AddressValidationID(strings.TrimSpace(string(validationID)))
+	if id == "" || validationID == "" {
+		return domain.MailOrder{}, storage.ErrInvalidArgument
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	order, ok := s.mailOrders[id]
+	if !ok {
+		return domain.MailOrder{}, storage.ErrNotFound
+	}
+	validation, ok := s.addressValidations[validationID]
+	if !ok {
+		return domain.MailOrder{}, storage.ErrNotFound
+	}
+	if validation.UserID != order.UserID || validation.Purpose != domain.AddressValidationPurposeReturn {
+		return domain.MailOrder{}, storage.ErrInvalidArgument
+	}
+	order.ReturnAddressValidationID = validationID
+	order.UpdatedAt = s.now()
+	s.mailOrders[id] = order
+	return order, nil
+}
+
 func (s *Store) CreatePaymentAttempt(ctx context.Context, attempt domain.PaymentAttempt) (domain.PaymentAttempt, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.PaymentAttempt{}, err
@@ -2725,6 +2754,7 @@ func normalizeMailOrder(order *domain.MailOrder) {
 	order.ReceiptEmail = strings.TrimSpace(order.ReceiptEmail)
 	order.ReturnName = strings.TrimSpace(order.ReturnName)
 	order.RecipientAddressValidationID = domain.AddressValidationID(strings.TrimSpace(string(order.RecipientAddressValidationID)))
+	order.ReturnAddressValidationID = domain.AddressValidationID(strings.TrimSpace(string(order.ReturnAddressValidationID)))
 }
 
 func normalizePaymentAttempt(attempt *domain.PaymentAttempt) {

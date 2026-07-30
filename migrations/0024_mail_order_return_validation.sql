@@ -1,0 +1,5 @@
+ALTER TABLE mail_orders
+ADD COLUMN return_address_validation_id TEXT REFERENCES address_validations(id);
+
+CREATE INDEX mail_orders_return_address_validation_id_idx
+ON mail_orders(return_address_validation_id);

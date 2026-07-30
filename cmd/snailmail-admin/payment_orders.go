@@ -43,6 +43,8 @@ func runPaymentOrdersAdmin(ctx context.Context, args []string, stdout io.Writer,
 		return nil
 	}
 	switch args[0] {
+	case "attach-return-validation":
+		return runPaymentOrderAttachReturnValidation(ctx, args[1:], stdout, stderr, openStore)
 	case "detail":
 		return runPaymentOrderDetail(ctx, args[1:], stdout, stderr, openStore)
 	case "support-lookup":
@@ -87,8 +89,165 @@ func runPaymentOrderDetail(ctx context.Context, args []string, stdout io.Writer,
 func writePaymentOrdersUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage:")
 	fmt.Fprintln(w, "  snailmail-admin payments orders detail [--order-id ID|--submission-id ID]")
+	fmt.Fprintln(w, "  snailmail-admin payments orders attach-return-validation --order-id ID [--dry-run|--apply --confirm-order-return-validation]")
 	fmt.Fprintln(w, "  snailmail-admin payments orders support-lookup --mail-ref mail_XXXXX [--receipt-email EMAIL] [--around RFC3339] [--window 24h]")
 	fmt.Fprintln(w, "prints paid order, attempt, artifact, and fulfillment-submission metadata only; no addresses, letter body, checkout URL, or raw provider ids")
+}
+
+type paymentOrderAttachReturnValidationResult struct {
+	DryRun                         bool
+	Applied                        bool
+	Order                          domain.MailOrder
+	ReturnAddressFound             bool
+	ReturnAddressValidationPresent bool
+	ProfileMatchesOrderReturn      bool
+	ReturnValidationReady          bool
+	ReturnValidationIDBefore       domain.AddressValidationID
+	ReturnValidationIDAfter        domain.AddressValidationID
+	Issues                         []string
+}
+
+func runPaymentOrderAttachReturnValidation(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, openStore storeOpener) error {
+	fs := flag.NewFlagSet("snailmail-admin payments orders attach-return-validation", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	orderIDRaw := fs.String("order-id", "", "mail order id")
+	dryRunFlag := fs.Bool("dry-run", false, "report readiness without updating the order")
+	applyFlag := fs.Bool("apply", false, "attach the current approved sender-profile return validation to this order")
+	confirmFlag := fs.Bool("confirm-order-return-validation", false, "confirm the order return address snapshot matches the current approved sender profile")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	orderID := domain.MailOrderID(strings.TrimSpace(*orderIDRaw))
+	if orderID == "" {
+		return errors.New("--order-id is required")
+	}
+	if *dryRunFlag && *applyFlag {
+		return errors.New("--dry-run cannot be combined with --apply")
+	}
+	if *applyFlag && !*confirmFlag {
+		return errors.New("--apply requires --confirm-order-return-validation")
+	}
+
+	handle, err := openStore(ctx)
+	if err != nil {
+		return err
+	}
+	defer handle.Close()
+
+	result, err := attachReturnValidationForOrder(ctx, handle.Store, orderID, !*applyFlag)
+	writePaymentOrderAttachReturnValidation(stdout, result)
+	if err != nil {
+		return err
+	}
+	if *applyFlag && !result.Applied {
+		return storage.ErrConflict
+	}
+	return nil
+}
+
+func attachReturnValidationForOrder(ctx context.Context, store storage.Store, orderID domain.MailOrderID, dryRun bool) (paymentOrderAttachReturnValidationResult, error) {
+	result := paymentOrderAttachReturnValidationResult{DryRun: dryRun}
+	if store == nil || orderID == "" {
+		return result, storage.ErrInvalidArgument
+	}
+	order, err := store.GetMailOrder(ctx, orderID)
+	if err != nil {
+		return result, err
+	}
+	result.Order = order
+	result.ReturnValidationIDBefore = order.ReturnAddressValidationID
+	if order.ReturnAddressValidationID != "" {
+		result.ReturnValidationIDAfter = order.ReturnAddressValidationID
+		result.Issues = append(result.Issues, "order_return_validation_already_present")
+		return result, nil
+	}
+	if strings.TrimSpace(order.ReturnName) == "" || order.ReturnAddress.Empty() {
+		result.Issues = append(result.Issues, "order_return_address_missing")
+		return result, nil
+	}
+	returnAddress, err := store.GetReturnAddress(ctx, order.UserID)
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			result.Issues = append(result.Issues, "sender_profile_missing")
+			return result, nil
+		}
+		return result, err
+	}
+	result.ReturnAddressFound = true
+	result.ReturnAddressValidationPresent = returnAddress.AddressValidationID != ""
+	result.ProfileMatchesOrderReturn = orderReturnSnapshotMatchesProfile(order, returnAddress)
+	if !result.ProfileMatchesOrderReturn {
+		result.Issues = append(result.Issues, "sender_profile_does_not_match_order_return")
+		return result, nil
+	}
+	if returnAddress.AddressValidationID == "" {
+		result.Issues = append(result.Issues, "sender_profile_return_validation_missing")
+		return result, nil
+	}
+	validationService := app.NewAddressValidationService(store, nil)
+	view, err := validationService.CheckApprovedAddressValidation(ctx, app.AddressValidationInput{
+		UserID:  order.UserID,
+		Purpose: domain.AddressValidationPurposeReturn,
+		Name:    order.ReturnName,
+		Address: order.ReturnAddress,
+		Country: returnAddress.Country,
+	}, returnAddress.AddressValidationID)
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			result.Issues = append(result.Issues, "return_validation_not_found")
+			return result, nil
+		}
+		return result, err
+	}
+	if !view.Ready {
+		result.Issues = append(result.Issues, "return_validation_"+string(view.Reason))
+		return result, nil
+	}
+	result.ReturnValidationReady = true
+	result.ReturnValidationIDAfter = returnAddress.AddressValidationID
+	if dryRun {
+		return result, nil
+	}
+	updated, err := store.UpdateMailOrderReturnAddressValidation(ctx, order.ID, returnAddress.AddressValidationID)
+	if err != nil {
+		return result, err
+	}
+	result.Order = updated
+	result.ReturnValidationIDAfter = updated.ReturnAddressValidationID
+	result.Applied = true
+	return result, nil
+}
+
+func orderReturnSnapshotMatchesProfile(order domain.MailOrder, profile domain.ReturnAddress) bool {
+	return strings.TrimSpace(order.ReturnName) == strings.TrimSpace(profile.Name) &&
+		order.ReturnAddress.String() == profile.MailingAddress().String()
+}
+
+func writePaymentOrderAttachReturnValidation(w io.Writer, result paymentOrderAttachReturnValidationResult) {
+	mode := "apply"
+	if result.DryRun {
+		mode = "dry-run"
+	}
+	fmt.Fprintln(w, "payment_order_attach_return_validation=true")
+	fmt.Fprintf(w, "mode: %s\n", mode)
+	fmt.Fprintf(w, "mail_order_id: %s\n", emptyDash(string(result.Order.ID)))
+	fmt.Fprintf(w, "letter_id: %s\n", emptyDash(string(result.Order.LetterID)))
+	fmt.Fprintf(w, "mail_order_status: %s\n", emptyDash(string(result.Order.Status)))
+	fmt.Fprintf(w, "return_address_present: %t\n", strings.TrimSpace(result.Order.ReturnName) != "" && !result.Order.ReturnAddress.Empty())
+	fmt.Fprintf(w, "sender_profile_present: %t\n", result.ReturnAddressFound)
+	fmt.Fprintf(w, "sender_profile_matches_order_return: %t\n", result.ProfileMatchesOrderReturn)
+	fmt.Fprintf(w, "sender_profile_return_validation_present: %t\n", result.ReturnAddressValidationPresent)
+	fmt.Fprintf(w, "return_validation_ready: %t\n", result.ReturnValidationReady)
+	fmt.Fprintf(w, "order_return_validation_id_present_before: %t\n", result.ReturnValidationIDBefore != "")
+	fmt.Fprintf(w, "order_return_validation_id_present_after: %t\n", result.ReturnValidationIDAfter != "")
+	fmt.Fprintf(w, "applied: %t\n", result.Applied)
+	fmt.Fprintf(w, "issue_count: %d\n", len(result.Issues))
+	for _, issue := range result.Issues {
+		fmt.Fprintf(w, "issue: %s\n", issue)
+	}
 }
 
 func loadPaymentOrderDetailView(ctx context.Context, store storage.Store, orderID domain.MailOrderID, submissionID domain.FulfillmentSubmissionID) (paymentOrderDetailView, error) {
@@ -167,22 +326,21 @@ func loadPaymentOrderDetailView(ctx context.Context, store storage.Store, orderI
 			view.RecipientValidationFound = true
 		}
 	}
-	view.ReturnAddress, err = store.GetReturnAddress(ctx, view.Order.UserID)
-	if err == nil {
+	if strings.TrimSpace(view.Order.ReturnName) != "" && !view.Order.ReturnAddress.Empty() {
+		view.ReturnAddress = domain.NewReturnAddress(view.Order.UserID, view.Order.ReturnName, view.Order.ReturnAddress, "US")
+		view.ReturnAddress.AddressValidationID = view.Order.ReturnAddressValidationID
 		view.ReturnAddressFound = true
-		if view.ReturnAddress.AddressValidationID != "" {
-			view.ReturnValidation, err = store.GetAddressValidation(ctx, view.ReturnAddress.AddressValidationID)
-			if err != nil {
+		if view.Order.ReturnAddressValidationID != "" {
+			view.ReturnValidation, err = store.GetAddressValidation(ctx, view.Order.ReturnAddressValidationID)
+			if err == nil {
+				view.ReturnValidationFound = true
+			} else {
 				if !errors.Is(err, storage.ErrNotFound) {
 					return paymentOrderDetailView{}, err
 				}
 				view.Issues = append(view.Issues, "return_validation_not_found")
-			} else {
-				view.ReturnValidationFound = true
 			}
 		}
-	} else if !errors.Is(err, storage.ErrNotFound) {
-		return paymentOrderDetailView{}, err
 	}
 
 	validationService := app.NewAddressValidationService(store, nil)
@@ -206,7 +364,7 @@ func loadPaymentOrderDetailView(ctx context.Context, store storage.Store, orderI
 			Name:    view.ReturnAddress.Name,
 			Address: view.ReturnAddress.MailingAddress(),
 			Country: view.ReturnAddress.Country,
-		}, view.ReturnAddress.AddressValidationID)
+		}, view.Order.ReturnAddressValidationID)
 		if err != nil {
 			if !errors.Is(err, storage.ErrNotFound) {
 				return paymentOrderDetailView{}, err
@@ -442,7 +600,8 @@ func writePaymentOrderDetail(w io.Writer, view paymentOrderDetailView) {
 	fmt.Fprintf(w, "recipient_validation_provider: %s\n", emptyDash(view.RecipientValidation.Provider))
 	writePaymentOrderAddressValidationSummary(w, "recipient", view.RecipientValidationSummary)
 	fmt.Fprintf(w, "return_address_present: %t\n", view.ReturnAddressFound)
-	fmt.Fprintf(w, "return_validation_id: %s\n", emptyDash(string(view.ReturnAddress.AddressValidationID)))
+	fmt.Fprintf(w, "order_return_validation_id: %s\n", emptyDash(string(view.Order.ReturnAddressValidationID)))
+	fmt.Fprintf(w, "return_validation_id: %s\n", emptyDash(string(view.Order.ReturnAddressValidationID)))
 	fmt.Fprintf(w, "return_validation_status: %s\n", emptyDash(string(view.ReturnValidation.Status)))
 	fmt.Fprintf(w, "return_validation_approved: %t\n", view.ReturnValidationFound && view.ReturnValidation.Approved)
 	fmt.Fprintf(w, "return_validation_provider: %s\n", emptyDash(view.ReturnValidation.Provider))

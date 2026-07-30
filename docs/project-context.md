@@ -1960,10 +1960,11 @@ false promises:
   provider fallback.
 - Final send UX: the checkout screen now reads fulfillment status through the
   app fulfillment read model and always shows a visible mail state for paid
-  letters, including `paid, not queued yet`. Payment, Account letters, and
+  letters, including `mailing not started`. Payment, Account letters, and
   order detail all hide checkout links plus continue/retry payment actions after
-  paid state, and paid-but-unqueued copy explains that the letter is waiting for
-  the mailing queue. Queueing/submission controls and full receipt views remain
+  paid state, and paid-but-unqueued copy explains that mailing has not started
+  and the user should contact support with the mail reference if it does not
+  update. Queueing/submission controls and full receipt views remain
   future work. Payment screens use customer-facing payment labels and short
   `mail_...` references instead of raw stored payment IDs or provider status
   strings.

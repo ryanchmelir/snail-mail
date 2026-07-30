@@ -18,6 +18,7 @@ type paymentAttemptSyncOptions struct {
 	FailureMessage        string
 	ExpiresAt             time.Time
 	ContactEmail          string
+	ReturnAddress         checkoutReturnAddressSnapshot
 }
 
 func syncPaymentAttemptForIntent(ctx context.Context, store storage.Store, intent domain.PaymentIntent, opts paymentAttemptSyncOptions) (domain.MailOrder, domain.PaymentAttempt, error) {
@@ -66,7 +67,7 @@ func ensureMailOrderForPaymentIntent(ctx context.Context, store storage.Store, i
 		if !mailOrderMatchesPaymentIntent(order, intent) {
 			return domain.MailOrder{}, storage.ErrConflict
 		}
-		return order, nil
+		return attachMissingMailOrderReturnValidation(ctx, store, order, opts)
 	} else if !errors.Is(err, storage.ErrNotFound) {
 		return domain.MailOrder{}, err
 	}
@@ -74,7 +75,7 @@ func ensureMailOrderForPaymentIntent(ctx context.Context, store storage.Store, i
 		if !mailOrderMatchesPaymentIntent(order, intent) {
 			return domain.MailOrder{}, storage.ErrConflict
 		}
-		return order, nil
+		return attachMissingMailOrderReturnValidation(ctx, store, order, opts)
 	} else if !errors.Is(err, storage.ErrNotFound) {
 		return domain.MailOrder{}, err
 	}
@@ -89,6 +90,11 @@ func ensureMailOrderForPaymentIntent(ctx context.Context, store storage.Store, i
 		order.ReturnName = letter.FromName
 		order.RecipientAddressValidationID = letter.RecipientAddressValidationID
 	}
+	if opts.ReturnAddress.ValidationID != "" {
+		order.ReturnName = opts.ReturnAddress.Name
+		order.ReturnAddress = opts.ReturnAddress.Address
+		order.ReturnAddressValidationID = opts.ReturnAddress.ValidationID
+	}
 	order, err := store.CreateMailOrder(ctx, order)
 	if err != nil {
 		if errors.Is(err, storage.ErrConflict) {
@@ -99,6 +105,19 @@ func ensureMailOrderForPaymentIntent(ctx context.Context, store storage.Store, i
 		return domain.MailOrder{}, err
 	}
 	return order, nil
+}
+
+func attachMissingMailOrderReturnValidation(ctx context.Context, store storage.Store, order domain.MailOrder, opts paymentAttemptSyncOptions) (domain.MailOrder, error) {
+	if order.ReturnAddressValidationID != "" || opts.ReturnAddress.ValidationID == "" {
+		return order, nil
+	}
+	if strings.TrimSpace(order.ReturnName) != strings.TrimSpace(opts.ReturnAddress.Name) {
+		return order, nil
+	}
+	if order.ReturnAddress.String() != opts.ReturnAddress.Address.String() {
+		return order, nil
+	}
+	return store.UpdateMailOrderReturnAddressValidation(ctx, order.ID, opts.ReturnAddress.ValidationID)
 }
 
 func ensurePaymentAttemptForIntent(ctx context.Context, store storage.Store, order domain.MailOrder, intent domain.PaymentIntent, opts paymentAttemptSyncOptions) (domain.PaymentAttempt, error) {

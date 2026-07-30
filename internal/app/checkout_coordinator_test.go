@@ -293,6 +293,7 @@ func TestCheckoutServiceWithCoordinatorRequiresApprovedRecipientAddress(t *testi
 	service := NewPersistentCheckoutService(store, DefaultPricingPolicy(), provider).
 		WithAddressValidationService(validationService).
 		WithCheckoutCoordinator(NewCheckoutCoordinator(store, DefaultPricingPolicy(), provider, links, PaymentProviderStripe))
+	approveCheckoutReturnAddress(t, ctx, store, validationService, user.ID)
 	input := DraftInput{
 		FromName: "Ada",
 		ToName:   "Grace",
@@ -351,6 +352,9 @@ func TestCheckoutServiceWithCoordinatorRequiresApprovedRecipientAddress(t *testi
 	}
 	if order.RecipientAddressValidationID != validation.ID {
 		t.Fatalf("order recipient validation id = %s, want %s", order.RecipientAddressValidationID, validation.ID)
+	}
+	if order.ReturnAddressValidationID == "" {
+		t.Fatal("order should snapshot return address validation id")
 	}
 }
 

@@ -140,6 +140,7 @@ func TestCheckoutServiceRequiresApprovedRecipientAddress(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create user: %v", err)
 	}
+	approveCheckoutReturnAddress(t, ctx, store, validationService, user.ID)
 	input := DraftInput{
 		FromName: "Ada",
 		ToName:   "Grace",
@@ -198,6 +199,9 @@ func TestCheckoutServiceRequiresApprovedRecipientAddress(t *testing.T) {
 	if order.RecipientAddressValidationID != validation.ID {
 		t.Fatalf("order recipient validation id = %s, want %s", order.RecipientAddressValidationID, validation.ID)
 	}
+	if order.ReturnAddressValidationID == "" {
+		t.Fatal("order should snapshot return address validation id")
+	}
 
 	staleInput := input
 	staleInput.Address = "124 Deliverable St\nArlington, VA 22201"
@@ -216,6 +220,7 @@ func TestCheckoutServiceUsesCanonicalCorrectedRecipientAddress(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create user: %v", err)
 	}
+	approveCheckoutReturnAddress(t, ctx, store, validationService, user.ID)
 	input := DraftInput{
 		FromName: "Ada",
 		ToName:   "Grace",
@@ -261,6 +266,67 @@ func TestCheckoutServiceUsesCanonicalCorrectedRecipientAddress(t *testing.T) {
 	if letter.RecipientAddressValidationID != validation.ID {
 		t.Fatalf("letter validation id = %s, want %s", letter.RecipientAddressValidationID, validation.ID)
 	}
+}
+
+func TestCheckoutServiceRequiresApprovedReturnAddress(t *testing.T) {
+	store := memory.NewStore()
+	service := NewPersistentCheckoutService(store, DefaultPricingPolicy(), NewFakePaymentProvider())
+	validationService := NewAddressValidationService(store, nil)
+	service.WithAddressValidationService(validationService)
+	ctx := context.Background()
+
+	user, err := store.CreateUser(ctx)
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	input := DraftInput{
+		FromName: "Ada",
+		ToName:   "Grace",
+		Address:  "123 Deliverable St\nArlington, VA 22201",
+		Body:     "Checkout should require a validated sender profile.",
+	}
+	validation, err := validationService.ValidateRecipientAddress(ctx, user.ID, input.ToName, domain.NewAddress(input.Address), "US")
+	if err != nil {
+		t.Fatalf("validate recipient: %v", err)
+	}
+	validation, err = validationService.ApproveAddressValidation(ctx, user.ID, validation.ID)
+	if err != nil {
+		t.Fatalf("approve recipient: %v", err)
+	}
+	canonical, ok := ApprovedCanonicalAddress(validation)
+	if !ok {
+		t.Fatalf("approved validation missing canonical address: %#v", validation)
+	}
+	input.ToName = canonical.Name
+	input.Address = canonical.Address.String()
+
+	_, err = service.CreatePaymentIntentForUser(ctx, user.ID, "checkout-key", input)
+	assertAddressGateError(t, err, AddressValidationGateMissing)
+}
+
+func approveCheckoutReturnAddress(t *testing.T, ctx context.Context, store storage.Store, validationService *AddressValidationService, userID domain.UserID) domain.AddressValidation {
+	t.Helper()
+	returnAddresses := NewReturnAddressService(store, validationService)
+	if _, err := returnAddresses.SaveReturnAddress(ctx, userID, ReturnAddressInput{
+		Name:    "Ada",
+		Address: "987 Return Rd\nArlington, VA 22201",
+		Country: "US",
+	}); err != nil {
+		t.Fatalf("save return address: %v", err)
+	}
+	review, err := returnAddresses.ValidateReturnAddressForReview(ctx, userID)
+	if err != nil {
+		t.Fatalf("validate return address: %v", err)
+	}
+	approved, err := returnAddresses.ApproveReturnAddressValidationForReview(ctx, userID, review.Validation.ValidationID)
+	if err != nil {
+		t.Fatalf("approve return address: %v", err)
+	}
+	validation, err := store.GetAddressValidation(ctx, approved.ReturnAddress.AddressValidationID)
+	if err != nil {
+		t.Fatalf("get approved return validation: %v", err)
+	}
+	return validation
 }
 
 func TestCheckoutServiceRejectsProviderUnavailableRecipientValidation(t *testing.T) {

@@ -31,6 +31,7 @@ type MailOrder struct {
 	ReturnName                   string
 	ReturnAddress                Address
 	RecipientAddressValidationID AddressValidationID
+	ReturnAddressValidationID    AddressValidationID
 	CurrentAttemptID             PaymentAttemptID
 	PaidAttemptID                PaymentAttemptID
 	CreatedAt                    time.Time

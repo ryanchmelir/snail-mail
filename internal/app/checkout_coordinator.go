@@ -65,6 +65,10 @@ func (c *CheckoutCoordinator) StartCheckout(ctx context.Context, userID domain.U
 	if err != nil {
 		return CheckoutReview{}, err
 	}
+	returnValidation, err := requireCheckoutReturnAddressValidation(ctx, c.store, c.addressValidation, userID)
+	if err != nil {
+		return CheckoutReview{}, err
+	}
 
 	idempotencyKey = strings.TrimSpace(idempotencyKey)
 	if idempotencyKey == "" {
@@ -85,8 +89,9 @@ func (c *CheckoutCoordinator) StartCheckout(ctx context.Context, userID domain.U
 			return CheckoutReview{}, err
 		}
 		if existing.CheckoutURL == "" {
-			checkoutReview, err := c.completeProviderCheckout(ctx, review, existing)
+			checkoutReview, err := c.completeProviderCheckout(ctx, review, existing, returnValidation)
 			checkoutReview.RecipientAddressValidation = recipientValidation
+			checkoutReview.ReturnAddressValidation = returnValidation.Gate
 			return checkoutReview, err
 		}
 		if _, _, err := syncPaymentAttemptForIntent(ctx, c.store, existing, paymentAttemptSyncOptions{}); err != nil {
@@ -94,6 +99,7 @@ func (c *CheckoutCoordinator) StartCheckout(ctx context.Context, userID domain.U
 		}
 		checkoutReview := checkoutReviewFromStored(review, existing)
 		checkoutReview.RecipientAddressValidation = recipientValidation
+		checkoutReview.ReturnAddressValidation = returnValidation.Gate
 		c.attachCheckoutPresentation(ctx, &checkoutReview, existing, time.Time{})
 		return checkoutReview, nil
 	}
@@ -135,8 +141,9 @@ func (c *CheckoutCoordinator) StartCheckout(ctx context.Context, userID domain.U
 					return CheckoutReview{}, err
 				}
 				if existing.CheckoutURL == "" {
-					checkoutReview, err := c.completeProviderCheckout(ctx, review, existing)
+					checkoutReview, err := c.completeProviderCheckout(ctx, review, existing, returnValidation)
 					checkoutReview.RecipientAddressValidation = recipientValidation
+					checkoutReview.ReturnAddressValidation = returnValidation.Gate
 					return checkoutReview, err
 				}
 				if _, _, err := syncPaymentAttemptForIntent(ctx, c.store, existing, paymentAttemptSyncOptions{}); err != nil {
@@ -144,6 +151,7 @@ func (c *CheckoutCoordinator) StartCheckout(ctx context.Context, userID domain.U
 				}
 				checkoutReview := checkoutReviewFromStored(review, existing)
 				checkoutReview.RecipientAddressValidation = recipientValidation
+				checkoutReview.ReturnAddressValidation = returnValidation.Gate
 				c.attachCheckoutPresentation(ctx, &checkoutReview, existing, time.Time{})
 				return checkoutReview, nil
 			}
@@ -151,13 +159,14 @@ func (c *CheckoutCoordinator) StartCheckout(ctx context.Context, userID domain.U
 		return CheckoutReview{}, err
 	}
 
-	checkoutReview, err := c.completeProviderCheckout(ctx, review, stored)
+	checkoutReview, err := c.completeProviderCheckout(ctx, review, stored, returnValidation)
 	if err != nil {
 		return CheckoutReview{}, err
 	}
 	checkoutReview.Letter = letter
 	checkoutReview.Artifact = artifact
 	checkoutReview.RecipientAddressValidation = recipientValidation
+	checkoutReview.ReturnAddressValidation = returnValidation.Gate
 	return checkoutReview, nil
 }
 
@@ -196,8 +205,12 @@ func (c *CheckoutCoordinator) RetryCheckout(ctx context.Context, userID domain.U
 	if err != nil {
 		return CheckoutReview{}, err
 	}
+	returnValidation, err := requireCheckoutReturnAddressValidation(ctx, c.store, c.addressValidation, userID)
+	if err != nil {
+		return CheckoutReview{}, err
+	}
 
-	order, previousAttempt, err := syncPaymentAttemptForIntent(ctx, c.store, previous, paymentAttemptSyncOptions{})
+	order, previousAttempt, err := syncPaymentAttemptForIntent(ctx, c.store, previous, paymentAttemptSyncOptions{ReturnAddress: returnValidation})
 	if err != nil {
 		return CheckoutReview{}, err
 	}
@@ -223,14 +236,16 @@ func (c *CheckoutCoordinator) RetryCheckout(ctx context.Context, userID domain.U
 			return CheckoutReview{}, err
 		}
 		if existing.CheckoutURL == "" {
-			checkoutReview, err := c.completeProviderCheckout(ctx, review, existing)
+			checkoutReview, err := c.completeProviderCheckout(ctx, review, existing, returnValidation)
 			checkoutReview.RecipientAddressValidation = recipientValidation
+			checkoutReview.ReturnAddressValidation = returnValidation.Gate
 			return checkoutReview, err
 		}
 		checkoutReview := checkoutReviewFromStored(review, existing)
 		checkoutReview.Letter = letter
 		checkoutReview.Artifact = artifact
 		checkoutReview.RecipientAddressValidation = recipientValidation
+		checkoutReview.ReturnAddressValidation = returnValidation.Gate
 		c.attachCheckoutPresentation(ctx, &checkoutReview, existing, time.Time{})
 		return checkoutReview, nil
 	} else if !errors.Is(err, storage.ErrNotFound) {
@@ -259,14 +274,16 @@ func (c *CheckoutCoordinator) RetryCheckout(ctx context.Context, userID domain.U
 					return CheckoutReview{}, err
 				}
 				if existing.CheckoutURL == "" {
-					checkoutReview, err := c.completeProviderCheckout(ctx, review, existing)
+					checkoutReview, err := c.completeProviderCheckout(ctx, review, existing, returnValidation)
 					checkoutReview.RecipientAddressValidation = recipientValidation
+					checkoutReview.ReturnAddressValidation = returnValidation.Gate
 					return checkoutReview, err
 				}
 				checkoutReview := checkoutReviewFromStored(review, existing)
 				checkoutReview.Letter = letter
 				checkoutReview.Artifact = artifact
 				checkoutReview.RecipientAddressValidation = recipientValidation
+				checkoutReview.ReturnAddressValidation = returnValidation.Gate
 				c.attachCheckoutPresentation(ctx, &checkoutReview, existing, time.Time{})
 				return checkoutReview, nil
 			}
@@ -282,18 +299,19 @@ func (c *CheckoutCoordinator) RetryCheckout(ctx context.Context, userID domain.U
 		return CheckoutReview{}, err
 	}
 
-	checkoutReview, err := c.completeProviderCheckout(ctx, review, stored)
+	checkoutReview, err := c.completeProviderCheckout(ctx, review, stored, returnValidation)
 	if err != nil {
 		return CheckoutReview{}, err
 	}
 	checkoutReview.Letter = letter
 	checkoutReview.Artifact = artifact
 	checkoutReview.RecipientAddressValidation = recipientValidation
+	checkoutReview.ReturnAddressValidation = returnValidation.Gate
 	return checkoutReview, nil
 }
 
-func (c *CheckoutCoordinator) completeProviderCheckout(ctx context.Context, review SendReview, stored domain.PaymentIntent) (CheckoutReview, error) {
-	if _, _, err := syncPaymentAttemptForIntent(ctx, c.store, stored, paymentAttemptSyncOptions{ContactEmail: review.ContactEmail}); err != nil {
+func (c *CheckoutCoordinator) completeProviderCheckout(ctx context.Context, review SendReview, stored domain.PaymentIntent, returnValidation checkoutReturnAddressSnapshot) (CheckoutReview, error) {
+	if _, _, err := syncPaymentAttemptForIntent(ctx, c.store, stored, paymentAttemptSyncOptions{ContactEmail: review.ContactEmail, ReturnAddress: returnValidation}); err != nil {
 		return CheckoutReview{}, err
 	}
 	linkView, err := c.links.CreateOrReuseForPaymentIntent(ctx, stored.UserID, stored.ID, time.Time{})

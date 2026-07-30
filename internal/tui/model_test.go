@@ -2329,7 +2329,7 @@ func TestPaymentStatusRefreshUpdatesCheckoutPanel(t *testing.T) {
 		view: app.BuildPaymentStatusView(paid, letter),
 	})
 	view := m.View()
-	if !strings.Contains(view, "Payment received.") || !strings.Contains(view, "Payment complete. Mail is waiting for the mailing queue.") || strings.Contains(view, "Send is still stubbed") {
+	if !strings.Contains(view, "Payment received.") || !strings.Contains(view, "Payment complete, but mailing has not started.") || strings.Contains(view, "Send is still stubbed") {
 		t.Fatalf("paid checkout view did not reflect refreshed status: %q", view)
 	}
 	if strings.Contains(view, "Payment link:") || strings.Contains(view, "Backup payment link") {
@@ -3456,7 +3456,7 @@ func TestAccountPaidOrdersDoNotExposeCheckoutPaymentAction(t *testing.T) {
 	}
 	assertNoCheckoutPaymentAction(t, m)
 	view := m.View()
-	if !strings.Contains(view, "paid") || !strings.Contains(view, "paid, not queued yet") {
+	if !strings.Contains(view, "paid") || !strings.Contains(view, "mailing not started") {
 		t.Fatalf("paid recent mail should show paid mail state: %q", view)
 	}
 	if strings.Contains(view, "Payment link:") {
@@ -3465,7 +3465,7 @@ func TestAccountPaidOrdersDoNotExposeCheckoutPaymentAction(t *testing.T) {
 
 	updateForTest(t, m, controlKey(tea.KeyEnter))
 	detail := m.View()
-	if !strings.Contains(detail, "Payment: paid") || !strings.Contains(detail, "Mail: paid, not queued yet") {
+	if !strings.Contains(detail, "Payment: paid") || !strings.Contains(detail, "Mail: mailing not started") {
 		t.Fatalf("paid order detail should show payment and mail state: %q", detail)
 	}
 	if strings.Contains(detail, "Action: p") || strings.Contains(detail, "Payment link:") {
@@ -4006,7 +4006,7 @@ func TestCheckoutShowsPaidNotQueuedMailState(t *testing.T) {
 	m := newModel(lipgloss.DefaultRenderer(), WithSessionIdentity(app.SessionIdentity{User: user}))
 	m.step = stepSent
 	updateForTest(t, m, paymentStatusLoadedMsg{view: app.BuildPaymentStatusView(paid, letter)})
-	if view := m.View(); !strings.Contains(view, "Mail: paid, not queued yet") || !strings.Contains(view, "Mail is waiting for the mailing queue.") {
+	if view := m.View(); !strings.Contains(view, "Mail: mailing not started") || !strings.Contains(view, "Contact support") || !strings.Contains(view, "reference if it does not update") {
 		t.Fatalf("paid checkout should show honest unqueued mail state: %q", view)
 	}
 }
@@ -4072,16 +4072,32 @@ func TestLaunchPathCheckoutAfterStructuredAddressAutoContinue(t *testing.T) {
 		WithAddressValidationService(addressValidation).
 		WithCheckoutLinkService(checkoutLinks).
 		WithCheckoutCoordinator(app.NewCheckoutCoordinator(store, app.DefaultPricingPolicy(), payments, checkoutLinks, app.PaymentProviderStripe))
+	returnAddresses := app.NewReturnAddressService(store, addressValidation)
+	if _, err := returnAddresses.SaveReturnAddress(ctx, user.ID, app.ReturnAddressInput{
+		Name:    "Ada Lovelace",
+		Address: "987 Return Rd\nArlington, VA 22201",
+		Country: "US",
+	}); err != nil {
+		t.Fatalf("save return address: %v", err)
+	}
+	returnReview, err := returnAddresses.ValidateReturnAddressForReview(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("validate return address: %v", err)
+	}
+	returnView, err := returnAddresses.ApproveReturnAddressValidationForReview(ctx, user.ID, returnReview.Validation.ValidationID)
+	if err != nil {
+		t.Fatalf("approve return address: %v", err)
+	}
 
 	m := newModel(
 		lipgloss.DefaultRenderer(),
 		WithSessionIdentity(app.SessionIdentity{User: user}),
 		WithAddressValidationService(addressValidation),
-		WithReturnAddressService(app.NewReturnAddressService(store, addressValidation)),
+		WithReturnAddressService(returnAddresses),
 		WithCheckoutService(checkout),
 		WithPaymentStatusService(app.NewPaymentStatusServiceWithCheckoutLinks(store, checkoutLinks)),
 	)
-	m.returnAddressView = app.ReturnAddressView{Configured: true, Ready: true}
+	m.returnAddressView = returnView
 	m.fromName.SetValue("Ada Lovelace")
 	m.toName.SetValue("Grace Hopper")
 	m.setRecipientAddressString("deliverable\nTest, CA 11111")

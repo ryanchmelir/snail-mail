@@ -27,6 +27,15 @@ type CheckoutReview struct {
 	StoredPaymentIntent        domain.PaymentIntent
 	Presentation               CheckoutPresentation
 	RecipientAddressValidation AddressValidationGateView
+	ReturnAddressValidation    AddressValidationGateView
+}
+
+type checkoutReturnAddressSnapshot struct {
+	Name         string
+	Address      domain.Address
+	Country      string
+	ValidationID domain.AddressValidationID
+	Gate         AddressValidationGateView
 }
 
 func BuildSendReview(input DraftInput, pricing PricingPolicy) SendReview {
@@ -133,6 +142,10 @@ func (s *CheckoutService) CreatePaymentIntentForUser(ctx context.Context, userID
 	if err != nil {
 		return CheckoutReview{}, err
 	}
+	returnValidation, err := requireCheckoutReturnAddressValidation(ctx, s.store, s.addressValidation, userID)
+	if err != nil {
+		return CheckoutReview{}, err
+	}
 
 	idempotencyKey = strings.TrimSpace(idempotencyKey)
 	if idempotencyKey == "" {
@@ -157,6 +170,7 @@ func (s *CheckoutService) CreatePaymentIntentForUser(ctx context.Context, userID
 		}
 		checkoutReview := checkoutReviewFromStored(review, existing)
 		checkoutReview.RecipientAddressValidation = recipientValidation
+		checkoutReview.ReturnAddressValidation = returnValidation.Gate
 		s.attachCheckoutPresentation(ctx, &checkoutReview, existing, time.Time{})
 		return checkoutReview, nil
 	}
@@ -217,13 +231,14 @@ func (s *CheckoutService) CreatePaymentIntentForUser(ctx context.Context, userID
 				}
 				checkoutReview := checkoutReviewFromStored(review, existing)
 				checkoutReview.RecipientAddressValidation = recipientValidation
+				checkoutReview.ReturnAddressValidation = returnValidation.Gate
 				s.attachCheckoutPresentation(ctx, &checkoutReview, existing, time.Time{})
 				return checkoutReview, nil
 			}
 		}
 		return CheckoutReview{}, err
 	}
-	if _, _, err := syncPaymentAttemptForIntent(ctx, s.store, stored, paymentAttemptSyncOptions{ExpiresAt: providerIntent.CheckoutExpiresAt, ContactEmail: review.ContactEmail}); err != nil {
+	if _, _, err := syncPaymentAttemptForIntent(ctx, s.store, stored, paymentAttemptSyncOptions{ExpiresAt: providerIntent.CheckoutExpiresAt, ContactEmail: review.ContactEmail, ReturnAddress: returnValidation}); err != nil {
 		return CheckoutReview{}, err
 	}
 
@@ -234,6 +249,7 @@ func (s *CheckoutService) CreatePaymentIntentForUser(ctx context.Context, userID
 		PaymentIntent:              providerIntent,
 		StoredPaymentIntent:        stored,
 		RecipientAddressValidation: recipientValidation,
+		ReturnAddressValidation:    returnValidation.Gate,
 	}
 	s.attachCheckoutPresentation(ctx, &checkoutReview, stored, providerIntent.CheckoutExpiresAt)
 	return checkoutReview, nil
@@ -295,4 +311,55 @@ func (s *CheckoutService) requireRecipientAddressValidation(ctx context.Context,
 		return s.addressValidation.CheckAndRequireApprovedAddressValidation(ctx, input, letter.RecipientAddressValidationID)
 	}
 	return s.addressValidation.CheckAndRequireApprovedAddress(ctx, input)
+}
+
+func requireCheckoutReturnAddressValidation(ctx context.Context, store storage.Store, validation *AddressValidationService, userID domain.UserID) (checkoutReturnAddressSnapshot, error) {
+	if validation == nil {
+		return checkoutReturnAddressSnapshot{}, nil
+	}
+	if store == nil || userID == "" {
+		return checkoutReturnAddressSnapshot{}, storage.ErrInvalidArgument
+	}
+	returnAddress, err := store.GetReturnAddress(ctx, userID)
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			return checkoutReturnAddressSnapshot{}, AddressValidationGateError{
+				Purpose: domain.AddressValidationPurposeReturn,
+				Reason:  AddressValidationGateMissing,
+			}
+		}
+		return checkoutReturnAddressSnapshot{}, err
+	}
+	name := strings.TrimSpace(returnAddress.Name)
+	address := returnAddress.MailingAddress()
+	country := returnAddress.Country
+	input := AddressValidationInput{
+		UserID:  userID,
+		Purpose: domain.AddressValidationPurposeReturn,
+		Name:    name,
+		Address: address,
+		Country: country,
+	}
+	var gate AddressValidationGateView
+	if returnAddress.AddressValidationID != "" {
+		gate, err = validation.CheckAndRequireApprovedAddressValidation(ctx, input, returnAddress.AddressValidationID)
+	} else {
+		gate, err = validation.CheckAndRequireApprovedAddress(ctx, input)
+	}
+	if err != nil {
+		return checkoutReturnAddressSnapshot{}, err
+	}
+	if gate.ValidationID == "" {
+		return checkoutReturnAddressSnapshot{}, AddressValidationGateError{
+			Purpose: domain.AddressValidationPurposeReturn,
+			Reason:  AddressValidationGateMissing,
+		}
+	}
+	return checkoutReturnAddressSnapshot{
+		Name:         name,
+		Address:      address,
+		Country:      normalizeValidationCountry(country),
+		ValidationID: gate.ValidationID,
+		Gate:         gate,
+	}, nil
 }

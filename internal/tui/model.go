@@ -109,7 +109,7 @@ type tuiAction struct {
 
 const (
 	accountListWindowSize   = 4
-	mailPaidNotQueuedStatus = "paid, not queued yet"
+	mailPaidNotQueuedStatus = "mailing not started"
 )
 
 type launchReadyMsg struct{}
@@ -4691,7 +4691,7 @@ func (m *Model) paymentNextStep() string {
 	switch m.paymentStatus.State {
 	case app.PaymentStatusPaid:
 		if mailStatus, ok := m.mailStatusSummary(); ok && mailStatus == mailPaidNotQueuedStatus {
-			return "Payment complete. Mail is waiting for the mailing queue."
+			return "Payment complete, but mailing has not started. Contact support with this reference if it does not update."
 		}
 		return "Payment complete. Mailing status is shown above."
 	case app.PaymentStatusProcessing:

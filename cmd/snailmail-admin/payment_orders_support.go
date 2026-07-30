@@ -240,19 +240,18 @@ func loadPaymentOrderSupportCandidate(ctx context.Context, store storage.Store, 
 	} else if candidate.Order.RecipientAddressValidationID != "" && !errors.Is(err, storage.ErrNotFound) {
 		return paymentOrderSupportCandidate{}, err
 	}
-	candidate.ReturnAddress, err = store.GetReturnAddress(ctx, candidate.Order.UserID)
-	if err == nil {
+	if strings.TrimSpace(candidate.Order.ReturnName) != "" && !candidate.Order.ReturnAddress.Empty() {
+		candidate.ReturnAddress = domain.NewReturnAddress(candidate.Order.UserID, candidate.Order.ReturnName, candidate.Order.ReturnAddress, "US")
+		candidate.ReturnAddress.AddressValidationID = candidate.Order.ReturnAddressValidationID
 		candidate.ReturnAddressFound = true
-		if candidate.ReturnAddress.AddressValidationID != "" {
-			candidate.ReturnValidation, err = store.GetAddressValidation(ctx, candidate.ReturnAddress.AddressValidationID)
+		if candidate.Order.ReturnAddressValidationID != "" {
+			candidate.ReturnValidation, err = store.GetAddressValidation(ctx, candidate.Order.ReturnAddressValidationID)
 			if err == nil {
 				candidate.ReturnValidationFound = true
 			} else if !errors.Is(err, storage.ErrNotFound) {
 				return paymentOrderSupportCandidate{}, err
 			}
 		}
-	} else if !errors.Is(err, storage.ErrNotFound) {
-		return paymentOrderSupportCandidate{}, err
 	}
 	if err := loadPaymentOrderSupportAddressSummaries(ctx, store, &candidate); err != nil {
 		return paymentOrderSupportCandidate{}, err
@@ -452,7 +451,7 @@ func supportDataIssues(candidate paymentOrderSupportCandidate) []string {
 	if issue := supportAddressSummaryIssue("recipient", candidate.RecipientValidationSummary); issue != "" {
 		issues = append(issues, issue)
 	}
-	if candidate.ReturnAddressFound && candidate.ReturnAddress.AddressValidationID != "" && !candidate.ReturnValidationFound {
+	if candidate.Order.ReturnAddressValidationID != "" && !candidate.ReturnValidationFound {
 		issues = append(issues, "return_validation_not_found")
 	}
 	if issue := supportAddressSummaryIssue("return", candidate.ReturnValidationSummary); issue != "" {
@@ -516,7 +515,7 @@ func loadPaymentOrderSupportAddressSummaries(ctx context.Context, store storage.
 		Name:    candidate.ReturnAddress.Name,
 		Address: candidate.ReturnAddress.MailingAddress(),
 		Country: candidate.ReturnAddress.Country,
-	}, candidate.ReturnAddress.AddressValidationID)
+	}, candidate.Order.ReturnAddressValidationID)
 	if err != nil {
 		if !errors.Is(err, storage.ErrNotFound) {
 			return err

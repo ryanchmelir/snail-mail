@@ -479,6 +479,7 @@ func createSupportLookupFixture(t *testing.T, store storage.Store, opts supportL
 	order.ReturnName = "Sensitive Sender"
 	order.ReturnAddress = domain.NewAddress("456 Return Road\nArlington, VA 22201")
 	order.RecipientAddressValidationID = recipientValidation.ID
+	order.ReturnAddressValidationID = returnValidation.ID
 	order, err = store.CreateMailOrder(ctx, order)
 	if err != nil {
 		t.Fatalf("create mail order: %v", err)
