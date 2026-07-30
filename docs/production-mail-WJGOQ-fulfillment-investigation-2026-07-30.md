@@ -43,6 +43,86 @@ The slice also adds a support-safe recovery command for historical paid orders t
 - no address/body/provider id output
 - only attaches current sender-profile validation when it exactly matches the order return snapshot
 
+## Platform / Release Handoff
+
+Branch:
+
+```text
+codex/production-fulfillment-return-validation
+```
+
+Worktree:
+
+```text
+/Users/ryanchmelir/Documents/GitHub/snail-mail-production-fulfillment-return-validation
+```
+
+Fix commit:
+
+```text
+091e9bc71b3eb79a2c2afaa5723d566e0a13e44d
+```
+
+Assignment:
+
+- Ship the production incident fix to `snailmail-production`.
+- Deploy an integrated source commit that contains fix commit `091e9bc` or later.
+- Run migration `0024_mail_order_return_validation.sql` through the normal app migration path.
+- Repair and queue exactly this paid production order after deploy:
+  `order_43a55f0c7690b032279912314098a616`.
+
+Release guardrails:
+
+- Use a clean Platform release worktree and a `codex/platform-*` branch.
+- Do not patch application behavior in the release worktree unless a deploy-only
+  blocker is found and recorded.
+- Do not direct-edit production database rows.
+- Do not broad-scan, broad-queue, or broad-submit paid orders.
+- Do not print secrets, full addresses, letter body text, checkout URLs, raw
+  provider ids, or webhook payloads in docs.
+- Preserve current production runtime posture unless the owner separately
+  approves a change.
+
+Required deploy evidence:
+
+- Source commit deployed.
+- Fly release id, version, and image.
+- API, SSHD, and worker Machines healthy.
+- `https://stamps.sh/healthz` returns `ok`.
+- Public pages return `200`.
+- SSH TCP reaches the auth boundary.
+- Runtime posture: invite gate, Stripe mode, Lob mode, fulfillment provider,
+  fulfillment enabled, worker loop, and live-send flag.
+- Admin binary exposes
+  `payments orders attach-return-validation` and
+  `fulfillment queue paid-order --confirm-live-send --confirm-queue-one`.
+
+Required recovery evidence:
+
+- Dry-run return-validation attach for `order_43a55f0c7690b032279912314098a616`
+  reports no issues and `ready: true`.
+- Apply return-validation attach succeeds for only that order.
+- Dry-run fulfillment queue reports no issues and exactly one ready order.
+- Apply fulfillment queue creates exactly one fulfillment submission for only
+  that order.
+- Post-queue order detail/support lookup for `mail_WJGOQ` no longer reports
+  `return_address_validation_missing` or `fulfillment_submission_missing`.
+- Worker/provider inspection shows the fulfillment submission progressing to
+  the normal Lob live state, or records the exact support-safe blocker if Lob
+  rejects the request.
+- Release worktree passes `git diff --check`; run broader tests only if the
+  release engineer changes code or resolves merge conflicts.
+
+Stop immediately if:
+
+- Any dry-run reports a nonzero issue count.
+- The current sender-profile validation does not exactly match the order return
+  snapshot.
+- More than one order or more than one fulfillment submission is selected.
+- The admin command output exposes full address lines, body text, checkout URLs,
+  raw provider ids, or secrets.
+- Worker logs show nonempty submit/claim errors after queueing.
+
 ## Recovery After Deploy
 
 After deploying this slice, run the recovery as an operator:
